@@ -101,7 +101,11 @@ jobs:
                   tags: ${{ steps.meta.outputs.tags }}
                   labels: ${{ steps.meta.outputs.labels }}
                   cache-from: type=gha,scope=${{ matrix.type }}
-                  cache-to: type=gha,mode=max,scope=${{ matrix.type }}
+                  # Export only from master: caches written from other refs
+                  # (e.g. workflow_dispatch on a side branch) are branch-scoped
+                  # and cannot be restored by master or other branches, so
+                  # exporting there only bloats the 10 GB repo cache limit.
+                  cache-to: ${{ github.ref == 'refs/heads/master' && format('type=gha,mode=max,scope={0}', matrix.type) || '' }}
                   platforms: linux/amd64
                   build-args: |
                       NODE_VERSION=22

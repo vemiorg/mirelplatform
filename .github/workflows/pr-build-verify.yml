@@ -81,8 +81,11 @@ jobs:
                   file: ${{ matrix.dockerfile }}
                   push: false
                   load: false
+                  # Read-only cache: PR-scoped cache writes are only restorable
+                  # from the same PR ref, so mode=max exports from PRs just bloat
+                  # the 10 GB repo cache (Nov 2026: 3 open PRs held ~9.9 GB of
+                  # buildkit blobs). Only master (docker-build.yml) exports.
                   cache-from: type=gha,scope=${{ matrix.type }}
-                  cache-to: type=gha,mode=max,scope=${{ matrix.type }}
                   platforms: linux/amd64
                   build-args: |
                       NODE_VERSION=22
