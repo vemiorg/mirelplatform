@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     # Skip if triggered by github-actions bot (e.g., version bump commits)
     if: github.actor != 'github-actions[bot]'
-    timeout-minutes: 360
+    timeout-minutes: 60
 
     strategy:
       fail-fast: false
