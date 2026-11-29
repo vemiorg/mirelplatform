@@ -1,7 +1,1 @@
-{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended"
-  ],
-  "minimumReleaseAge": "3 days"
-}
+{"$schema":"https://docs.renovatebot.com/renovate-schema.json","dependencyDashboard":true,"extends":["config:recommended"],"minimumReleaseAge":"3 days","packageRules":[{"groupName":"minor & patch","groupSlug":"minor-patch","matchUpdateTypes":["minor","patch"]}],"prConcurrentLimit":3,"prHourlyLimit":1,"schedule":["before 6:00am on monday"],"timezone":"Asia/Tokyo"}
