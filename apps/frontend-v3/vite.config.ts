@@ -51,7 +51,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 1500,
   },
   server: {
-    host: '0.0.0.0',
+    host: 'localhost',
     port: 5173,
     proxy: createProxyConfig(),
   },
