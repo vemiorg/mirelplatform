@@ -86,7 +86,11 @@ class McpOAuthTest {
             return AuthorizationServerSettings.builder().issuer(metadata.issuer()).build();
         }
         @org.springframework.core.annotation.Order(1)
-        @Bean SecurityFilterChain as(HttpSecurity http, McpAuthorization profile) throws Exception {
+        @Bean SecurityFilterChain as(HttpSecurity http, McpAuthorization profile, ObjectProvider<McpConnections> connections,
+                               ObjectProvider<McpIdentity> identity, OAuth2AuthorizationService grants,
+                               RegisteredClientRepository clients, McpResourceMetadata metadata) throws Exception {
+            if (connections.getIfAvailable() != null)
+                return new McpWeb(identity.getObject(), connections.getObject(), grants, clients, metadata).chain(http, profile);
             var as = OAuth2AuthorizationServerConfigurer.authorizationServer();
             return http.securityMatcher(as.getEndpointsMatcher()).with(as, c -> {})
                 .addFilterBefore(profile.resourceGuard(), org.springframework.security.web.csrf.CsrfFilter.class)

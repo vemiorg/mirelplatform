@@ -14,6 +14,12 @@ import org.springframework.security.oauth2.jwt.JwtException;
 public record McpIdentity(JwtService login, SystemUserRepository accounts, UserRepository users, TenantRepository tenants,
                           UserTenantRepository memberships) {
     public Authentication authorize(String webToken, String selectedTenant) {
+        var owner = new Owner(subject(webToken), selectedTenant);
+        if (!allowed(owner)) throw denied();
+        return UsernamePasswordAuthenticationToken.authenticated(owner.name(), null, List.of());
+    }
+
+    String subject(String webToken) {
         if (webToken == null || webToken.isBlank()) throw denied();
         try {
             var jwt = login.getDecoder().decode(webToken);
@@ -21,12 +27,18 @@ public record McpIdentity(JwtService login, SystemUserRepository accounts, UserR
                     || jwt.hasClaim("scope") || jwt.hasClaim("aud") || jwt.getExpiresAt() == null
                     || !jwt.getExpiresAt().isAfter(Instant.now()) || !(jwt.getClaims().get("roles") instanceof List<?>))
                 throw denied();
-            var owner = new Owner(jwt.getSubject(), selectedTenant);
-            if (!allowed(owner)) throw denied();
-            return UsernamePasswordAuthenticationToken.authenticated(owner.name(), null, List.of());
+            if (!Owner.valid(jwt.getSubject())) throw denied();
+            return jwt.getSubject();
         } catch (JwtException | IllegalArgumentException e) {
             throw denied();
         }
+    }
+
+    List<Owner> choices(String webToken) {
+        String user = subject(webToken);
+        return memberships.findByUserId(user).stream().filter(McpTokenVerifier::member)
+            .filter(row -> Owner.valid(row.getTenantId())).map(row -> new Owner(user, row.getTenantId()))
+            .filter(this::allowed).toList();
     }
 
     private static AccessDeniedException denied() { return new AccessDeniedException("MCP access denied"); }
