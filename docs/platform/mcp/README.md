@@ -193,4 +193,4 @@ sh gradlew --max-workers=2 :backend:test --rerun --tests 'jp.vemi.mirel.foundati
 
 ### CLI 契約
 
-[共通 CLI](../../../tools/mcp/mirel.py) は search、describe、validate、generate を同名の promarker_ ツールへ送る。[JSON 契約、終了コード、適用手順](../../promarker/04_CLI_MCP.md) を参照。
+[共通 CLI](../../../tools/mcp/mirel.py) は search、describe、validate、preview、generate を同名の promarker_ ツールへ送る。[JSON 契約、終了コード、適用手順](../../promarker/04_CLI_MCP.md) を参照。

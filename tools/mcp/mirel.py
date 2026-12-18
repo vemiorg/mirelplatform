@@ -19,6 +19,8 @@ from mcp.shared.exceptions import McpError
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "promarker-workspace"))
 import workspace
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from domain.profile import profile_request
 
 
 def save_archive(data, args, directory):
@@ -64,7 +66,11 @@ async def invoke(url, token, command, args):
                 if result.isError:
                     reason = (result.structuredContent or {}).get("error")
                     if reason in ("invalid_inputs", "unsupported_inputs"):
-                        return failure(1, reason)
+                        error = failure(1, reason)
+                        issues = result.structuredContent.get("errors")
+                        if isinstance(issues, list):
+                            error["errors"] = issues
+                        return error
                     return failure(1, "Tool result unavailable")
                 if not isinstance(result.structuredContent, dict):
                     return failure(4, "Missing structured result")
@@ -90,7 +96,8 @@ def main():
         if (not parsed.hostname or parsed.username is not None or parsed.query or parsed.fragment
                 or not (parsed.scheme == "https" or local and parsed.scheme == "http") or not token.strip()):
             raise ValueError
-        if len(sys.argv) != 2 or sys.argv[1] not in ("search", "describe", "validate", "generate"):
+        profiled = len(sys.argv) == 4 and sys.argv[2] == "--profile"
+        if (not profiled and len(sys.argv) != 2) or sys.argv[1] not in ("search", "describe", "validate", "preview", "generate"):
             raise ValueError
         if sys.argv[1] == "generate":
             directory = Path(os.environ["PROMARKER_OUTPUT"])
@@ -99,10 +106,20 @@ def main():
         args = json.load(sys.stdin)
         if not isinstance(args, dict):
             raise ValueError
+        if profiled:
+            try:
+                args, pinned = profile_request(Path.cwd(), sys.argv[3], sys.argv[1], args)
+            except (ValueError, RecursionError, OSError):
+                return failure(2, "Invalid project profile or input overrides")
     except (KeyError, ValueError, RecursionError):
-        return failure(2, "Expected MIREL_MCP_URL, MIREL_MCP_TOKEN, search|describe|validate|generate and JSON object (generate requires PROMARKER_OUTPUT)")
+        return failure(2, "Expected MIREL_MCP_URL, MIREL_MCP_TOKEN, search|describe|validate|preview|generate [--profile NAME] and JSON object (generate requires PROMARKER_OUTPUT)")
     try:
         result = asyncio.run(asyncio.wait_for(invoke(url, token, sys.argv[1], args), timeout=30))
+        if profiled and result["ok"]:
+            data = result["data"]
+            if (data.get("id") != args["id"] or data.get("serial") != args["serial"]
+                    or (sys.argv[1] in ("preview", "generate") and data.get("stencilSha256") != pinned)):
+                return failure(4, "Project revision mismatch")
         if result["ok"] and sys.argv[1] == "generate":
             return save_archive(result["data"], args, directory)
         return result

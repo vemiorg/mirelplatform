@@ -60,9 +60,19 @@ public final class McpGateway {
                         String operation, String outcome, long nanos) {}
 
     public static final class Rejected extends RuntimeException {
-        private Rejected(String outcome) { super(outcome); }
-        public static Rejected invalidInputs() { return new Rejected("invalid_inputs"); }
-        public static Rejected unsupportedInputs() { return new Rejected("unsupported_inputs"); }
+        private final List<Map<String,String>> errors;
+        private Rejected(String outcome) { this(outcome, List.of()); }
+        private Rejected(String outcome, List<Map<String,String>> errors) {
+            super(outcome);
+            this.errors = List.copyOf(errors);
+        }
+        List<Map<String,String>> errors() { return errors; }
+        public static Rejected invalidInputs(List<Map<String,String>> errors) {
+            return new Rejected("invalid_inputs", errors);
+        }
+        public static Rejected unsupportedInputs(String field) {
+            return new Rejected("unsupported_inputs", List.of(Map.of("field", field, "code", "UNSUPPORTED_TYPE")));
+        }
         public static Rejected unavailable() { return new Rejected("unavailable"); }
     }
 

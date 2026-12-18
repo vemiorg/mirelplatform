@@ -32,11 +32,37 @@ CLI は標準入力から JSON オブジェクトを 1 件受け取る。成功�
 | CLI | MCP ツール | 入力 | 結果 |
 | --- | --- | --- | --- |
 | search | promarker_search | 任意の query | stencils に id、name、serial |
-| describe | promarker_describe | id、serial | id、serial、inputs の定義 |
+| describe | promarker_describe | id、serial | id、serial、inputs の定義、generationAllowed |
 | validate | promarker_validate | id、serial、任意の inputs | id、serial、valid。生成は行わない |
+| preview | promarker_preview | validate と同じ | id、serial、stencilSha256、files（パスとSHA-256） |
 | generate | promarker_generate | validate と同じ | id、serial、stencilSha256、archiveSha256、files、archiveBase64 |
 
 成功時は version=1、ok=true、exitCode=0 と data、失敗時は ok=false と error を返す。終了コードは 1 が業務エラー、2 が設定・JSON、3 が HTTP 401・403、4 が通信・応答・ZIP 検査、5 が保存失敗。入力検査失敗は invalid_inputs、非対応項目は unsupported_inputs。MCP ではツールエラーまたは不正な引数の JSON-RPC エラーを返す。
+
+### 入力の確認と修正
+
+`describe` の `generationAllowed` は、現在の利用者・テナント・クライアントに対するその版の生成許可と入力形式の対応状況を表す。ファイルの変更や実行時の失敗までは予測しない。プレビューと生成では毎回、権限と承認時の版全体のハッシュを再検査する。どちらも `promarker:generate` が必要。プレビューでは同じテンプレートをメモリ上で処理し、ZIP と本文を返さない。
+
+- `readOnly` は参照由来の項目、`supported` は MCP での入力可否を示す。編集可能な対応項目には `hasDefault` と `validation.required` が付く。必須でも既定値があれば省略時に適用される。空文字を送ると既定値は使われない。
+- 文字列は `minLength` と `maxLength`、数値は `minimum` と `maximum` を返す。既存の設定にある数値項目の minLength と maxLength は数値の範囲として扱う。
+- 項目に `mcpPublicConstraints: true` を指定して公開を承認した場合のみ、`validation.pattern`（Java の正規表現を find で判定）と `options`（選択可能な値の文字列配列）を返す。既定値、選択肢のラベル、独自エラー文は返さない。設定変更時はハッシュの再承認が必要。
+- 入力エラーは従来の `error` に加え `errors` に理由を返す。例えば `{"field":"forbidden","code":"PATTERN_MISMATCH"}`。他に REQUIRED、TYPE_MISMATCH、TOO_SHORT、TOO_LONG、BELOW_MINIMUM、ABOVE_MAXIMUM、INVALID_OPTION、READ_ONLY、UNSUPPORTED_TYPE がある。UNKNOWN_FIELD は未宣言のキーを反射しないため field を含まない。
+
+### リポジトリのプロファイルを使う
+
+[設定例](../../.promarker/project.json) は公開可能な既定入力、ID、版、版全体の SHA-256 を固定する。接続先と資格情報は含めない。リポジトリ直下で明示的に `--profile 名前` を指定したときだけ読み込む。入力 JSON では inputs だけを上書きできる。describe は空オブジェクトを受け取る。preview と generate の応答が固定した版に一致しない場合は終了コード 4 で停止し、ZIP を保存しない。設定だけでは公開権限は付与されない。
+
+以下は同梱の Python Domain Boundary を公開済みの環境で実行する。このプロファイルでは `tools/mcp/domain/` から HTTP クライアント `httpx` への直接依存を禁止する。通信処理は CLI に分離する。生成された AGENTS.md や CI はこのリポジトリ直下に適用しない。
+
+```bash
+set -eu
+export PROMARKER_OUTPUT="$(mktemp -d)"
+for op in describe validate preview generate; do
+  echo '{}' | python3 -I tools/mcp/mirel.py "$op" --profile boundary-check
+done
+```
+
+[共通の利用手順](../../.agents/skills/promarker/SKILL.md) と [実際の結合試験](../../tools/mcp/check_generation.py) を参照。試験では使い捨ての利用者だけに対象版を公開し、誤入力、再検証、4ファイルの照合、差分承認と適用、依存違反の検出と修正を確認する。生成した検査スクリプトで実際の `tools/mcp/domain/` を読み取り、違反の注入と修正だけを一時コピーで行う。
 
 ## 実行例
 

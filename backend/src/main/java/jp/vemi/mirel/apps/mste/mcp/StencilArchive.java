@@ -31,6 +31,11 @@ final class StencilArchive {
 
     static Map<String,Object> render(StencilSource source, String expected, String settingsHash,
                                       Map<String,Object> model) throws Exception {
+        return render(source, expected, settingsHash, model, true);
+    }
+
+    static Map<String,Object> render(StencilSource source, String expected, String settingsHash,
+                                      Map<String,Object> model, boolean includeArchive) throws Exception {
         var files = new TreeMap<String,byte[]>();
         int remaining = LIMIT;
         for (var entry : source.files().entrySet()) {
@@ -68,7 +73,7 @@ final class StencilArchive {
         var manifest = new ArrayList<Map<String,String>>();
         var paths = new HashSet<String>();
         int budget = LIMIT;
-        try (var zip = new ZipOutputStream(result)) {
+        try (var zip = includeArchive ? new ZipOutputStream(result) : null) {
             for (var name : names) {
                 String path = name;
                 for (var value : model.entrySet()) {
@@ -85,14 +90,17 @@ final class StencilArchive {
                 var bytes = writer.text.toString().getBytes(StandardCharsets.UTF_8);
                 budget -= bytes.length;
                 if (budget < 0) throw Rejected.unavailable();
-                var file = new ZipEntry("generated/" + path);
-                file.setTimeLocal(java.time.LocalDateTime.of(2000,1,1,0,0));
-                zip.putNextEntry(file);
-                zip.write(bytes);
-                zip.closeEntry();
+                if (zip != null) {
+                    var file = new ZipEntry("generated/" + path);
+                    file.setTimeLocal(java.time.LocalDateTime.of(2000,1,1,0,0));
+                    zip.putNextEntry(file);
+                    zip.write(bytes);
+                    zip.closeEntry();
+                }
                 manifest.add(Map.of("path", path, "sha256", hash(bytes)));
             }
         }
+        if (!includeArchive) return Map.of("stencilSha256", expected, "files", manifest);
         byte[] raw = result.toByteArray();
         return Map.of("stencilSha256", expected, "archiveSha256", hash(raw),
             "archiveBase64", Base64.getEncoder().encodeToString(raw), "files", manifest);

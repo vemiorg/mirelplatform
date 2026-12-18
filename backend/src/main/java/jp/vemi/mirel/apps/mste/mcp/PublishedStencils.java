@@ -22,6 +22,7 @@ public final class PublishedStencils {
         Map<String,String> summary() { return Map.of("id", id, "serial", serial, "name", name); }
     }
 
+    private enum Action { VALIDATE, PREVIEW, GENERATE_ZIP }
     private final boolean generation;
     public PublishedStencils(JdbcOperations db) { this(db, false); }
     public PublishedStencils(JdbcOperations db, boolean generation) {
@@ -43,12 +44,19 @@ public final class PublishedStencils {
             "Find up to 50 published revisions by ID, name or serial", Map.of("query", false), this::search),
             new Tool("promarker_describe", "promarker:read", "Read published input fields",
                 Map.of("id", true, "serial", true), this::describe),
-            new Tool("promarker_validate", READ, "Validate inputs without rendering",
-                Map.of("id", true, "serial", true, "inputs", false), (a, args) -> process(a, args, false))));
-        if (generation) tools.add(new Tool("promarker_generate", GENERATE,
-            "Validate and return a ZIP without installing any files",
-            Map.of("id", true, "serial", true, "inputs", false), (a, args) -> process(a, args, true)));
+            inputTool("promarker_validate", READ, "Validate inputs without rendering", Action.VALIDATE)));
+        if (generation) {
+            tools.add(inputTool("promarker_preview", GENERATE,
+                "Render and list output paths and SHA-256 hashes without returning a ZIP", Action.PREVIEW));
+            tools.add(inputTool("promarker_generate", GENERATE,
+                "Validate and return a ZIP without installing any files", Action.GENERATE_ZIP));
+        }
         return List.copyOf(tools);
+    }
+
+    private Tool inputTool(String name, String scope, String description, Action action) {
+        return new Tool(name, scope, description, Map.of("id", true, "serial", true, "inputs", false),
+            (actor, args) -> process(actor, args, action));
     }
 
     private static final String SELECT = "select stencil_id, serial, stencil_name, settings_sha256" + OWNER;
@@ -69,25 +77,32 @@ public final class PublishedStencils {
             .stream().findFirst().orElseThrow(Rejected::unavailable);
     }
 
-    private Map<String,Object> process(Actor actor, Map<String,Object> args, boolean generate) {
+    private Map<String,Object> process(Actor actor, Map<String,Object> args, Action action) {
         var revision = revision(actor, args);
         var settings = load(revision).orElseThrow(Rejected::unavailable);
         var values = new TreeMap<String,Object>();
         var supplied = (Map<?,?>) args.getOrDefault("inputs", Map.of());
         var allowed = new HashSet<String>();
+        var derived = new HashSet<String>();
         for (var field : settings.getInputs()) {
-            if ("file".equals(field.get("type")) || "password".equals(field.get("type")) || field.get("type") == null)
-                throw Rejected.unsupportedInputs();
-            if (field.containsKey("reference")) continue;
-            allowed.add((String) field.get("id"));
+            String id = (String) field.get("id");
+            if (!supported(field)) throw Rejected.unsupportedInputs(id);
+            if (field.containsKey("reference")) derived.add(id);
+            else allowed.add(id);
         }
-        if (!allowed.containsAll(supplied.keySet())) throw Rejected.invalidInputs();
+        var errors = new ArrayList<Map<String,String>>();
+        for (var key : supplied.keySet()) {
+            if (derived.contains(key)) errors.add(Map.of("field", (String) key, "code", "READ_ONLY"));
+            else if (!allowed.contains(key)) errors.add(Map.of("code","UNKNOWN_FIELD"));
+        }
+        if (!errors.isEmpty()) throw Rejected.invalidInputs(errors);
         supplied.forEach((k,v) -> values.put((String) k, v));
-        if (!StencilInputs.validate(settings, values).isEmpty()) throw Rejected.invalidInputs();
-        if (!generate) return Map.of("id", revision.id(), "serial", revision.serial(), "valid", true);
-        String hash = db.queryForObject("select revision_sha256" + OWNER +
-            " and stencil_id=? and serial=? and settings_sha256=?", String.class, actor.tenant(), actor.subject(),
-            actor.client(), revision.id(), revision.serial(), revision.hash());
+        for (var issue : StencilInputs.violations(settings, values))
+            errors.add(Map.of("field", issue.field(), "code", issue.code()));
+        if (!errors.isEmpty()) throw Rejected.invalidInputs(errors);
+        if (action == Action.VALIDATE)
+            return Map.of("id", revision.id(), "serial", revision.serial(), "valid", true);
+        String hash = approvedHash(actor, revision);
         if (hash == null) throw Rejected.unavailable();
         for (var field : settings.getInputs()) {
             if (field.get("reference") instanceof String ref && values.containsKey(ref))
@@ -95,7 +110,8 @@ public final class PublishedStencils {
         }
         try {
             var source = StencilSource.resolve(revision.id(), revision.serial(), resolver);
-            var result = new HashMap<>(StencilArchive.render(source, hash, revision.hash(), values));
+            var result = new HashMap<>(StencilArchive.render(source, hash, revision.hash(), values,
+                action == Action.GENERATE_ZIP));
             result.put("id", revision.id());
             result.put("serial", revision.serial());
             return result;
@@ -104,19 +120,54 @@ public final class PublishedStencils {
         }
     }
 
+    private String approvedHash(Actor actor, Revision revision) {
+        if (!generation || !actor.scopes().contains(GENERATE)) return null;
+        return db.queryForObject("select revision_sha256" + OWNER +
+            " and stencil_id=? and serial=? and settings_sha256=?", String.class, actor.tenant(), actor.subject(),
+            actor.client(), revision.id(), revision.serial(), revision.hash());
+    }
+
+    private static boolean supported(Map<String,Object> field) {
+        var type = field.get("type");
+        return type != null && !"file".equals(type) && !"password".equals(type);
+    }
+
     private Map<String,Object> describe(Actor actor, Map<String,Object> args) {
         var revision = revision(actor, args);
         var settings = load(revision).orElseThrow(Rejected::unavailable);
-        // Do not expose defaults, store contents, templates or arbitrary extension fields.
-        var inputs = settings.getInputs().stream().map(field -> {
-            var view = new LinkedHashMap<String,Object>();
-            for (String key : List.of("id", "name", "type"))
-                if (field.get(key) instanceof String value) view.put(key, value);
-            if (field.get("validation") instanceof Map<?,?> rules && rules.get("required") instanceof Boolean required)
-                view.put("validation", Map.of("required", required));
-            return view;
-        }).toList();
-        return Map.of("id", revision.id(), "serial", revision.serial(), "inputs", inputs);
+        var fields = settings.getInputs();
+        return Map.of("id", revision.id(), "serial", revision.serial(),
+            "generationAllowed", fields.stream().allMatch(PublishedStencils::supported) && approvedHash(actor, revision) != null,
+            "inputs", fields.stream().map(PublishedStencils::inputView).toList());
+    }
+
+    private static Map<String,Object> inputView(Map<String,Object> field) {
+        var view = new LinkedHashMap<String,Object>();
+        for (String key : List.of("id", "name", "type"))
+            if (field.get(key) instanceof String value) view.put(key, value);
+        boolean derived = field.containsKey("reference");
+        view.put("readOnly", derived);
+        view.put("supported", supported(field));
+        if (derived || !supported(field)) return view;
+        view.put("hasDefault", field.get("value") != null);
+        var rules = StencilInputs.rules(field);
+        var validation = new LinkedHashMap<String,Object>();
+        validation.put("required", StencilInputs.required(field));
+        boolean numeric = "number".equals(field.get("type"));
+        if (rules.get("minLength") instanceof Number min) validation.put(numeric ? "minimum" : "minLength", min);
+        if (rules.get("maxLength") instanceof Number max && (numeric || max.intValue() > 0))
+            validation.put(numeric ? "maximum" : "maxLength", max);
+        // Previously approved settings may contain private literals. Require an explicit opt-in.
+        if (Boolean.TRUE.equals(field.get("mcpPublicConstraints"))) {
+            if (rules.get("pattern") instanceof String re) validation.put("pattern", re);
+            if (field.get("options") instanceof List<?> options && !options.isEmpty()) {
+                var values = options.stream().map(o -> o instanceof Map<?,?> m ? m.get("value") : o).toList();
+                if (values.stream().allMatch(v -> v instanceof String || v instanceof Number || v instanceof Boolean))
+                    view.put("options", values.stream().map(String::valueOf).toList());
+            }
+        }
+        view.put("validation", validation);
+        return view;
     }
 
     private Optional<StencilSettingsYml> load(Revision revision) {
