@@ -1,6 +1,6 @@
 {
   "name": "mirelplatform",
-  "version": "3.2.96",
+  "version": "3.2.97",
   "description": "mirelplatform monorepo",
   "private": true,
   "scripts": {
