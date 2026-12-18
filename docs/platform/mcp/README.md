@@ -43,7 +43,7 @@ flowchart LR
 
 ### 認可サーバーの実証範囲
 
-Spring Authorization Server をコンパイルと試験時だけ追加する。試験用の発行元は複数テナントで一つの MCP リソースを扱う。
+Spring Authorization Server は実行用 JAR に含める。MCP を有効にした発行元は複数テナントで一つの MCP リソースを扱う。
 
 1. 未認証の POST に 401 と `WWW-Authenticate` を返す。クライアントは [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) のメタデータ、認可サーバーのメタデータの順で取得する。リソースと発行元の URL は設定値に固定する。
 2. 管理側で登録した公開クライアントに Authorization Code と PKCE S256 を要求する。ログイン後に利用者が promarker:read に同意する。認可要求とコード交換の両方で resource が登録値と一致することを確認する。
@@ -163,7 +163,7 @@ MIREL#3485 の専用版は比較用に保持する。入力検査と互換テス
 | 実装・試験 | 観測できること | まだ保証しないこと |
 | --- | --- | --- |
 | [McpGateway](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpGateway.java) | 重複登録拒否、権限剥奪、引数制限、スレッド上のテナントの復元、監査項目の限定 | 組織カタログ、非同期処理、権限キャッシュ |
-| [McpServlet](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpServlet.java) | Java SDK 0.18.3 のステートレス HTTP、Origin・版・認証・受付制限、固定長 64 KiB までの JSON | 実配備先での公開、チャンク転送、SSE、本番負荷での制限値 |
+| [McpServlet](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpServlet.java) | Java SDK 1.1.5 のステートレス HTTP、Origin・版・認証・受付制限、固定長 64 KiB までの JSON | 実配備先での公開、チャンク転送、SSE、本番負荷での制限値 |
 | [McpTokenVerifier](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpTokenVerifier.java) | 署名付きテスト JWT、発行元、単一の対象 URI、期限、主体、クライアント、テナント所属、退会・ゲストの拒否 | 運用鍵の更新、実ユーザーの所属変更と同意の連動 |
 | [McpPersistenceTest](../../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpPersistenceTest.java) | PostgreSQL の所属を照会し、ツール成功・拒否を mir_audit_log に保存して再読込。試験後はロールバック | 独立トランザクション、ログ保管・削除の運用 |
 | [ProMarkerReadTools](../../../backend/src/main/java/jp/vemi/mirel/apps/mste/mcp/ProMarkerReadTools.java) | 同梱の Hello World、Python Domain Boundary、Spring Boot Service の ID・版・入力 | 上書きレイヤー、親設定、組織ごとの公開資産、生成 |
