@@ -20,7 +20,7 @@ public final class ProMarkerReadTools {
         return List.of(
             new Tool("promarker_search", "promarker:read", "Search bundled samples by ID or name",
                 Map.of("query", false), (actor, args) -> {
-                    String query = args.getOrDefault("query", "").toLowerCase(Locale.ROOT);
+                    String query = args.getOrDefault("query", "").toString().toLowerCase(Locale.ROOT);
                     return Map.of("stencils", samples.stream().map(Sample::summary)
                         .filter(row -> row.values().stream().anyMatch(v -> v.toLowerCase(Locale.ROOT).contains(query)))
                         .toList());

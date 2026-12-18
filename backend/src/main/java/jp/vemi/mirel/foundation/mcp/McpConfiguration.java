@@ -29,7 +29,7 @@ class McpConfiguration {
         String context = env.getProperty("server.servlet.context-path", "");
         if (!base.startsWith("https://") || !context.equals(McpResourceMetadata.checked(base).getPath())
                 || base.endsWith("/")) throw new IllegalArgumentException("MCP issuer must match HTTPS context");
-        return new McpResourceMetadata(base + "/mcp", base);
+        return new McpResourceMetadata(base + "/mcp", base, env.getProperty("mirel.mcp.generation", Boolean.class, false));
     }
 
     @Bean McpSigningKeys mcpKeys(Environment env) {
@@ -51,7 +51,9 @@ class McpConfiguration {
     @Bean RegisteredClientRepository mcpClients(McpDatabase store, Environment env) {
         String client = env.getRequiredProperty("mirel.mcp.client.id");
         String callback = env.getRequiredProperty("mirel.mcp.client.redirect");
-        var configured = McpAuthorization.publicClient(client, callback);
+        var builder = RegisteredClient.from(McpAuthorization.publicClient(client, callback));
+        if (env.getProperty("mirel.mcp.generation", Boolean.class, false)) builder.scope(McpResourceMetadata.GENERATE);
+        var configured = builder.build();
         var jdbc = new JdbcRegisteredClientRepository(store.db);
         // Provision once across nodes. Only the configured client is active on this deployment.
         var registration = store.tx.execute(status -> {
@@ -125,7 +127,7 @@ class McpConfiguration {
         var verifier = new McpTokenVerifier(keys.decoder(), metadata.issuer(), metadata.resource(),
             identity.memberships(), profile::active);
         var sink = new McpAuditSink(audit);
-        var stencils = new PublishedStencils(store.db);
+        var stencils = new PublishedStencils(store.db, metadata.scopes().contains(McpResourceMetadata.GENERATE));
         var gateway = new McpGateway(stencils.catalog(), stencils::permitted, sink);
         var limiter = new McpRateLimit(redis, env.getRequiredProperty("mirel.mcp.namespace"),
             env.getProperty("mirel.mcp.limit.peer", Integer.class, 60),

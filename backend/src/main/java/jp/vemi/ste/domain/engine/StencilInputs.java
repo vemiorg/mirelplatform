@@ -4,8 +4,8 @@ import java.util.*;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
 
 /** Only declared elements are inputs. Parent domains may contain unrelated definitions. */
-final class StencilInputs {
-    static List<String> validate(StencilSettingsYml settings, Map<String,Object> values) {
+public final class StencilInputs {
+    public static List<String> validate(StencilSettingsYml settings, Map<String,Object> values) {
         List<String> errors = new ArrayList<>();
         for (var field : settings.getInputs()) {
             String id = (String) field.get("id");

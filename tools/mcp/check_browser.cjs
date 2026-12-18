@@ -57,7 +57,7 @@ async function probe() {
     const verifier = randomBytes(48).toString('base64url')
     const state = randomBytes(24).toString('hex')
     const params = new URLSearchParams({client_id:'mirel-cli', redirect_uri:callback,
-      scope:'promarker:read', resource, response_type:'code', state, code_challenge_method:'S256',
+      scope:'promarker:generate', resource, response_type:'code', state, code_challenge_method:'S256',
       code_challenge:createHash('sha256').update(verifier).digest('base64url')})
     step = 'TLS discovery'
     const metadata = await page.request.get(origin + '/.well-known/oauth-protected-resource/mipla2/mcp',
@@ -121,6 +121,27 @@ async function probe() {
     assert.equal(describe.status(), 200)
     const detail = await describe.text()
     assert(detail.includes('Title') && !detail.includes('private-default'))
+    step = 'generation'
+    const generated = await page.request.post(resource, {
+      headers: {Accept: 'application/json, text/event-stream', Authorization:'Bearer ' + token},
+      data: {jsonrpc:'2.0', id:3, method:'tools/call', params:{name:'promarker_generate',
+        arguments:{id:'/live/boundary', serial:'261218A', inputs:{field:'World'}}}},
+    })
+    assert.equal(generated.status(), 200)
+    assert((await generated.text()).includes('archiveBase64'))
+    if (process.env.MCP_TEST_PYTHON) {
+      step = 'MCP SDK and workspace'
+      await new Promise((resolve, reject) => {
+        const child = require('node:child_process').spawn(process.env.MCP_TEST_PYTHON,
+          ['-I', path.join(__dirname,'check_generation.py')], {
+            stdio:['ignore','inherit','inherit'], timeout:60000,
+            env:{PATH:process.env.PATH, MIREL_MCP_URL:resource, MIREL_MCP_TOKEN:token,
+              MCP_TEST_SOURCE:process.env.MCP_TEST_SOURCE, SSL_CERT_FILE:process.env.NODE_EXTRA_CA_CERTS},
+          })
+        child.on('error', reject)
+        child.on('exit', code => code === 0 ? resolve() : reject(new Error('SDK failed')))
+      })
+    }
     step = 'disconnect'
     await page.goto(issuer + '/mcp/connections')
     await page.getByText('接続を解除').click()

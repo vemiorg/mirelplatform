@@ -50,6 +50,9 @@ public final class McpTokenVerifier implements Function<String, Optional<McpGate
         if (!activeGrant.test(actor, jwt.getId())) return Optional.empty();
         return memberships.findByUserIdAndTenantId(actor.subject(), actor.tenant())
             .filter(McpTokenVerifier::member)
-            .map(row -> actor);
+            // Generation consent explicitly includes search, describe and validation.
+            .map(row -> actor.scopes().equals(Set.of(McpResourceMetadata.GENERATE))
+                ? new McpGateway.Actor(actor.subject(), actor.tenant(), actor.client(),
+                    Set.of(McpResourceMetadata.READ, McpResourceMetadata.GENERATE)) : actor);
     }
 }
