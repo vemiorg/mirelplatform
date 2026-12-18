@@ -1,431 +1,386 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Card, CardHeader, CardTitle, CardContent, SectionHeading, Badge, StepIndicator, type StepState, toast } from '@mirel/ui';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { toast } from '@mirel/ui';
+import {
+  PanelLeft,
+  FileJson,
+  RotateCcw,
+  Eye,
+  Settings2,
+  RefreshCw,
+  Eraser,
+  ChevronRight,
+  PenLine,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useSuggest } from '../hooks/useSuggest';
 import { useGenerate } from '../hooks/useGenerate';
 import { useReloadStencilMaster } from '../hooks/useReloadStencilMaster';
 import { useParameterForm } from '../hooks/useParameterForm';
-import { StencilSelector, type ValueTextItems } from '../components/StencilSelector';
+import { useExplorer } from '../hooks/useExplorer';
+import { useCatalog } from '../hooks/useCatalog';
+import { McpAccess } from '../components/McpAccess';
+import { tagsOf } from '../utils/tags';
+import { TagList } from '../components/Tags';
+import { RevisionPicker } from '../components/RevisionPicker';
 import { ParameterFields } from '../components/ParameterFields';
-import { ActionButtons } from '../components/ActionButtons';
-import { StencilInfo } from '../components/StencilInfo';
 import { JsonEditor } from '../components/JsonEditor';
 import { ErrorBoundary } from '../components/ErrorBoundary';
-// import { updateFileNames } from '../utils/parameter';
-import type { DataElement, StencilConfig, SuggestResult } from '../types/api';
-import type { ApiResponse, ModelWrapper } from '@/lib/api/types';
+import { Explorer, Favorite, Glyph } from '../components/Explorer';
+import { GeneratedFiles, type Archive } from '../components/GeneratedFiles';
+import type { DataElement, SuggestResult } from '../types/api';
 import { toastMessages } from '../constants/toastMessages';
+import { getUseCasePath, iconKey, editorUrl } from '../utils/catalog';
+import type { StencilListItem } from '@/features/stencil-editor/types';
+import '../workspace.css';
 
-/**
- * ProMarker main page component
- * Provides UI for stencil selection, parameter input, and code generation
- * 
- * Phase 1 - Step 5: Complete UI implementation
- * Phase 1 - Step 6: React Hook Form + Zod validation integration
- */
+const empty = { items: [], selected: '' };
+type Values = Array<{ id: string; value: string }>;
+
 export function ProMarkerPage() {
   const navigate = useNavigate();
-  const suggestMutation = useSuggest();
-  const generateMutation = useGenerate();
-  const reloadMutation = useReloadStencilMaster();
-
-  // Selection state
-  const [categories, setCategories] = useState<ValueTextItems>({ items: [], selected: '' });
-  const [stencils, setStencils] = useState<ValueTextItems>({ items: [], selected: '' });
-  const [serials, setSerials] = useState<ValueTextItems>({ items: [], selected: '' });
-
-  // Parameters and stencil config
+  const [query, setQuery] = useSearchParams();
+  const catalog = useCatalog();
+  const filters = useExplorer(catalog);
+  const { mutateAsync: suggest, isPending: fetching } = useSuggest();
+  const generate = useGenerate();
+  const reload = useReloadStencilMaster();
+  const [model, select] = useState<SuggestResult>();
   const [parameters, setParameters] = useState<DataElement[]>([]);
-  const [stencilConfig, setStencilConfig] = useState<StencilConfig | null>(null);
-
-  // File management system (Vue.js compatible) - 準備済み
-  // const [fileNames, setFileNames] = useState<Record<string, string>>({});
-
-  // Selection state flags (Vue.js compatible)
-  const [, setCategoryNoSelected] = useState(true);
-  const [, setStencilNoSelected] = useState(true);
-  const [, setSerialNoSelected] = useState(true);
-
-  // JSON Editor state
-  const [jsonEditorOpen, setJsonEditorOpen] = useState(false);
-
-  // Form validation (Step 6)
-  const parameterForm = useParameterForm(parameters);
-
-  // Disabled state conditions
-  const selectorsDisabled = suggestMutation.isPending;
-  const inputFieldsDisabled = generateMutation.isPending;
-
-  const fetchSuggestData = async (
-    category: string,
-    stencil: string,
-    serial: string,
-    selectFirstIfWildcard: boolean = false
-  ) => {
-    const result = await suggestMutation.mutateAsync({
-      stencilCategoy: category,
-      stencilCanonicalName: stencil,
-      serialNo: serial,
-      selectFirstIfWildcard,
-    });
-
-    return updateState(result);
-  };
-
-  const updateState = (result: ApiResponse<ModelWrapper<SuggestResult>>) => {
-    if (!result.data?.model) return;
-    
-    const model = result.data.model;
-
-    if (model.fltStrStencilCategory) setCategories(model.fltStrStencilCategory);
-    if (model.fltStrStencilCd) setStencils(model.fltStrStencilCd);
-    if (model.fltStrSerialNo) setSerials(model.fltStrSerialNo);
-
-    // params / stencil は serial 確定時のみ入る
-    if (model.params?.childs) setParameters(model.params.childs);
-    else setParameters([]);
-    if (model.stencil?.config) {
-      console.log('[ProMarker] Stencil config loaded:', model.stencil.config);
-      setStencilConfig(model.stencil.config);
-    } else {
-      console.log('[ProMarker] No stencil config in response');
-      setStencilConfig(null);
-    }
-
-    return result;
-  };
-
-  useEffect(() => {
-    // Set page title for E2E test verification
-    // document.title = 'ProMarker - 払出画面'; // Managed by router handle now
-
-    // Prevent double execution in React 18 Strict Mode
-    let cancelled = false;
-    let initStarted = false;
-
-    const initialize = async () => {
-      if (cancelled) return;
-      
-      // Prevent multiple concurrent initialization attempts
-      if (initStarted) {
-        console.log('[ProMarker] Initialization already in progress, waiting...');
-        return;
-      }
-      initStarted = true;
-
+  const [snapshot, edit] = useState<DataElement[] | null>(null);
+  const [archive, setArchive] = useState<Archive>();
+  const [previous, setPrevious] = useState<Archive['files']>();
+  const [result, showResult] = useState(false);
+  const [open, toggle] = useState(true);
+  const [failure, fail] = useState('');
+  const request = useRef(0);
+  const target = useRef<HTMLDivElement>(null);
+  const form = useParameterForm(parameters);
+  const categories = model?.fltStrStencilCategory ?? empty;
+  const stencils = model?.fltStrStencilCd ?? empty;
+  const serials = model?.fltStrSerialNo ?? empty;
+  const category = categories.selected || '',
+    id = stencils.selected || '',
+    serial = serials.selected || '';
+  const config = model?.stencil?.config;
+  const item = catalog.stencils.find((x) => x.id === id);
+  const current = config ? { ...config, id } : item;
+  const busy = fetching || generate.isPending || reload.isPending;
+  const input = JSON.stringify(form.watch() ?? {});
+  const dirty = !!archive && archive.input !== input;
+  const handle = useCallback(
+    async (cat: string, stencil: string, revision: string, values?: Values) => {
+      const ticket = ++request.current;
       try {
-        // 初期ロード: 全未選択、リストのみ取得
-        console.log('[ProMarker] Initial suggest (empty)...');
-        await fetchSuggestData('*', '*', '*', false);
-        if (!cancelled) {
-          console.log('[ProMarker] Initial data fetch complete');
+        const response = await suggest({
+          stencilCategoy: cat,
+          stencilCanonicalName: stencil,
+          serialNo: revision,
+          selectFirstIfWildcard: revision === '*' && cat !== '*',
+        });
+        if (ticket !== request.current) return;
+        const next = response.data?.model;
+        if (!next || response.errors?.length)
+          throw Error(response.errors?.join(' ') || 'ステンシルを取得できません。');
+        if (
+          stencil !== '*' &&
+          (next.fltStrStencilCd?.selected !== stencil ||
+            !next.fltStrSerialNo?.selected ||
+            (revision !== '*' && next.fltStrSerialNo.selected !== revision))
+        )
+          throw Error('指定したステンシルまたは版がありません。マスタを再読み込みしてください。');
+        const fields = next.params?.childs ?? [];
+        if (values?.some((v) => !fields.some((f) => f.id === v.id)))
+          throw Error('定義にないパラメータが含まれています。');
+        fail('');
+        select(next);
+        setParameters(
+          fields.map((f) => ({ ...f, value: values?.find((v) => v.id === f.id)?.value ?? f.value })),
+        );
+        if (!values || stencil !== id || revision !== serial) {
+          setArchive(undefined);
+          setPrevious(undefined);
         }
-      } catch (error) {
-        if (!cancelled) {
-          console.error('[ProMarker] Initialization error:', error);
-        }
+        showResult(false);
+        return next;
+      } catch (e) {
+        if (ticket === request.current) fail(e instanceof Error ? e.message : 'ステンシルを取得できません。');
+        return undefined;
       }
-    };
-
-    initialize();
-
-    // Cleanup function to prevent state updates after unmount
-    return () => {
-      cancelled = true;
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleCategoryChange = async (value: string) => {
-    if (!value) return;
-
-    // Update selection state flags
-    setCategoryNoSelected(false);
-    setStencilNoSelected(true);
-    setSerialNoSelected(true);
-
-    // Reset dependent selections
-    setStencils({ items: [], selected: '' });
-    setSerials({ items: [], selected: '' });
-    setParameters([]);
-    setStencilConfig(null);
-    parameterForm.reset();
-
-    // Fetch stencils for selected category
-    // 1st call: get stencil list, auto-select first
-    const r1 = await fetchSuggestData(value, '*', '*', true);
-    const autoStencil = r1?.data?.model?.fltStrStencilCd?.selected;
-    if (autoStencil) {
-      setStencilNoSelected(false);
-      // 2nd call: get serial list & params (auto-select serial)
-      await fetchSuggestData(value, autoStencil, '*', true);
-    }
-  };
-
-  const handleStencilChange = async (value: string) => {
-    if (!value) return;
-
-    // Update selection state flags
-    setStencilNoSelected(false);
-    setSerialNoSelected(true);
-
-    // Reset dependent selections
-    setSerials({ items: [], selected: '' });
-    setParameters([]);
-    setStencilConfig(null);
-    parameterForm.reset();
-
-    // Fetch serials for selected stencil
-    await fetchSuggestData(categories.selected, value, '*', true);
-  };
-
-  const handleSerialChange = async (value: string) => {
-    if (!value) return;
-
-    // Update selection state flags
-    setSerialNoSelected(false);
-
-    // Fetch full stencil configuration with parameters
-    await fetchSuggestData(categories.selected, stencils.selected, value, false);
-  };
-
-  const handleGenerate = async () => {
-    if (!serials.selected) return;
-
-    // Validate form before submission
-    const isValid = await parameterForm.validateAll();
-    if (!isValid) {
-      return;
-    }
-
-    try {
-      const formValues = parameterForm.getValues();
-
-      await generateMutation.mutateAsync({
-        stencilCategoy: categories.selected,
-        stencilCanonicalName: stencils.selected,
-        serialNo: serials.selected,
-        ...formValues,
-      });
-      
-      console.log('Generate completed successfully - ready for next execution');
-    } catch (error) {
-      console.error('Generate failed:', error);
-      // Error is already handled by useGenerate hook
-      // Ensure UI state is ready for next attempt
-    }
-  };
-
-  const handleClearAll = async ({ silent = false }: { silent?: boolean } = {}) => {
-    // Reset all selections and values
-    setCategories({ items: categories.items, selected: '' });
-    setStencils({ items: [], selected: '' });
-    setSerials({ items: [], selected: '' });
-    setParameters([]);
-    setStencilConfig(null);
-    // setFileNames({});
-    
-    // Reset selection state flags
-    setCategoryNoSelected(true);
-    setStencilNoSelected(true);
-    setSerialNoSelected(true);
-    
-    parameterForm.clearAll();
-
-    // Refresh data
-    await fetchSuggestData('*', '*', '*', false);
-    if (!silent) {
-      toast({
-        title: toastMessages.clearAll.title,
-        description: toastMessages.clearAll.description,
-        variant: 'info',
-      });
-    }
-  };
-
-  const handleClearStencil = async () => {
-    // Clear only parameters and stencil config
-    setParameters([]);
-    setStencilConfig(null);
-    parameterForm.reset();
-    
-    // Re-fetch current stencil data
-    await fetchSuggestData(categories.selected, stencils.selected, serials.selected, false);
-    toast({
-      title: toastMessages.clearStencil.title,
-      description: toastMessages.clearStencil.description,
-      variant: 'info',
+    },
+    [suggest, id, serial],
+  );
+  const initCategory = query.get('category'),
+    initId = query.get('stencil'),
+    initSerial = query.get('serial');
+  useEffect(() => {
+    let active = true;
+    // Coalesce the StrictMode mount cycle and cancel obsolete URL selections.
+    queueMicrotask(() => {
+      if (!active) return;
+      if (initCategory && initId && initSerial) {
+        void handle(initCategory, initId, initSerial);
+        setQuery({}, { replace: true });
+        if (window.innerWidth < 1024) toggle(false);
+      }
     });
-  };
+    return () => {
+      active = false;
+    };
+  }, [initCategory, initId, initSerial, handle, setQuery]);
 
-  const handleReloadStencilMaster = async () => {
-    await reloadMutation.mutateAsync();
-    
-    // Refresh categories after reload
-    await fetchSuggestData('*', '*', '*');
-  };
+  // In the single-pane layout the explorer would cover the active form or preview.
+  useEffect(() => {
+    if (!serial || !window.matchMedia) return;
+    const narrow = window.matchMedia('(max-width: 1023px)');
+    const collapse = () => {
+      if (narrow.matches) toggle(false);
+    };
+    narrow.addEventListener('change', collapse);
+    return () => narrow.removeEventListener('change', collapse);
+  }, [serial]);
 
-  const handleManageStencils = () => {
-    navigate('/promarker/stencils');
-  };
-
-  // File upload handler (準備済み - 将来のファイルアップロード機能用)
-  // const handleFileUploaded = (parameterId: string, fileId: string, fileName: string) => {
-  //   parameterForm.setValue(parameterId, fileId);
-  //   setFileNames(prev => updateFileNames(prev, fileId, fileName));
-  // };
-
-  // JSON Editor handlers
-  const handleJsonApply = async (data: {
-    stencilCategory: string;
-    stencilCd: string;
-    serialNo: string;
-    dataElements: Array<{id: string; value: string}>;
-  }) => {
-    try {
-      // Clear all first
-      await handleClearAll({ silent: true });
-      
-      // Set selections step by step (explicit, no auto-select except where needed)
-      setCategories(prev => ({ ...prev, selected: data.stencilCategory }));
-      setCategoryNoSelected(false);
-      await fetchSuggestData(data.stencilCategory, '*', '*', true);
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      setStencils(prev => ({ ...prev, selected: data.stencilCd }));
-      setStencilNoSelected(false);
-      await fetchSuggestData(data.stencilCategory, data.stencilCd, '*', true);
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      setSerials(prev => ({ ...prev, selected: data.serialNo }));
-      setSerialNoSelected(false);
-      await fetchSuggestData(data.stencilCategory, data.stencilCd, data.serialNo, false);
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      // Set parameter values
-      data.dataElements.forEach((elem) => {
-        parameterForm.setValue(elem.id, elem.value);
-      });
-      
-    } catch (error) {
-      console.error('JSON apply error:', error);
-      throw error instanceof Error ? error : new Error('JSON適用中にエラーが発生しました');
+  const choose = async (entry: StencilListItem) => {
+    if (
+      (entry.id === id && entry.latestSerial === serial) ||
+      (await handle(entry.categoryId, entry.id, entry.latestSerial))
+    ) {
+      if (window.innerWidth < 1024) toggle(false);
+      target.current?.closest('main')?.scrollTo({ top: 0 });
     }
   };
-
-  const isGenerateDisabled =
-    !serials.selected ||
-    parameters.length === 0 ||
-    !parameterForm.isValid ||
-    suggestMutation.isPending ||
-    generateMutation.isPending;
-
-  const stepIndicatorSteps = useMemo(() => {
-    const selectionComplete = Boolean(categories.selected && stencils.selected && serials.selected);
-    const parametersReady = selectionComplete && parameters.length > 0;
-    return [
-      {
-        id: 'select',
-        title: 'ステンシル選択',
-        description: 'カテゴリ・ステンシル・シリアルを選びます。',
-        state: (selectionComplete ? 'complete' : 'current') as StepState,
-      },
-      {
-        id: 'details',
-        title: 'パラメータ入力',
-        description: '必須項目と入力ルールを確認しながら値を設定します。',
-        state: (parametersReady ? (parameterForm.isValid ? 'complete' : 'current') : selectionComplete ? 'current' : 'upcoming') as StepState,
-      },
-      {
-        id: 'execute',
-        title: '生成',
-        description: '入力内容でコード生成を実行します。',
-        state: (generateMutation.isSuccess ? 'complete' : parametersReady ? 'current' : 'upcoming') as StepState,
-      },
-    ];
-  }, [categories.selected, stencils.selected, serials.selected, parameters.length, parameterForm.isValid, generateMutation.isSuccess]);
-
-  const isLoading = suggestMutation.isPending || generateMutation.isPending;
-
+  const run = async () => {
+    if (!serial || busy || !(await form.validateAll())) return;
+    const ticket = request.current;
+    const values = form.getValues();
+    try {
+      const preview = await generate.mutateAsync({
+        ...values,
+        stencilCategoy: category,
+        stencilCanonicalName: id,
+        serialNo: serial,
+      });
+      if (ticket !== request.current) return;
+      catalog.update('recent', id);
+      setPrevious(archive?.files);
+      setArchive({ ...preview, input: JSON.stringify(values) });
+      showResult(true);
+      target.current?.closest('main')?.scrollTo({ top: 0 });
+    } catch {
+      /* useGenerate reports errors */
+    }
+  };
+  const clear = async () => {
+    if (await handle('*', '*', '*')) {
+      toggle(true);
+      toast({ ...toastMessages.clearAll, variant: 'info' });
+    }
+  };
+  const reset = async () => {
+    if (await handle(category, id, serial)) toast({ ...toastMessages.clearStencil, variant: 'info' });
+  };
+  const refresh = async () => {
+    try {
+      await reload.mutateAsync();
+      catalog.refresh();
+      await handle('*', '*', '*');
+      toggle(true);
+    } catch {
+      /* reported by hook */
+    }
+  };
+  const jsonButton = (
+    <button
+      className="pm-btn"
+      data-testid="json-edit-btn"
+      disabled={busy}
+      onClick={() => {
+        const values = form.getValues();
+        edit(parameters.map((f) => ({ ...f, value: values[f.id] ?? f.value })));
+      }}
+    >
+      <FileJson size={16} />
+      JSON 編集
+    </button>
+  );
   return (
-    <div className="space-y-8">
-      <SectionHeading
-        eyebrow="ProMarker"
-        title="ProMarker ワークスペース"
-        description="ステンシルを選択し、業務アプリケーション向けのコードを生成します。"
-      />
-
-      <StepIndicator steps={stepIndicatorSteps} />
-
-      {isLoading ? (
-        <div
-          className="flex items-center gap-3 rounded-xl border border-outline/60 bg-surface-subtle px-4 py-3 text-sm text-muted-foreground"
-          data-testid="loading-indicator"
-        >
-          <Badge variant="info">処理中</Badge>
-          {generateMutation.isPending ? 'コード生成中です…' : 'データを取得しています…'}
+    <div className="pm" ref={target}>
+      <div className="pm-head">
+        {serial && (
+          <button
+            className="pm-ico"
+            aria-label="ステンシルエクスプローラーを切り替え"
+            title="ステンシルエクスプローラー"
+            aria-expanded={open}
+            onClick={() => toggle(!open)}
+          >
+            <PanelLeft />
+          </button>
+        )}
+        <h1>
+          ProMarker <span>ワークスペース</span>
+        </h1>
+        <div className="pm-tools">
+          {!serial && jsonButton}
+          <McpAccess catalog={catalog} id={id} serial={serial} />
+          <button
+            className="pm-ico"
+            title="マスタをリロード"
+            data-testid="reload-stencil-btn"
+            disabled={busy}
+            onClick={refresh}
+          >
+            <RefreshCw />
+          </button>
+          <button
+            className="pm-btn"
+            data-testid="manage-stencils-btn"
+            onClick={() => navigate('/promarker/stencils')}
+          >
+            <Settings2 size={16} />
+            ステンシル管理
+          </button>
         </div>
-      ) : null}
-
-      {/* ステンシル選択・説明 と パラメータ入力の2カラムレイアウト */}
-      <div className={`grid grid-cols-1 gap-6 ${parameters.length > 0 ? 'md:grid-cols-2' : ''}`}>
-        {/* 左側: ステンシル選択 + ステンシル説明 (縦並び) */}
-        <div className="space-y-6">
-          <Card>
-            <CardHeader className="space-y-2">
-              <CardTitle>ステンシル選択</CardTitle>
-              <p className="text-sm text-muted-foreground">
-                カテゴリ → ステンシル → シリアルの順で選択してください。
-              </p>
-            </CardHeader>
-            <CardContent>
-              <StencilSelector
-                categories={categories}
-                stencils={stencils}
-                serials={serials}
-                onCategoryChange={handleCategoryChange}
-                onStencilChange={handleStencilChange}
-                onSerialChange={handleSerialChange}
-                disabled={selectorsDisabled}
-              />
-            </CardContent>
-          </Card>
-          <StencilInfo config={stencilConfig} />
-        </div>
-
-        {/* 右側: パラメータ入力 (スティッキー) - パラメータがある場合のみ表示 */}
-        {parameters.length > 0 ? (
-          <div className="md:sticky md:top-6 md:self-start md:max-h-[calc(100vh-8rem)] md:overflow-y-auto">
-            <ParameterFields parameters={parameters} form={parameterForm} disabled={inputFieldsDisabled} />
-          </div>
-        ) : null}
       </div>
-
-      <ActionButtons
-        onGenerate={handleGenerate}
-        onClearAll={handleClearAll}
-        onClearStencil={handleClearStencil}
-        onReloadStencilMaster={handleReloadStencilMaster}
-        onJsonEdit={() => setJsonEditorOpen(true)}
-        onManageStencils={handleManageStencils}
-        generateDisabled={isGenerateDisabled}
-        generateLoading={generateMutation.isPending}
-        reloadLoading={reloadMutation.isPending}
-      />
-
-      <JsonEditor
-        open={jsonEditorOpen}
-        onOpenChange={setJsonEditorOpen}
-        category={categories.selected || ''}
-        stencil={stencils.selected || ''}
-        serial={serials.selected || ''}
-        parameters={parameters}
-        onApply={handleJsonApply}
-      />
+      {failure && (
+        <div role="alert" className="pm-error">
+          {failure}
+        </div>
+      )}
+      {busy && (
+        <div role="status" data-testid="loading-indicator">
+          処理中…
+        </div>
+      )}
+      <div className={!serial ? 'pm-browser' : open ? 'pm-layout' : 'pm-closed'}>
+        {(!serial || open) && (
+          <Explorer filters={filters} catalog={catalog} selected={id} onSelect={choose} disabled={busy} />
+        )}
+        {serial && (
+          <div className="pm-work">
+            <div data-testid="stencil-info" className="pm-info">
+              {current && <Glyph name={iconKey(current)} />}
+              <div>
+                <div className="pm-crumb">
+                  {current &&
+                    getUseCasePath(current).map((step, i) => (
+                      <span key={i}>
+                        {i > 0 && <ChevronRight size={12} />}
+                        {step}
+                      </span>
+                    ))}
+                </div>
+                <h2>{config?.name || item?.name || id}</h2>
+                {current && <TagList tags={tagsOf(current)} />}
+              </div>
+              <RevisionPicker
+                serials={serials}
+                disabled={busy}
+                onChange={(v) => void handle(category, id, v)}
+              />
+              {item && <Favorite item={item} catalog={catalog} />}
+              <button
+                className="pm-ico"
+                title="この版を編集"
+                onClick={() => navigate(editorUrl(id, serial, 'edit'))}
+              >
+                <PenLine />
+              </button>
+            </div>
+            {config?.description && (
+              <details className="pm-details">
+                <summary>ステンシルの説明</summary>
+                <p>{config.description}</p>
+                <small>
+                  {config.lastUpdate} {config.lastUpdateUser}
+                </small>
+              </details>
+            )}
+            {archive && (
+              <div className="pm-tabs pm-view">
+                <button aria-pressed={!result} onClick={() => showResult(false)}>
+                  <SlidersHorizontal size={15} />
+                  パラメータ入力
+                </button>
+                <button aria-pressed={result} onClick={() => showResult(true)}>
+                  <Eye size={15} />
+                  プレビュー{dirty ? '・未反映' : ''}
+                </button>
+              </div>
+            )}
+            {(!result || dirty) && (
+              <div className="pm-run">
+                <div className="pm-tools">
+                  <button
+                    className="pm-ico"
+                    title="入力をクリア"
+                    data-testid="clear-all-btn"
+                    disabled={busy}
+                    onClick={clear}
+                  >
+                    <Eraser />
+                  </button>
+                  <button
+                    className="pm-ico"
+                    title="ステンシル再取得"
+                    data-testid="clear-stencil-btn"
+                    disabled={!serial || busy}
+                    onClick={reset}
+                  >
+                    <RotateCcw />
+                  </button>
+                  {jsonButton}
+                </div>
+                <button
+                  className="pm-btn pm-primary"
+                  data-testid="generate-btn"
+                  disabled={!serial || busy || !form.isValid}
+                  onClick={run}
+                >
+                  <Eye size={16} />
+                  {generate.isPending ? '作成中…' : archive ? 'プレビューを更新' : 'プレビューを作成'}
+                </button>
+              </div>
+            )}
+            <div hidden={result}>
+              {parameters.length ? (
+                <ParameterFields key={id + serial} parameters={parameters} form={form} disabled={busy} />
+              ) : (
+                <p>入力項目はありません。</p>
+              )}
+            </div>
+            {result && archive && (
+              <GeneratedFiles
+                key={archive.filename}
+                archive={archive}
+                previous={previous}
+                dirty={dirty}
+                busy={busy}
+              />
+            )}
+          </div>
+        )}
+      </div>
+      {snapshot && (
+        <JsonEditor
+          open
+          onOpenChange={(visible) => {
+            if (!visible) edit(null);
+          }}
+          category={category}
+          stencil={id}
+          serial={serial}
+          parameters={snapshot}
+          onApply={async (v) => {
+            if (!(await handle(v.stencilCategory, v.stencilCd, v.serialNo, v.dataElements)))
+              throw Error('JSONを反映できません');
+            if (window.innerWidth < 1024) toggle(false);
+          }}
+        />
+      )}
     </div>
   );
 }
-
-// Wrap with ErrorBoundary
 export default function ProMarkerPageWithErrorBoundary() {
   return (
     <ErrorBoundary>

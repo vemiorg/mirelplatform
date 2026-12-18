@@ -72,7 +72,9 @@ export function jsonToParameters(json: string): {
       return null
     }
     
-    if (!Array.isArray(parsed.dataElements)) {
+    if (![parsed.stencilCategory,parsed.stencilCd,parsed.serialNo].every(v=>typeof v==='string'&&v!=='*') ||
+        !Array.isArray(parsed.dataElements) || parsed.dataElements.some((v: DataElement)=>!v||typeof v.id!=='string'||typeof v.value!=='string') ||
+        new Set(parsed.dataElements.map((v: DataElement)=>v.id)).size!==parsed.dataElements.length) {
       return null
     }
     

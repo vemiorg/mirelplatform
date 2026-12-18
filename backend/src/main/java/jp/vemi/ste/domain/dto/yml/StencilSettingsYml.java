@@ -57,6 +57,10 @@ public class StencilSettingsYml {
       protected String lastUpdate;
       protected String lastUpdateUser;
       protected String description;
+      /** Explorer path (slash separated) and optional icon key. */
+      protected String useCase;
+      protected String icon;
+      protected List<String> tags;
     }
 
     /**

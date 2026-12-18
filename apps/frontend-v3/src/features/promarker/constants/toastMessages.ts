@@ -1,9 +1,4 @@
 export const toastMessages = {
-  generateSuccess: {
-    title: '生成が完了しました',
-    description: '成果物をダウンロードできるようになりました。',
-    variant: 'success' as const,
-  },
   generateError: {
     title: '生成に失敗しました',
     description: '入力内容を確認し、再度お試しください。',

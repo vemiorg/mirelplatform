@@ -58,17 +58,6 @@ test.describe('ProMarker v3 File Upload', () => {
     }
 
     promarkerPage = new ProMarkerV3Page(page)
-    
-    // Set up wait for suggest API response BEFORE navigation
-    const suggestResponsePromise = page.waitForResponse(
-      (response) =>
-        response.url().includes('/mapi/apps/mste/api/suggest') &&
-        response.status() === 200,
-      { timeout: 60000 }
-    )
-
-    await promarkerPage.navigate()
-    await suggestResponsePromise
   })
 
   test('should verify FileUploadButton component is available', async ({ page }) => {

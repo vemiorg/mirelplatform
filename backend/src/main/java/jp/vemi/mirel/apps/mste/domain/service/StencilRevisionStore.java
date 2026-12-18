@@ -81,6 +81,8 @@ public class StencilRevisionStore {
              var lock = channel.lock()) {
             String date = LocalDate.now().format(DateTimeFormatter.ofPattern("yyMMdd"));
             var versions = StencilSource.versions(id, new org.springframework.core.io.support.PathMatchingResourcePatternResolver());
+            if (request.isCreateOnly() && (!versions.isEmpty() || repository.existsById(id)))
+                throw new IllegalArgumentException("同じIDのステンシルが既に存在します");
             String latest = versions.stream().filter(v -> v.startsWith(date)).max(String::compareTo).orElse(date);
             // Keep lexical ordering after Z and never reuse an earlier gap.
             String serial = latest.length() == date.length() || latest.endsWith("Z")

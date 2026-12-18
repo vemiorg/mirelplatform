@@ -90,7 +90,7 @@ describe('ProMarkerPage toast behavior', () => {
 
   it('shows toast when clearing all inputs', async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/promarker?category=category-1&stencil=stencil-1&serial=serial-1']}>
         <ProMarkerPage />
       </MemoryRouter>
     );
@@ -106,7 +106,7 @@ describe('ProMarkerPage toast behavior', () => {
 
   it('shows toast when clearing stencil definition', async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/promarker?category=category-1&stencil=stencil-1&serial=serial-1']}>
         <ProMarkerPage />
       </MemoryRouter>
     );

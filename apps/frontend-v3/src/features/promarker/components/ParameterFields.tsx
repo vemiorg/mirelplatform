@@ -36,11 +36,11 @@ export function ParameterFields({
   disabled = false,
 }: ParameterFieldsProps) {
   const { register, errors, setValue: formSetValue, getValue } = form;
-  const [fileNames, setFileNames] = useState<Record<string, string>>({});
+  const [fileNames, setFileNames] = useState<Record<string,{id:string;name:string}>>({});
 
   const handleFileUploaded = (parameterId: string, fileId: string, fileName: string) => {
     formSetValue(parameterId, fileId);
-    setFileNames((prev) => ({ ...prev, [parameterId]: fileName }));
+    setFileNames((prev) => ({ ...prev, [parameterId]: {id:fileId,name:fileName} }));
   };
 
   if (parameters.length === 0) {
@@ -50,7 +50,7 @@ export function ParameterFields({
   const parameterCountLabel = `${parameters.length} 項目`;
 
   return (
-    <Card className="h-fit" data-testid="parameter-section">
+    <Card className="pm-box pm-fields" data-testid="parameter-section">
       <CardHeader>
         <div className="flex items-center justify-between">
           <CardTitle>パラメータ入力</CardTitle>
@@ -74,14 +74,15 @@ export function ParameterFields({
           }
 
           return (
-            <div key={param.id} data-testid={`param-field-${param.id}`} className="space-y-3 rounded-lg border border-outline/60 bg-surface-subtle p-4">
-              <div className="flex items-start justify-between gap-3">
+            <div key={param.id} data-testid={`param-field-${param.id}`} className="pm-field">
+              <div className="pm-param-label">
                 <div className="flex-1 space-y-1">
                   <div className="flex items-center gap-2">
                     <FormLabel htmlFor={`param-${param.id}`} className="text-sm font-medium">
                       {param.name}
                     </FormLabel>
                     {param.validation?.required ? <FormRequiredMark /> : null}
+                  <span className="pm-optional">{param.validation?.required?'必須':'任意'}</span>
                   </div>
                   {param.note ? (
                     <p className="text-xs text-muted-foreground" data-testid={`param-${param.id}-description`}>
@@ -89,9 +90,6 @@ export function ParameterFields({
                     </p>
                   ) : null}
                 </div>
-                <Badge variant={param.validation?.required ? 'warning' : 'neutral'} className="shrink-0">
-                  {param.validation?.required ? '必須' : '任意'}
-                </Badge>
               </div>
 
               <FormField>
@@ -109,9 +107,9 @@ export function ParameterFields({
                       onFileUploaded={handleFileUploaded}
                       disabled={disabled}
                     />
-                    {fileNames[param.id] && (
+                    {fileNames[param.id]?.id === getValue(param.id) && fileNames[param.id] && (
                       <FormHelper data-testid={`file-name-${param.id}`}>
-                        選択中: {fileNames[param.id]}
+                        選択中: {fileNames[param.id]?.name}
                       </FormHelper>
                     )}
                   </div>
@@ -149,7 +147,7 @@ export function ParameterFields({
               ) : null}
 
               {validationHints.length > 0 ? (
-                <FormHelper>
+                <FormHelper className="pm-hint">
                   入力条件: {validationHints.join(' / ')}
                 </FormHelper>
               ) : null}

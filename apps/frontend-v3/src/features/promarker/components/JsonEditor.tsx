@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -36,32 +36,27 @@ export function JsonEditor({
   parameters,
   onApply
 }: JsonEditorProps) {
-  const [jsonText, setJsonText] = useState('')
+  const [jsonText, setJsonText] = useState(()=>parametersToJson(category,stencil,serial,parameters))
+  const [applying,setApplying]=useState(false)
   const [isValid, setIsValid] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
   
-  // モーダルオープン時にJSON生成
-  useEffect(() => {
-    if (open) {
-      const json = parametersToJson(category, stencil, serial, parameters)
-      setJsonText(json)
-      setIsValid(true)
-      setErrorMessage('')
-    }
-  }, [open, category, stencil, serial, parameters])
-  
   // JSON適用処理
   const handleApply = async () => {
+    if(applying)return
     const parsed = jsonToParameters(jsonText)
 
     if (parsed) {
       try {
+        setApplying(true)
         await onApply(parsed)
+        setApplying(false)
         onOpenChange(false)
         toast({
           ...toastMessages.jsonApplySuccess,
         })
       } catch (error) {
+        setApplying(false)
         toast({
           ...toastMessages.jsonApplyError,
           description: error instanceof Error ? error.message : toastMessages.jsonApplyError.description,
@@ -94,7 +89,7 @@ export function JsonEditor({
   }
   
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next=>{if(!applying)onOpenChange(next)}}>
       <DialogContent className="max-w-3xl max-h-[80vh]">
         <DialogHeader>
           <DialogTitle>実行条件（JSON形式）</DialogTitle>
@@ -106,7 +101,7 @@ export function JsonEditor({
           </label>
 
           <textarea
-            value={jsonText}
+            disabled={applying} value={jsonText}
             onChange={(e) => handleTextChange(e.target.value)}
             className={`h-96 w-full resize-none rounded-xl border bg-surface-subtle px-4 py-3 font-mono text-sm shadow-inner focus:outline-none focus:ring-2 focus:ring-focus-ring
               ${!isValid ? 'border-destructive/60 focus:ring-destructive' : 'border-outline/50'}`}
@@ -125,13 +120,13 @@ export function JsonEditor({
         <DialogFooter>
           <Button 
             variant="outline" 
-            onClick={() => onOpenChange(false)}
+            disabled={applying} onClick={() => onOpenChange(false)}
             data-testid="json-cancel-btn"
           >
             Cancel
           </Button>
           <Button 
-            onClick={handleApply}
+            disabled={applying} onClick={handleApply}
             data-testid="json-apply-btn"
           >
             Apply

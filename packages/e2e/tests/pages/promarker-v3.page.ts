@@ -62,21 +62,14 @@ export class ProMarkerV3Page extends BasePage {
     await this.page.waitForLoadState('networkidle');
     await expect(this.page).toHaveURL(new RegExp(this.url));
     
-    // Wait for ProMarker main UI element to appear (handles Lazy/Suspense rendering)
-    await this.waitForVisible('[data-testid="category-select"]', 15000);
-    
-    // Try to wait for initial suggest API call, but don't fail if it doesn't happen
-    try {
-      await this.waitForApiCall(/\/mapi\/apps\/mste\/api\/suggest/, 5000);
-    } catch (error) {
-      // API call might not happen automatically - this is OK
-      console.log('[ProMarker] Initial suggest API call not detected - continuing');
-    }
-    
-    // Wait for category select to be enabled (populated with data)
-    await expect(this.page.locator('[data-testid="category-select"]')).toBeEnabled({ timeout: 15000 });
+    await expect(this.page.getByRole('button', { name: '一覧', exact: true })).toBeVisible();
   }
-  
+
+  async pickFromList(name: string) {
+    await this.page.getByRole('button', { name: '一覧', exact: true }).click();
+    await this.page.getByText(name, { exact: true }).click();
+  }
+
   // ============================================
   // Stencil Selection Methods
   // ============================================
@@ -591,37 +584,7 @@ export class ProMarkerV3Page extends BasePage {
   async setupHelloWorldStencil(): Promise<void> {
     await this.navigate();
     
-    // Get available categories first to avoid multiple API calls
-    const categories = await this.getCategoryOptions();
-    const sampleCategory = categories.find(cat => 
-      cat.toLowerCase().includes('sample')
-    ) || categories.find(cat => cat.includes('サンプル'));
-    
-    if (!sampleCategory) {
-      throw new Error(`Sample category not found. Available: ${categories.join(', ')}`);
-    }
-    
-    // Direct selection without try-catch overhead
-    await this.selectCategoryByText(sampleCategory);
-    
-    // Wait for stencil options to load efficiently
-    await expect(this.page.locator('[data-testid="stencil-select"]')).toBeEnabled({ timeout: 10000 });
-    
-    const stencils = await this.getStencilOptions();
-    const helloStencil = stencils.find(stencil => 
-      stencil.toLowerCase().includes('hello')
-    ) || stencils.find(stencil => stencil.includes('Hello World'));
-    
-    if (!helloStencil) {
-      throw new Error(`Hello World stencil not found. Available: ${stencils.join(', ')}`);
-    }
-    
-    await this.selectStencilByText(helloStencil);
-    
-    // Efficient serial selection
-    await expect(this.page.locator('[data-testid="serial-select"]')).toBeEnabled({ timeout: 10000 });
-    await this.selectSerialByIndex(0);
-    
+    await this.pickFromList('Hello World Generator');
     // Wait for message parameter with full DOM stability
     const messageInput = this.page.locator('input[name="message"]');
     await expect(messageInput).toBeVisible({ timeout: 15000 });

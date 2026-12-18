@@ -776,23 +776,28 @@ CREATE TABLE mste_stencil (
 
 ### 10.2 払出画面 (ProMarkerPage)
 
-**3ステップUI**:
+「用途別」では `stencil.config.useCase` を `/` で区切り、現在の階層の直下だけを表示する。検索はその階層の子孫も対象とする。「一覧」「お気に入り」「最近使用」に切り替えると階層を外して表示する。お気に入りと生成履歴はブラウザー内でテナント・ユーザーごとに保持する。
 
-```
-[Step 1: 選択]  →  [Step 2: 入力]  →  [Step 3: 生成]
-  カテゴリ            パラメータ入力       生成ボタン押下
-  ステンシル           バリデーション       ZIPダウンロード
-  シリアル
-```
+ステンシルを選ぶと、カテゴリ ID・ステンシル ID・最新版のシリアルをまとめて Suggest API に送る。複数版がある場合はタイトル横で版を変更できる。管理画面から指定した旧版も開ける。
+
+「プレビューを作成」でコードを生成し、ZIP をブラウザのメモリに取得して内容を表示する。自動保存は行わない。「ZIP をダウンロード」でプレビューと同じ ZIP を再生成せずに保存できる。入力を変更すると「未反映」と表示し、プレビューを更新するか入力を元に戻すまで、ZIP・個別ファイルの保存とコピーを無効にする。
+
+タグは版ごとの `stencil.config.tags` に文字列配列で保存する。例は `tags: [Python, FastAPI, API]`。管理画面の新規作成・設定・複製で既存タグを選ぶか、カンマ区切りで追加する。タグをすべて削除すると `[]` となる。既存の同梱サンプル 3 件はタグ未設定時のみ画面側で既定値を補う。
+
+エクスプローラーと管理画面では、選んだタグをすべて含む最新版を絞り込む。比較時は前後の空白・全角半角・英字の大小を正規化する。用途別でタグを選ぶと現在のフォルダー以下の該当項目をまとめて表示する。候補の件数には現在の検索条件を反映する。
+
+[共通 MCP への接続](04_CLI_MCP.md) はワークスペースとステンシル管理の「MCP」から開ける。ステンシル一覧 API の `mcp` にサーバーの有効状態を返し、有効な場合は設定済みの公開 URL と対応スコープも返す。個別の公開状況や利用者への権限付与を表す値ではない。
+
+検証用のステンシルを追加するときは `apps/frontend-v3` で `node scripts/promarker-demo.mjs <ローカルのmirel.storage-dir>` を実行し、マスタをリロードする。検証用の 33 件のうち既存の ID はスキップする。REST API 定義は標準アイコンの A 版と同梱 PNG の B 版を持つ。
 
 **コンポーネント構成**:
 
 | コンポーネント | ファイル | 役割 |
 |-------------|---------|------|
-| `StencilSelector` | StencilSelector.tsx | 3段階 Select UI（カテゴリ→ステンシル→シリアル）|
+| `Explorer` | Explorer.tsx | 用途別・一覧・お気に入り・最近使用の切り替えと検索 |
+| `RevisionPicker` | RevisionPicker.tsx | 版の表示と切り替え |
 | `ParameterFields` | ParameterFields.tsx | 動的パラメータフォーム（dataDomain からレンダリング）|
-| `ActionButtons` | ActionButtons.tsx | 生成・クリア・リロード等のボタン群 |
-| `StencilInfo` | StencilInfo.tsx | ステンシルメタ情報表示（config 由来）|
+| `GeneratedFiles` | GeneratedFiles.tsx | ZIP プレビュー、前回との差分、ZIP・個別ファイルの手動保存 |
 | `JsonEditor` | JsonEditor.tsx | JSON形式で実行パラメータを直接編集するダイアログ |
 | `FileUploadButton` | FileUploadButton.tsx | ファイルアップロード（type=file パラメータ用）|
 | `ErrorBoundary` | ErrorBoundary.tsx | React Error Boundary |
@@ -802,7 +807,7 @@ CREATE TABLE mste_stencil (
 | フック | 用途 |
 |--------|------|
 | `useSuggest()` | TanStack Query mutation でサジェスト API を呼び出し |
-| `useGenerate()` | 生成 API 呼び出し + 自動 ZIP ダウンロード |
+| `useGenerate()` | 生成 API 呼び出し、ZIP の取得とプレビュー用ファイルの抽出 |
 | `useParameterForm(parameters)` | React Hook Form + Zod 動的バリデーション |
 | `useFileUpload()` | ファイルアップロード（画像自動圧縮対応）|
 | `useReloadStencilMaster()` | マスタリロード API |
@@ -828,6 +833,8 @@ CREATE TABLE mste_stencil (
 - カテゴリフィルター付きカード一覧
 - `listStencils()` API で取得
 - 各カードに「参照」「編集」ボタン → エディタへ遷移
+
+新規作成・設定・複製時に、標準アイコンまたは PNG を選べる。`stencil-settings.yml` の `stencil.config.icon` は標準アイコンのキー（例 `leaf`）または `data:image/png;base64,...`。管理画面では 1 MiB 以下、縦横 2048 px 以下の PNG を 64 × 64 px に収め、再エンコードして版ごとに保存する。外部 URL と SVG は読み込まない。配布前に画像の使用条件とクレジット表記を確認する。権利関係の自動判定は行わない。
 
 ### 10.5 ステンシルエディタ (StencilEditor)
 

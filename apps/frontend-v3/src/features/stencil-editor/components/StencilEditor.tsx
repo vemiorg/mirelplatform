@@ -15,6 +15,7 @@ import { FileExplorer } from './FileExplorer';
 import { FileTabs } from './FileTabs';
 import type { OpenTab } from './FileTabs';
 import { HistoryDialog } from './HistoryDialog';
+import { RevisionDiff } from './RevisionDiff';
 import { StencilManageDialog } from './StencilManageDialog';
 import { 
   Button, 
@@ -61,10 +62,11 @@ export const StencilEditor: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [validationErrors, setValidationErrors] = useState<ValidationError[]>([]);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
   const [structureChanged, setStructureChanged] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showHistoryDialog, setShowHistoryDialog] = useState(false);
+  const [diff,setDiff]=useState('');
   const [showManageDialog, setShowManageDialog] = useState(false);
   const [explorerCollapsed, setExplorerCollapsed] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -103,77 +105,18 @@ export const StencilEditor: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [toggleFullscreen]);
 
-  // データ読込
+  const hasUnsavedChanges = structureChanged || !!data && (
+    yamlContent !== data.files.find(f => f.path === 'stencil-settings.yml')?.content ||
+    data.files.some(f => f.type === 'template' && templateContents[f.path] !== f.content)
+  );
+
   useEffect(() => {
-    if (stencilId && serial) {
-      loadData(stencilId, serial);
-    }
-  }, [stencilId, serial]);
-
-  // 初期タブを自動で開く
-  useEffect(() => {
-    if (data && openTabs.length === 0) {
-      const yamlFile = data.files.find(f => f.name === 'stencil-settings.yml');
-      if (yamlFile) {
-        // 直接タブを開く（handleFileOpenの定義前なので）
-        setOpenTabs([{
-          path: yamlFile.path,
-          name: yamlFile.name,
-          type: yamlFile.type,
-          isDirty: false
-        }]);
-        setActiveTabPath(yamlFile.path);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
-
-
-
-    // 内容変更検知
-  useEffect(() => {
-    if (mode === 'edit' && data) {
-      const originalYaml = data.files.find(f => f.name === 'stencil-settings.yml')?.content || '';
-      const hasYamlChange = yamlContent !== originalYaml;
-
-      const hasTemplateChange = Object.keys(templateContents).some(path => {
-        const original = data.files.find(f => f.path === path)?.content || '';
-        return templateContents[path] !== original;
-      });
-
-      setHasUnsavedChanges(structureChanged || hasYamlChange || hasTemplateChange);
-    }
-  }, [yamlContent, templateContents, mode, data, structureChanged]);
-
-  // キーボードショートカット
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ctrl+S / Cmd+S: 保存
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-        e.preventDefault();
-        if (mode === 'edit' && !saving) {
-          handleSave();
-        }
-      }
-
-      // Ctrl+E / Cmd+E: 編集モード切替
-      if ((e.ctrlKey || e.metaKey) && e.key === 'e') {
-        e.preventDefault();
-        setMode(mode === 'view' ? 'edit' : 'view');
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, saving, data, yamlContent, templateContents, validationErrors, serial, stencilId, navigate]);
-
-  const loadData = async (id: string, ser: string) => {
-    setLoading(true);
+    if (!stencilId || !serial) return;
+    let cancelled = false;
+    async function loadData(id: string, ser: string) {
     try {
       const result = await loadStencil(id, ser);
+      if (cancelled) return;
       
       // APIレスポンスの検証
       if (!result) {
@@ -185,8 +128,7 @@ export const StencilEditor: React.FC = () => {
         throw new Error('ファイル一覧が取得できませんでした');
       }
       
-      setOpenTabs([]);
-      setActiveTabPath(null);
+
       setValidationErrors([]);
       setStructureChanged(false);
       setData(result);
@@ -203,11 +145,15 @@ export const StencilEditor: React.FC = () => {
       // stencil-settings.ymlを抽出
       const settingsFile = result.files.find(f => f && f.name === 'stencil-settings.yml');
       if (settingsFile) {
+        setOpenTabs([{path:settingsFile.path, name:settingsFile.name, type:settingsFile.type, isDirty:false}]);
+        setActiveTabPath(settingsFile.path);
         setYamlContent(settingsFile.content);
       } else {
         throw new Error('stencil-settings.ymlが見つかりませんでした');
       }
     } catch (error) {
+      if (cancelled) return;
+      setData(null);
       console.error('読込エラー:', error);
       const message = error instanceof Error ? error.message : 'ステンシルの読み込みに失敗しました';
       toast({
@@ -216,11 +162,14 @@ export const StencilEditor: React.FC = () => {
         variant: 'destructive',
       });
     } finally {
-      setLoading(false);
+      if (!cancelled) setLoading(false);
     }
-  };
+    }
+    void loadData(stencilId,serial);
+    return () => {cancelled = true};
+  }, [stencilId,serial]);
 
-  const handleSave = async () => {
+  const handleSave = useCallback(async () => {
     if (!data || !stencilId || !serial) return;
 
     // バリデーションエラーがある場合は警告
@@ -254,8 +203,9 @@ export const StencilEditor: React.FC = () => {
       });
 
       if (!saved?.success || !saved.newSerial) throw new Error('保存した版を取得できません');
+      setLoading(true);
       setLastSaved(new Date());
-      setHasUnsavedChanges(false);
+
       setStructureChanged(false);
       navigate(`/promarker/editor${stencilId}/${saved.newSerial}?mode=edit`, { replace: true });
       toast({
@@ -273,7 +223,31 @@ export const StencilEditor: React.FC = () => {
     } finally {
       setSaving(false);
     }
-  };
+  }, [data, serial, stencilId, validationErrors, templateContents, yamlContent, navigate]);
+
+  // キーボードショートカット
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Ctrl+S / Cmd+S: 保存
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        if (mode === 'edit' && !saving) {
+          handleSave();
+        }
+      }
+
+      // Ctrl+E / Cmd+E: 編集モード切替
+      if ((e.ctrlKey || e.metaKey) && e.key === 'e') {
+        e.preventDefault();
+        setMode(mode === 'view' ? 'edit' : 'view');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mode, saving, handleSave]);
 
   const handleErrorClick = useCallback((error: ValidationError) => {
     // エラー位置にスクロール
@@ -588,7 +562,7 @@ export const StencilEditor: React.FC = () => {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setShowManageDialog(true)}
+            disabled={saving || hasUnsavedChanges} onClick={() => setShowManageDialog(true)}
             title="ステンシル管理"
             className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
           >
@@ -839,33 +813,23 @@ export const StencilEditor: React.FC = () => {
           stencilId={stencilId}
           currentSerial={serial!}
           versions={data.versions}
+          onShowDiff={(_, other) => setDiff(other)}
           onRestore={handleRestore}
           onClose={() => setShowHistoryDialog(false)}
         />
       )}
 
       {/* ステンシル管理ダイアログ */}
-      {showManageDialog && (
-        <StencilManageDialog
-          stencilId={stencilId}
-          stencilName={data.config.name}
-          categoryId={data.config.categoryId}
-          currentSerial={serial!}
-          availableCategories={['/springboot', '/react', '/vue', '/samples']}
-          availableSerials={data.versions.map(v => v.serial)}
-          onSave={async (saveData) => {
-            // TODO: バックエンド実装
-            console.log('ステンシル情報更新:', saveData);
-            await new Promise(resolve => setTimeout(resolve, 1000));
-          }}
-          onRevision={async (revisionData) => {
-            // TODO: バックエンド実装
-            console.log('シリアル改版:', revisionData);
-            await new Promise(resolve => setTimeout(resolve, 1000));
-          }}
-          onClose={() => setShowManageDialog(false)}
-        />
-      )}
+      {diff && serial && <RevisionDiff id={stencilId} from={diff} to={serial} close={()=>setDiff('')}/>}
+      {showManageDialog && serial && <StencilManageDialog
+        item={{...data.config, id: stencilId, latestSerial: serial, versionCount: data.versions.length}}
+        categories={[{id:data.config.categoryId,name:data.config.categoryName,stencilCount:1}]}
+        onSaved={(id,revision)=>{
+          setLoading(true)
+          setShowManageDialog(false)
+          navigate('/promarker/editor'+id+'/'+revision+'?mode='+mode,{replace:true})
+        }}
+        onClose={()=>setShowManageDialog(false)}/>}
 
       {/* プレビューパネル */}
       {showPreview && (
