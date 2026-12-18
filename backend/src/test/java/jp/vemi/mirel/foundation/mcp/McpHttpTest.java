@@ -17,7 +17,8 @@ import jp.vemi.mirel.apps.mste.mcp.ProMarkerReadTools;
 
 class McpHttpTest {
     private final Tomcat server = new Tomcat();
-    private final String token = UUID.randomUUID().toString();
+    private String token;
+    private TestIssuer issuer;
     private final AtomicBoolean member = new AtomicBoolean(true);
     private final AtomicBoolean limited = new AtomicBoolean();
     private final List<McpGateway.Event> events = new CopyOnWriteArrayList<>();
@@ -30,9 +31,10 @@ class McpHttpTest {
         server.getConnector().setProperty("address", "127.0.0.1");
         var app = server.addContext("", dir.toString());
         var gateway = new McpGateway(ProMarkerReadTools.catalog(), (a,t) -> member.get(), events::add);
-        var servlet = new McpServlet(gateway, Set.of("https://client.example"), bearer ->
-            token.equals(bearer) ? Optional.of(new McpGateway.Actor("subject", "tenant", "cli",
-                Set.of("promarker:read"))) : Optional.empty(), actor -> !limited.get());
+        issuer = new TestIssuer();
+        token = issuer.issue(c -> {});
+        var servlet = new McpServlet(gateway, Set.of("https://client.example"), issuer.verifier,
+            actor -> !limited.get());
         Tomcat.addServlet(app, "mcp", servlet);
         app.addServletMappingDecoded("/mcp", "mcp");
         server.start();
@@ -76,6 +78,31 @@ class McpHttpTest {
         assertEquals("denied", events.getLast().outcome());
         assertEquals(405, client.send(HttpRequest.newBuilder(endpoint).GET().build(),
             HttpResponse.BodyHandlers.discarding()).statusCode());
+    }
+
+    @Test void signedAccessAndTenantMembershipAreRechecked() throws Exception {
+        String ping = """
+            {"jsonrpc":"2.0","id":1,"method":"ping"}
+            """;
+        assertEquals(200, post(token, ping).statusCode());
+        for (String bad : List.of(
+                issuer.issue(c -> c.issuer("https://other.example")),
+                issuer.issue(c -> c.audience("web")),
+                issuer.issue(c -> c.expirationTime(Date.from(Instant.EPOCH))),
+                issuer.issue(c -> c.expirationTime(null)),
+                issuer.issue(c -> c.claim("tenant_id", "other")),
+                issuer.issue(c -> c.claim("client_id", "other")),
+                new TestIssuer().issue(c -> {}))) {
+            assertEquals(401, post(bad, ping).statusCode());
+        }
+        issuer.row.setRoleInTenant("GUEST");
+        assertEquals(401, post(token, ping).statusCode());
+        issuer.row.setRoleInTenant("MEMBER");
+        issuer.row.setLeftAt(Instant.now());
+        assertEquals(401, post(token, ping).statusCode());
+        issuer.row.setLeftAt(null);
+        issuer.active = false;
+        assertEquals(401, post(token, ping).statusCode());
     }
 
     @Test @EnabledIfEnvironmentVariable(named="MCP_TEST_PYTHON", matches=".+")
