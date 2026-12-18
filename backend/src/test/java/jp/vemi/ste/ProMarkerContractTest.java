@@ -1,6 +1,10 @@
 package jp.vemi.ste;
 
 import java.nio.file.*;
+import jp.vemi.mirel.apps.mste.application.controller.ApiController;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import java.util.*;
 import jp.vemi.mirel.apps.mste.domain.service.StencilEditorService;
 import jp.vemi.mirel.foundation.web.api.dto.ApiRequest;
@@ -31,6 +35,26 @@ class ProMarkerContractTest {
         org.springframework.util.FileSystemUtils.copyRecursively(fixtures, root.resolve("standard/workspace"));
     }
     @AfterEach void resetStorage() { storage.close(); }
+
+    @Test void validationEndpointChecksInputsWithoutRendering() throws Exception {
+        var service = new GenerateServiceImp();
+        ReflectionTestUtils.setField(service, "resourcePatternResolver", new PathMatchingResourcePatternResolver());
+        var controller = new ApiController();
+        ReflectionTestUtils.setField(controller, "generateService", service);
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        String endpoint = "/apps/mste/api/validate";
+        String body = """
+            {"content":{"stencilCanonicalName":"/samples/python-boundary","serialNo":"261218A","forbidden":"%s"}}
+            """;
+        mvc.perform(post(endpoint).contentType("application/json").content(body.formatted("sqlite3")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.valid").value(true))
+            .andExpect(jsonPath("$.errors").isEmpty());
+        mvc.perform(post(endpoint).contentType("application/json").content(body.formatted("a-b")))
+            .andExpect(jsonPath("$.data.valid").value(false)).andExpect(jsonPath("$.errors").isNotEmpty());
+        mvc.perform(post(endpoint).contentType("application/json").content("{}"))
+            .andExpect(jsonPath("$.errors").isNotEmpty());
+        assertFalse(Files.exists(root.resolve("storage")));
+    }
 
     @Test void explicitVersionCannotFallBack() {
         var values = hello("Alice","ja");

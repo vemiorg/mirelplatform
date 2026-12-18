@@ -18,7 +18,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.CollectionUtils;
 
 import jp.vemi.framework.exeption.MessagingException;
 import jp.vemi.framework.storage.StorageService;
@@ -66,35 +65,10 @@ public class GenerateServiceImp implements GenerateService {
         parameter.getModel().params.stream().forEach(item -> {
 
             Map<String, Object> once = InstanceUtil.forceCast(item.get("content"));
-            List<String> errs = validateIdentity(once);
-            if (false == CollectionUtils.isEmpty(errs)) {
-                // has err
-                resp.addErrors(errs);
-                return;
-            }
-
-            // prepare.
             String filePath;
             try {
-                var context = SteContext.newSteContext(once);
-                TemplateEngineProcessor engine = TemplateEngineProcessor.create(context, resourcePatternResolver);
-                var errors = engine.validateInputs();
-                if (!errors.isEmpty()) {
-                    resp.addErrors(errors);
-                    return;
-                }
-                for (var field : engine.getStencilSettings().getInputs()) {
-                    if (!"file".equals(field.get("type"))) continue;
-                    Object value = context.get(field.get("id"));
-                    if (!(value instanceof String id) || id.isBlank()) continue;
-                    var data = file(id, resp);
-                    if (!resp.getErrors().isEmpty()) return;
-                    if (data.keySet().stream().anyMatch(context::containsKey)) {
-                        resp.addError("Excelのモデル名が入力項目と重複しています");
-                        return;
-                    }
-                    engine.appendContext(data);
-                }
+                var engine = prepare(once, resp);
+                if (engine == null) return;
                 filePath = engine.execute();
             } catch (MessagingException e) {
                 resp.addErrors(e.messages);
@@ -156,23 +130,42 @@ public class GenerateServiceImp implements GenerateService {
         return once;
     }
 
-    /**
-     * validate. <br/>
-     * 
-     * @param param
-     *            パラメータ
-     * @return メッセージ一覧
-     */
+    @Override
+    @Transactional(readOnly = true)
     public List<String> validate(Map<String, Object> param) {
-
-        List<String> errors = validateIdentity(param);
-        if (!errors.isEmpty()) return errors;
+        var response = new ApiResponse<GenerateResult>();
         try {
-            return TemplateEngineProcessor.create(SteContext.newSteContext(param), resourcePatternResolver).validateInputs();
-        } catch (RuntimeException e) {
-            errors.add(e.getMessage());
-            return errors;
+            prepare(param, response);
+        } catch (MessagingException e) {
+            response.addErrors(e.messages);
+        } catch (Exception e) {
+            response.addError("ステンシルまたは入力を確認できません");
         }
+        return response.getErrors();
+    }
+
+    /** Shared preflight. Only invoke() renders and registers the result. */
+    private TemplateEngineProcessor prepare(Map<String, Object> values, ApiResponse<GenerateResult> response)
+            throws Exception {
+        response.addErrors(validateIdentity(values));
+        if (!response.getErrors().isEmpty()) return null;
+        var context = SteContext.newSteContext(values);
+        var engine = TemplateEngineProcessor.create(context, resourcePatternResolver);
+        response.addErrors(engine.validateInputs());
+        if (!response.getErrors().isEmpty()) return null;
+        for (var field : engine.getStencilSettings().getInputs()) {
+            if (!"file".equals(field.get("type"))) continue;
+            Object value = context.get(field.get("id"));
+            if (!(value instanceof String id) || id.isBlank()) continue;
+            var data = file(id, response);
+            if (!response.getErrors().isEmpty()) return null;
+            if (data.keySet().stream().anyMatch(context::containsKey)) {
+                response.addError("Excelのモデル名が入力項目と重複しています");
+                return null;
+            }
+            engine.appendContext(data);
+        }
+        return engine;
     }
 
     private List<String> validateIdentity(Map<String,Object> param) {

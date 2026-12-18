@@ -97,6 +97,15 @@ public class ApiController {
         return executeApi(suggestApi, request, "suggestApi");
     }
 
+    @PostMapping(value = "/validate", produces = "application/json")
+    @Operation(summary = "ファイルを生成せずに入力と参照ファイルを検証")
+    public ApiResponse<Map<String, Boolean>> validate(@RequestBody Map<String, Map<String, Object>> request) {
+        var content = request.get("content");
+        List<String> errors = content == null ? List.of("content が必要です") : generateService.validate(content);
+        return ApiResponse.<Map<String, Boolean>>builder()
+                .data(Map.of("valid", errors.isEmpty())).errors(errors).build();
+    }
+
     @PostMapping("/generate")
     @Operation(
         summary = "コード生成",

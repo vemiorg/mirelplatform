@@ -13,6 +13,8 @@
 
 - [Python Domain Boundary の導入と例外承認](03_PYTHON_BOUNDARY.md)
 
+- [CLI・MCP の接続と JSON 契約](04_CLI_MCP.md)
+
 ## 関連ドキュメント
 
 - [フロントエンド移行戦略](../architecture/frontend-v3-migration-strategy.md)
