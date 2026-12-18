@@ -63,3 +63,39 @@ MIREL#3485 の専用版は比較用に保持する。入力検査と互換テス
 ## 判定
 
 初回実証の合格と本番公開は別に管理する。発行・失効、テナント別の実データ、監査の永続化、負荷・停止試験、各ホストとの互換性が揃うまで既定アプリに /mcp を登録しない。
+
+## 読み取り実証の再現手順
+
+通常の mirel 起動ではサーブレットを登録しない。HTTP 結合試験が 127.0.0.1 の空きポートに Tomcat を起動し、終了時に停止する。公開アプリや実運用の認可サーバーには接続しない。
+
+| 実装・試験 | 観測できること | まだ保証しないこと |
+| --- | --- | --- |
+| [McpGateway](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpGateway.java) | 重複登録拒否、権限剥奪、引数制限、スレッド上のテナントの復元、監査項目の限定 | 組織カタログ、非同期処理、権限キャッシュ |
+| [McpServlet](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpServlet.java) | Java SDK 0.18.3 のステートレス HTTP、Origin・版・認証・受付制限、固定長 64 KiB までの JSON | 通常起動時の公開、チャンク転送、SSE、分散レート制限 |
+| [McpTokenVerifier](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpTokenVerifier.java) | 署名付きテスト JWT、発行元、単一の対象 URI、期限、主体、クライアント、テナント所属、退会・ゲストの拒否 | 実際の発行・鍵更新・同意画面。委任の有効性はテスト用判定を注入 |
+| [McpPersistenceTest](../../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpPersistenceTest.java) | PostgreSQL の所属を照会し、ツール成功・拒否を mir_audit_log に保存して再読込。試験後はロールバック | 認証失敗の保存、独立トランザクション、ログ保管・削除の運用 |
+| [ProMarkerReadTools](../../../backend/src/main/java/jp/vemi/mirel/apps/mste/mcp/ProMarkerReadTools.java) | 同梱の Hello World、Python Domain Boundary、Spring Boot Service の ID・版・入力 | 上書きレイヤー、親設定、組織ごとの公開資産、生成 |
+| [Python SDK と CLI の照合](../../../tools/mcp/check_read_tools.py) | 同じ HTTP 窓口に接続し、検索結果、指定版の入力、不明な版の失敗を照合 | 各製品のホスト設定や OAuth の自動探索 |
+
+### SDK、CLI と認可のテスト
+
+JDK 21 と Python 3.13 を使い、リポジトリルートから実行する。SDK 試験を実行するには MCP_TEST_PYTHON を仮想環境内の Python の絶対パスにする。未指定時は Python の結合試験をスキップする。環境変数だけを変えたときも Gradle のキャッシュを使わないようにする。
+
+```bash
+python3.13 -m venv /path/to/mcp-venv
+/path/to/mcp-venv/bin/python -m pip install -r tools/mcp/requirements.txt
+export MCP_TEST_PYTHON=/path/to/mcp-venv/bin/python
+sh gradlew --max-workers=2 :backend:test --rerun --tests 'jp.vemi.mirel.foundation.mcp.*'
+```
+
+### PostgreSQL と監査のテスト
+
+**e2e プロファイルは create-drop を使用する。必ず使い捨ての検証専用データベースを指定する。** DATABASE_URL、DATABASE_USER、DATABASE_PASS に専用接続情報を設定してから、上記コマンドに MCP_TEST_DATABASE=disposable を付ける。接続先を確認するまで有効にしない。この指定がないと DB 試験をスキップする。
+
+### CLI 契約
+
+[読み取り CLI](../../../tools/mcp/mirel.py) は標準入力の JSON オブジェクトを受け、search を promarker_search、describe を promarker_describe に変換する。接続先は MIREL_MCP_URL、Bearer は MIREL_MCP_TOKEN に設定し、秘密値をコマンド引数に含めない。接続先は HTTPS、ループバックのみ HTTP も許可する。
+
+- search の入力例は `{"query":"boundary"}`。結果は data.stencils の id、name、serial。
+- describe の入力例は `{"id":"/samples/python-boundary","serial":"261218A"}`。結果は data.inputs。
+- 成功は終了コード 0。ツール拒否・業務エラーは 1、設定と入力形式は 2、識別できた HTTP 401・403 は 3、通信・その他の失敗は 4。現時点で #3485 と完全互換ではない。検索対象、フィールド名、エラーの対応表を移行前に確定する。

@@ -28,7 +28,11 @@ final class TestIssuer {
         var repository = mock(UserTenantRepository.class);
         row.setRoleInTenant("MEMBER");
         when(repository.findByUserIdAndTenantId("subject", "tenant")).thenReturn(Optional.of(row));
-        verifier = new McpTokenVerifier(NimbusJwtDecoder.withPublicKey((RSAPublicKey) keys.getPublic()).build(),
+        verifier = verifierFor(repository);
+    }
+
+    McpTokenVerifier verifierFor(UserTenantRepository repository) {
+        return new McpTokenVerifier(NimbusJwtDecoder.withPublicKey((RSAPublicKey) keys.getPublic()).build(),
             ISSUER, AUDIENCE, repository, (actor, id) -> active && id.equals("grant") && actor.client().equals("cli"));
     }
 
