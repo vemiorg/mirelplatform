@@ -15,14 +15,16 @@ import java.util.function.*;
 public final class McpServlet extends HttpServlet {
     private final HttpServletStatelessServerTransport transport;
     private final Set<String> origins;
+    private final McpResourceMetadata metadata;
     private final Function<String, Optional<McpGateway.Actor>> authenticate;
     private final Predicate<McpGateway.Actor> admit;
     private static final String ACTOR = McpServlet.class.getName() + ".actor";
 
     /** authenticate must verify issuer, audience, expiration, revocation and current tenant membership. */
-    public McpServlet(McpGateway gateway, Set<String> origins,
+    public McpServlet(McpGateway gateway, McpResourceMetadata metadata, Set<String> origins,
                       Function<String, Optional<McpGateway.Actor>> authenticate,
                       Predicate<McpGateway.Actor> admit) {
+        this.metadata = Objects.requireNonNull(metadata);
         this.origins = Set.copyOf(origins);
         this.authenticate = Objects.requireNonNull(authenticate);
         this.admit = Objects.requireNonNull(admit);
@@ -54,7 +56,7 @@ public final class McpServlet extends HttpServlet {
                 actor = authenticate.apply(auth.getFirst().substring(7));
             }
             if (actor.isEmpty()) {
-                res.setHeader("WWW-Authenticate", "Bearer");
+                res.setHeader("WWW-Authenticate", metadata.challenge());
                 res.setStatus(401);
                 return;
             }

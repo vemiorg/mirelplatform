@@ -41,6 +41,17 @@ flowchart LR
 - 主体とクライアント、テナントは検証済みの認証情報に結び付ける。引数や任意のヘッダーで上書きさせない。現在の所属・契約・権限と委任スコープの共通部分だけを許可する。所属や公開設定を再取得できないときは拒否する。
 - 実行時は対象資産の所属もアプリで照合する。既存の TenantContext は ThreadLocal なので、実行区間を限定し例外時も元に戻す。非同期境界には検証済みの主体を明示的に渡す。キャッシュを共有する場合は主体・テナント・権限変更を考慮する。
 
+### 認可サーバーの実証範囲
+
+Spring Authorization Server をコンパイルと試験時だけ追加する。試験用の発行元は一つのテナント、一つの MCP リソースを扱う。
+
+1. 未認証の POST に 401 と `WWW-Authenticate` を返す。クライアントは [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) のメタデータ、認可サーバーのメタデータの順で取得する。リソースと発行元の URL は設定値に固定する。
+2. 管理側で登録した公開クライアントに Authorization Code と PKCE S256 を要求する。ログイン後に利用者が promarker:read に同意する。認可要求とコード交換の両方で resource が登録値と一致することを確認する。
+3. 有効期間 5 分の署名付き JWT を発行する。aud は対象リソースのみ、jti は委任 ID。更新トークンは発行しない。リクエストごとに委任、主体、テナント、登録クライアント、スコープ、現在の所属を確認する。
+4. 所有者が選択した委任を削除すると次の要求から 401 になる。同じ利用者とクライアントの記憶済み同意も解除する。他の発行済み委任は個別に扱う。これは内部操作であり、RFC 7009 の HTTP 失効 API は試験対象外。
+
+試験では一時鍵、メモリ上の登録と委任、テスト利用者、固定テナントを使う。本番化には mirel の本人確認、同意時に選んだテナントと委任の永続的な紐付け、テナント別の同意管理、失効操作の認可とトランザクション、鍵更新が必要。動的クライアント登録とデバイス認可は対象外。
+
 ### 登録と ProMarker の移行
 
 ツール名はアプリ名を接頭辞に付ける。入力制約とスキーマを同じ定義から扱う。最初は文字列引数とオブジェクト結果に限定する。未知の項目は拒否する。公開グループや利用者の表示設定で権限を増やさない。実行時の業務エラーは isError と安全なメッセージ、未知のメソッドや不正な引数は JSON-RPC エラーとして返す。
@@ -72,12 +83,14 @@ MIREL#3485 の専用版は比較用に保持する。入力検査と互換テス
 | --- | --- | --- |
 | [McpGateway](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpGateway.java) | 重複登録拒否、権限剥奪、引数制限、スレッド上のテナントの復元、監査項目の限定 | 組織カタログ、非同期処理、権限キャッシュ |
 | [McpServlet](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpServlet.java) | Java SDK 0.18.3 のステートレス HTTP、Origin・版・認証・受付制限、固定長 64 KiB までの JSON | 通常起動時の公開、チャンク転送、SSE、分散レート制限 |
-| [McpTokenVerifier](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpTokenVerifier.java) | 署名付きテスト JWT、発行元、単一の対象 URI、期限、主体、クライアント、テナント所属、退会・ゲストの拒否 | 実際の発行・鍵更新・同意画面。委任の有効性はテスト用判定を注入 |
+| [McpTokenVerifier](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpTokenVerifier.java) | 署名付きテスト JWT、発行元、単一の対象 URI、期限、主体、クライアント、テナント所属、退会・ゲストの拒否 | 運用鍵の更新、実ユーザーの所属変更と同意の連動 |
 | [McpPersistenceTest](../../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpPersistenceTest.java) | PostgreSQL の所属を照会し、ツール成功・拒否を mir_audit_log に保存して再読込。試験後はロールバック | 認証失敗の保存、独立トランザクション、ログ保管・削除の運用 |
 | [ProMarkerReadTools](../../../backend/src/main/java/jp/vemi/mirel/apps/mste/mcp/ProMarkerReadTools.java) | 同梱の Hello World、Python Domain Boundary、Spring Boot Service の ID・版・入力 | 上書きレイヤー、親設定、組織ごとの公開資産、生成 |
-| [Python SDK と CLI の照合](../../../tools/mcp/check_read_tools.py) | 同じ HTTP 窓口に接続し、検索結果、指定版の入力、不明な版の失敗を照合 | 各製品のホスト設定や OAuth の自動探索 |
+| [Python SDK と CLI の照合](../../../tools/mcp/check_read_tools.py) | 同じ HTTP 窓口に接続し、検索結果、指定版の入力、不明な版の失敗を照合 | 各製品のホスト設定 |
 
 ### SDK、CLI と認可のテスト
+
+[OAuth 結合試験](../../../tools/mcp/check_oauth.py) は Python SDK の OAuthClientProvider とテスト用のログイン・同意処理を使う。コールバックはリダイレクト先からコードと state を受け取り、端末のポートで待ち受けない。CLI 自体は引き続き発行済みトークンを受け取る。
 
 JDK 21 と Python 3.13 を使い、リポジトリルートから実行する。SDK 試験を実行するには MCP_TEST_PYTHON を仮想環境内の Python の絶対パスにする。未指定時は Python の結合試験をスキップする。環境変数だけを変えたときも Gradle のキャッシュを使わないようにする。
 

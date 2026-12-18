@@ -33,7 +33,10 @@ class McpHttpTest {
         var gateway = new McpGateway(ProMarkerReadTools.catalog(), (a,t) -> member.get(), events::add);
         issuer = new TestIssuer();
         token = issuer.issue(c -> {});
-        var servlet = new McpServlet(gateway, Set.of("https://client.example"), issuer.verifier,
+        var metadata = new McpResourceMetadata(TestIssuer.AUDIENCE, TestIssuer.ISSUER);
+        Tomcat.addServlet(app, "metadata", metadata);
+        app.addServletMappingDecoded(metadata.path(), "metadata");
+        var servlet = new McpServlet(gateway, metadata, Set.of("https://client.example"), issuer.verifier,
             actor -> !limited.get());
         Tomcat.addServlet(app, "mcp", servlet);
         app.addServletMappingDecoded("/mcp", "mcp");
@@ -53,6 +56,17 @@ class McpHttpTest {
         if (bearer != null) builder.header("Authorization", "Bearer " + bearer);
         if (headers.length > 0) builder.headers(headers);
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test void challengeAdvertisesTheConfiguredResource() throws Exception {
+        var response = post(null, "{}");
+        assertEquals(401, response.statusCode());
+        assertEquals("Bearer resource_metadata=\"https://mirel.example/.well-known/oauth-protected-resource/mcp\", scope=\"promarker:read\"",
+            response.headers().firstValue("WWW-Authenticate").orElseThrow());
+        var uri = endpoint.resolve("/.well-known/oauth-protected-resource/mcp");
+        var metadata = client.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, metadata.statusCode());
+        assertTrue(metadata.body().contains(TestIssuer.ISSUER));
     }
 
     @Test void checksBeforeDispatch() throws Exception {

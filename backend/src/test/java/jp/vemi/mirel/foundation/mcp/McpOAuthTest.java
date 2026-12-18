@@ -1,0 +1,208 @@
+package jp.vemi.mirel.foundation.mcp;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nimbusds.jose.jwk.*;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.jwk.source.*;
+import com.nimbusds.jose.proc.SecurityContext;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.regex.Pattern;
+import jp.vemi.mirel.foundation.abst.dao.entity.UserTenant;
+import jp.vemi.mirel.foundation.abst.dao.repository.UserTenantRepository;
+import jp.vemi.mirel.apps.mste.mcp.ProMarkerReadTools;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.mock.web.*;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.authorization.*;
+import org.springframework.security.oauth2.server.authorization.client.*;
+import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
+import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.token.*;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
+import org.springframework.test.web.servlet.*;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.util.UriComponentsBuilder;
+
+@SpringJUnitWebConfig(McpOAuthTest.Config.class)
+class McpOAuthTest {
+    static final String REDIRECT = "http://127.0.0.1:8765/callback";
+    static final String CLIENT = "mirel-cli";
+    static final String RESOURCE = "https://mirel.example/mcp";
+    static final String ISSUER = "https://login.example";
+    static final String SCOPE = "promarker:read";
+    static final McpResourceMetadata metadata = new McpResourceMetadata(RESOURCE, ISSUER);
+
+    @TestConfiguration(proxyBeanMethods = false)
+    @EnableWebSecurity
+    static class Config {
+        @Bean McpResourceMetadata resource(org.springframework.core.env.Environment env) {
+            String base = env.getProperty("test.mcp.base");
+            return base == null ? metadata : new McpResourceMetadata(base + "/mcp", base);
+        }
+        @Bean RSAKey signingKey() throws Exception { return new RSAKeyGenerator(2048).keyID("test").generate(); }
+        @Bean JWKSource<SecurityContext> keys(RSAKey key) { return new ImmutableJWKSet<>(new JWKSet(key)); }
+        @Bean RegisteredClientRepository clients() {
+            return new InMemoryRegisteredClientRepository(McpAuthorization.publicClient(CLIENT, REDIRECT));
+        }
+        @Bean OAuth2AuthorizationService grants() { return new InMemoryOAuth2AuthorizationService(); }
+        @Bean OAuth2AuthorizationConsentService consents() { return new InMemoryOAuth2AuthorizationConsentService(); }
+        @Bean McpAuthorization profile(OAuth2AuthorizationService grants, OAuth2AuthorizationConsentService consents,
+                                       RegisteredClientRepository clients, McpResourceMetadata metadata) {
+            return new McpAuthorization(metadata, grants, consents, clients);
+        }
+        @Bean OAuth2TokenCustomizer<JwtEncodingContext> claims(McpAuthorization profile) {
+            return context -> profile.customize(context, "tenant");
+        }
+        @Bean AuthorizationServerSettings settings(McpResourceMetadata metadata) {
+            return AuthorizationServerSettings.builder().issuer(metadata.issuer()).build();
+        }
+        @org.springframework.core.annotation.Order(1)
+        @Bean SecurityFilterChain as(HttpSecurity http, McpAuthorization profile) throws Exception {
+            var as = OAuth2AuthorizationServerConfigurer.authorizationServer();
+            return http.securityMatcher(as.getEndpointsMatcher()).with(as, c -> {})
+                .addFilterBefore(profile.resourceGuard(), org.springframework.security.web.csrf.CsrfFilter.class)
+                .authorizeHttpRequests(r -> r.anyRequest().authenticated()).build();
+        }
+    }
+
+    @Autowired WebApplicationContext context;
+    @Autowired McpAuthorization profile;
+    @Autowired RSAKey key;
+    MockMvc oauth;
+    final String verifier = UUID.randomUUID().toString() + UUID.randomUUID();
+    final String state = UUID.randomUUID().toString();
+
+    @BeforeEach void setup() {
+        var consents = context.getBean(OAuth2AuthorizationConsentService.class);
+        var client = context.getBean(RegisteredClientRepository.class).findByClientId(CLIENT);
+        var remembered = consents.findById(client.getId(), "subject");
+        if (remembered != null) consents.remove(remembered);
+        oauth = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    }
+
+    private MockHttpServletResponse authorize(String resource, String client, String redirect, String method) throws Exception {
+        var hash = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        return oauth.perform(get("/oauth2/authorize").with(user("subject"))
+            .queryParam("response_type","code").queryParam("client_id",client).queryParam("redirect_uri",redirect)
+            .queryParam("scope",SCOPE).queryParam("state",state).queryParam("resource",resource)
+            .queryParam("code_challenge",Base64.getUrlEncoder().withoutPadding().encodeToString(hash))
+            .queryParam("code_challenge_method",method)).andReturn().getResponse();
+    }
+
+    private String code() throws Exception {
+        var page = authorize(RESOURCE, CLIENT, REDIRECT, "S256");
+        String location = page.getRedirectedUrl();
+        if (location == null) {
+            var field = Pattern.compile("name=\"state\" value=\"([^\"]+)\"").matcher(page.getContentAsString());
+            assertTrue(field.find(), "expected consent page");
+            location = oauth.perform(post("/oauth2/authorize").with(user("subject"))
+                .contentType("application/x-www-form-urlencoded")
+                .param("client_id",CLIENT).param("state",field.group(1)).param("scope",SCOPE))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+        }
+        assertNotNull(location);
+        assertTrue(location.startsWith(REDIRECT + "?"));
+        var params = UriComponentsBuilder.fromUriString(location).build().getQueryParams();
+        assertEquals(state, params.getFirst("state"));
+        return Objects.requireNonNull(params.getFirst("code"));
+    }
+
+    private MockHttpServletResponse exchange(String code, String proof, String resource) throws Exception {
+        return oauth.perform(post("/oauth2/token").contentType("application/x-www-form-urlencoded")
+            .param("client_id",CLIENT).param("grant_type","authorization_code").param("redirect_uri",REDIRECT)
+            .param("code",code).param("code_verifier",proof).param("resource",resource)).andReturn().getResponse();
+    }
+
+    @Test void resourceMustAppearExactlyOnce() throws Exception {
+        for (var path : List.of("/oauth2/authorize", "/oauth2/token")) {
+            oauth.perform(post(path).param("response_type", "code"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_target"));
+            oauth.perform(post(path).param("response_type", "code").param("resource", RESOURCE, RESOURCE))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_target"));
+        }
+    }
+
+    @Test void decliningConsentDoesNotReturnACode() throws Exception {
+        var page = authorize(RESOURCE, CLIENT, REDIRECT, "S256");
+        var field = Pattern.compile("name=\"state\" value=\"([^\"]+)\"").matcher(page.getContentAsString());
+        assertTrue(field.find());
+        var location = oauth.perform(post("/oauth2/authorize").with(user("subject"))
+            .contentType("application/x-www-form-urlencoded")
+            .param("client_id",CLIENT).param("state",field.group(1)))
+            .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
+        var params = UriComponentsBuilder.fromUriString(location).build().getQueryParams();
+        assertEquals("access_denied", params.getFirst("error"));
+        assertFalse(params.containsKey("code"));
+    }
+
+    @Test void onlyRegisteredClientRedirectAndResource() throws Exception {
+        assertEquals(400, authorize("https://other.example/mcp",CLIENT,REDIRECT,"S256").getStatus());
+        assertEquals(400, authorize(RESOURCE,"unknown",REDIRECT,"S256").getStatus());
+        assertEquals(400, authorize(RESOURCE,CLIENT,"https://other.example/cb","S256").getStatus());
+        assertTrue(authorize(RESOURCE,CLIENT,REDIRECT,"plain").getRedirectedUrl().contains("error="));
+        assertThrows(IllegalArgumentException.class, () -> McpAuthorization.publicClient("unsafe","http://other.example/cb"));
+    }
+
+    @Test void wrongResourceWrongProofAndCodeReplayFail() throws Exception {
+        var first = code();
+        assertEquals(400, exchange(first,verifier,"https://other.example/mcp").getStatus());
+        assertNotEquals(200, exchange(first,"x".repeat(64),RESOURCE).getStatus());
+        var second = code();
+        assertEquals(200, exchange(second,verifier,RESOURCE).getStatus());
+        assertNotEquals(200, exchange(second,verifier,RESOURCE).getStatus());
+    }
+
+    @Test void discoverGrantAccessAndRevoke() throws Exception {
+        oauth.perform(get("/.well-known/oauth-authorization-server"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.issuer").value(ISSUER))
+            .andExpect(jsonPath("$.token_endpoint").value(ISSUER + "/oauth2/token"));
+        var reply = exchange(code(), verifier, RESOURCE);
+        assertEquals(200, reply.getStatus());
+        var json = new ObjectMapper().readTree(reply.getContentAsByteArray());
+        assertFalse(json.has("refresh_token"));
+        String token = json.get("access_token").asText();
+        var decoder = NimbusJwtDecoder.withPublicKey(key.toRSAPublicKey()).build();
+        var jwt = decoder.decode(token);
+        var repository = mock(UserTenantRepository.class);
+        var member = new UserTenant();
+        member.setRoleInTenant("MEMBER");
+        when(repository.findByUserIdAndTenantId("subject","tenant")).thenReturn(Optional.of(member));
+        var verify = new McpTokenVerifier(decoder, ISSUER, RESOURCE, repository, profile::active);
+        var servlet = new McpServlet(new McpGateway(ProMarkerReadTools.catalog(), (a,t) -> true, e -> {}),
+            metadata, Set.of(), verify, a -> true);
+        assertFalse(profile.revoke("other","tenant",jwt.getId()));
+        assertFalse(profile.revoke("subject","other",jwt.getId()));
+        assertEquals(200, list(servlet, token));
+        assertTrue(profile.revoke("subject","tenant",jwt.getId()));
+        assertEquals(401, list(servlet, token));
+        assertFalse(profile.revoke("subject","tenant",jwt.getId()));
+    }
+
+    private int list(McpServlet servlet, String token) throws Exception {
+        var req = new MockHttpServletRequest("POST","/mcp");
+        req.setContentType("application/json");
+        req.addHeader("Authorization","Bearer " + token);
+        req.addHeader("Accept","application/json, text/event-stream");
+        req.setContent("""
+            {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+            """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var res = new MockHttpServletResponse();
+        servlet.service(req, res);
+        if (res.getStatus() == 200) assertTrue(res.getContentAsString().contains("promarker_search"));
+        return res.getStatus();
+    }
+}
