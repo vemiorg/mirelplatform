@@ -18,7 +18,6 @@ import org.apache.catalina.startup.Tomcat;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.security.config.Customizer;
@@ -32,7 +31,7 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 
 @EnabledIfEnvironmentVariable(named="MCP_TEST_PYTHON", matches=".+")
 class McpOAuthHttpTest {
-    @TestConfiguration(proxyBeanMethods = false)
+    // Explicitly registered only. The application component scan also includes test configurations.
     static class Login {
         final String password = UUID.randomUUID().toString();
         @Bean UserDetailsService users() {

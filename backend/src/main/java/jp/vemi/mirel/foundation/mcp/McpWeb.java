@@ -7,6 +7,7 @@ import java.util.*;
 import jp.vemi.mirel.foundation.mcp.McpIdentity.Owner;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.authorization.*;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -21,7 +22,9 @@ public final class McpWeb extends OncePerRequestFilter {
     private static final String AUTHORIZE = "/oauth2/authorize";
     private static final String CONSENT = "/mcp/consent";
     private static final String CONNECTIONS = "/mcp/connections";
-    private static final Set<String> PAGES = Set.of(AUTHORIZE, CONSENT, CONNECTIONS);
+    private static final String RESUME = "/mcp/resume";
+    private static final String PENDING = McpWeb.class.getName() + ".pending";
+    private static final Set<String> PAGES = Set.of(AUTHORIZE, CONSENT, CONNECTIONS, RESUME);
     private static final List<String> FIELDS = List.of("client_id", "redirect_uri", "response_type",
         "code_challenge", "code_challenge_method", "scope", "state", "resource");
     private final McpIdentity identity;
@@ -42,6 +45,8 @@ public final class McpWeb extends OncePerRequestFilter {
     }
 
     public SecurityFilterChain chain(HttpSecurity http, McpAuthorization profile) throws Exception {
+        // A denied consent must terminate here, never retry through the application login manager.
+        http.getSharedObject(AuthenticationManagerBuilder.class).parentAuthenticationManager(null);
         var as = OAuth2AuthorizationServerConfigurer.authorizationServer();
         var endpoints = as.getEndpointsMatcher();
         return http.securityMatcher(req -> endpoints.matches(req) || PAGES.contains(path(req)))
@@ -66,7 +71,16 @@ public final class McpWeb extends OncePerRequestFilter {
             return;
         }
         res.setHeader("Cache-Control", "no-store");
-        res.setHeader("Referrer-Policy", "no-referrer");
+        // Chromium sends Origin: null on form POST with no-referrer. Keep the origin for same-site forms.
+        res.setHeader("Referrer-Policy", "same-origin");
+        if ("POST".equals(req.getMethod()) && req.getHeader("Origin") != null) {
+            var issuer = java.net.URI.create(metadata.issuer());
+            String origin = issuer.getScheme() + "://" + issuer.getRawAuthority();
+            if (!Collections.list(req.getHeaders("Origin")).equals(List.of(origin))) {
+                res.setStatus(403);
+                return;
+            }
+        }
         res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
         browserCsrf.doFilter(req, res, (request, response) -> {
             try {
@@ -83,12 +97,33 @@ public final class McpWeb extends OncePerRequestFilter {
             throws ServletException, IOException {
         var cookies = Arrays.stream(req.getCookies() == null ? new Cookie[0] : req.getCookies())
             .filter(c -> "accessToken".equals(c.getName())).toList();
-        if (cookies.size() != 1) {
+        if (cookies.size() > 1) throw new AccessDeniedException("Ambiguous login");
+        String token = cookies.isEmpty() ? null : cookies.getFirst().getValue();
+        if ("GET".equals(req.getMethod()) && RESUME.equals(path(req))) {
+            resume(req, res, token);
+            return;
+        }
+        try {
+            identity.subject(token);
+        } catch (AccessDeniedException missing) {
+            if ("GET".equals(req.getMethod()) && AUTHORIZE.equals(path(req))) {
+                validate(req);
+                var target = org.springframework.web.util.UriComponentsBuilder.fromPath(req.getContextPath() + AUTHORIZE);
+                for (var field : FIELDS) target.queryParam(field, "{" + field + "}");
+                var values = new LinkedHashMap<String, String>();
+                for (var field : FIELDS) values.put(field, one(req, field));
+                String nonce = UUID.randomUUID().toString();
+                req.getSession().setAttribute(PENDING, List.of(nonce, Long.toString(System.currentTimeMillis()),
+                    target.encode().buildAndExpand(values).toUriString()));
+                res.setStatus(303);
+                res.setHeader("Location", "/login?mcp=" + nonce);
+                return;
+            }
             res.setStatus(401);
             page(res, "ログインが必要です", "mirel にログインしてから、もう一度接続してください。");
             return;
         }
-        String token = cookies.getFirst().getValue();
+
         if ("GET".equals(req.getMethod())) {
             switch (path(req)) {
                 case AUTHORIZE -> select(req, res, token);
@@ -142,6 +177,20 @@ public final class McpWeb extends OncePerRequestFilter {
         } finally {
             SecurityContextHolder.setContext(previous);
         }
+    }
+
+    private void resume(HttpServletRequest req, HttpServletResponse res, String token) {
+        var session = req.getSession(false);
+        if (session == null || !(session.getAttribute(PENDING) instanceof List<?> saved)
+                || !one(req, "id").equals(saved.get(0))
+                || System.currentTimeMillis() - Long.parseLong((String) saved.get(1)) > 300_000) {
+            res.setStatus(410);
+            return;
+        }
+        identity.subject(token);
+        session.removeAttribute(PENDING);
+        res.setStatus(303);
+        res.setHeader("Location", (String) saved.get(2));
     }
 
     private void validate(HttpServletRequest req) {

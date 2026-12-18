@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { mcpHandle, resumeMcp } from './mcpResume';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useTheme } from '@/lib/hooks/useTheme';
@@ -41,7 +42,8 @@ export function UnifiedLoginPage() {
   const { mutate: requestOtp, isPending: isOtpPending } = useRequestOtp({
     onSuccess: (data) => {
       setOtpState(email, 'LOGIN', data.requestId, data.expirationMinutes, data.resendCooldownSeconds);
-      navigate('/auth/otp-verify');
+      const id = mcpHandle();
+      navigate(id ? `/auth/otp-verify?mcp=${id}` : '/auth/otp-verify');
     },
     onError: (errors) => {
       setOtpError(errors[0] || '認証コードの送信に失敗しました');
@@ -49,7 +51,7 @@ export function UnifiedLoginPage() {
   });
 
   // GitHub OAuth未設定の判定（環境変数で制御する想定）
-  const isGitHubOAuthEnabled = true; // TODO: 実際の環境変数から取得
+  const isGitHubOAuthEnabled = !mcpHandle(); // TODO: 実際の環境変数から取得
 
   // NOTE: 古いJWT Cookieのクリアはバックエンドで対応
   // HttpOnly CookieはJavaScriptから削除できないため、
@@ -93,6 +95,7 @@ export function UnifiedLoginPage() {
 
     try {
       await login({ usernameOrEmail, password, rememberMe });
+      if (resumeMcp()) return;
       
       // returnUrlパラメータがあればそこへ、なければホームへ
       const returnUrl = searchParams.get('returnUrl');

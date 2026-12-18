@@ -4,3 +4,11 @@
 mirel:
   storage:
     type: r2
+
+server:
+  servlet:
+    session:
+      cookie:
+        secure: true
+        http-only: true
+        same-site: lax

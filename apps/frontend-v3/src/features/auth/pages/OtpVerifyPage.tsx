@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import { resumeMcp } from './mcpResume';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Input } from '@mirel/ui';
 import { useVerifyOtp, useResendOtp } from '@/lib/hooks/useOtp';
@@ -72,12 +73,12 @@ export function OtpVerifyPage() {
           useAuthStore.setState({ tenants, licenses });
           
           clearOtpState();
-          navigate('/home', { replace: true });
+          if (!resumeMcp()) navigate('/home', { replace: true });
         } catch (err) {
           console.error('Failed to fetch tenants/licenses after OTP login', err);
           // エラーでもログインは成功しているので遷移
           clearOtpState();
-          navigate('/home', { replace: true });
+          if (!resumeMcp()) navigate('/home', { replace: true });
         }
       } else if (data === true) {
         // It's boolean true (e.g. password reset verified)

@@ -57,12 +57,12 @@ Spring Authorization Server をコンパイルと試験時だけ追加する。�
 認可用の主体名は `利用者ID@テナントID` とする。各 ID は英数字と `_.-` の 1〜36 文字に限定し、区切り文字の混入を拒否する。Web JWT はこの主体に保存しない。Spring の同意キーは登録クライアント ID と主体名の組で、テナントごとに分離される。コード交換では保存済み主体から sub と tenant_id を復元する。コード交換時・MCP 利用時にもアカウントと所属を再検査する。
 
 - ループバック HTTP 試験では一時鍵とメモリ上の登録・委任を使う。
-- [PostgreSQL 結合試験](../../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpTenantGrantTest.java) では実際の JwtService と JPA、MockMvc、Spring Authorization Server の JDBC 実装を組み合わせる。同梱 SQL を PostgreSQL 用に変換し、登録・同意・委任を保存する。試験トランザクション内でリポジトリを作り直し、2 テナントの個別失効を検査してロールバックする。プロセス再起動や同時更新の検証は残る。
+- [PostgreSQL 結合試験](../../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpTenantGrantTest.java) では実際の JwtService と JPA、MockMvc、Spring Authorization Server の JDBC 実装を組み合わせる。同梱 SQL を PostgreSQL 用に変換し、登録・同意・委任を保存する。試験トランザクション内でリポジトリを作り直し、2 テナントの個別失効を検査してロールバックする。プロセス再起動をまたぐ検証は残る。
 - 本番公開前に既存 Web への組み込み、運用鍵の管理・更新、本番 DB 移行が必要。標準 JDBC 実装は認可コードとトークン本体も保存する。保存時の保護、閲覧権限、ログ除外、期限切れデータの削除を決めるまで試験用 DB に限定する。動的登録とデバイス認可は対象外。
 
 ### ブラウザーでの同意と解除
 
-[McpWeb](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpWeb.java) は認可サーバー専用の SecurityFilterChain を構成する。通常起動時は登録しない。結合試験では優先順位 1 で使う。mirel の Web ログイン Cookie が届く発行元を前提とする。Cookie がない場合は 401 と再ログインの案内を返す。MCP のツール呼び出し自体は引き続き Bearer のみを受け付ける。
+[McpWeb](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpWeb.java) は認可サーバー専用の SecurityFilterChain を構成する。通常起動時は登録しない。結合試験では認可画面を優先順位 1、MCP サーブレットを 2 にして Web のゲスト設定と同時に起動する。フロントと発行元は同一オリジン、バックエンドのコンテキストパスは /mipla2 とする。MCP のツール呼び出し自体は引き続き Bearer のみを受け付ける。
 
 1. `GET /oauth2/authorize` で登録済みクライアント、コールバック、resource、読み取りスコープ、PKCE を確認し、所属と利用資格を満たすテナントを表示する。利用者が選択して POST する。同意済みならコード発行に進む。
 2. 初回は `GET /mcp/consent` で保存済み申請の state からクライアントとテナントを取得する。許可・拒否の POST では Cookie で再認証し、申請の主体・テナント・クライアントとの一致を確認する。拒否すると access_denied と元の state が返る。
@@ -70,7 +70,13 @@ Spring Authorization Server をコンパイルと試験時だけ追加する。�
 
 ブラウザーの POST には Spring のセッションに紐付いた CSRF トークンを要求する。認可サーバー標準の CSRF 除外があるため、ブラウザー経路で専用フィルターを先に通す。フォームの CSRF トークンと選択欄は認可要求の保存対象から除外する。トークン交換にはブラウザーの Cookie や CSRF トークンを要求しない。
 
-MockMvc ではフォームの hidden 値とセッションを引き継ぎ、許可・拒否・解除、CSRF 欠落、別テナントへの差し替え、HTML エスケープを確認する。実ブラウザーでの動作、既存のゲスト設定との同時起動、ログイン後の元画面への復帰、Cookie の Secure・SameSite 設定、解除とコード交換の競合は公開前の確認事項とする。
+MockMvc ではフォームの hidden 値とセッションを引き継ぎ、許可・拒否・解除、CSRF 欠落、別テナントへの差し替え、HTML エスケープを確認する。ブラウザーのフォーム送信には same-origin の Referrer-Policy を指定し、Origin がある場合は発行元と一致することを確認する。
+
+### ログイン復帰と失効時の競合
+
+- 未ログインの認可要求は登録値を確認した後にセッションに保存する。ログイン画面にはランダムな識別子だけを渡す。パスワードまたは OTP でログインした後、固定の `/mipla2/mcp/resume` から申請に戻る。有効期間は 5 分で、同じセッションの最新の申請だけを保持する。使用後の再アクセスは 410。接続管理への未ログインアクセスは 401。MCP の復帰経路では GitHub ログインを表示しない。
+- Web のアクセス・更新 Cookie は HttpOnly、SameSite=Lax、Path=/ に統一する。HTTPS またはセッション Cookie の Secure 設定が有効な場合は Secure を付ける。cloud プロファイルでは TLS 終端後も Secure を有効にする。他のプロファイルで TLS を終端する場合は `server.servlet.session.cookie.secure=true` を指定する。
+- Spring の JDBC 保存処理は行が存在しない場合に新規作成する。[McpJdbcGrants](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpJdbcGrants.java) はトークン保存時に PostgreSQL の対象行をロックし、解除済みの行の再作成と使用済みコードでの二重発行を拒否する。競合試験は別スレッドでコードを読み、解除のコミット後に保存を再開して invalid_grant と行の不在を確認する。
 
 ### 登録と ProMarker の移行
 
@@ -124,6 +130,10 @@ sh gradlew --max-workers=2 :backend:test --rerun --tests 'jp.vemi.mirel.foundati
 ### PostgreSQL と監査のテスト
 
 **e2e プロファイルは create-drop を使用する。必ず使い捨ての検証専用データベースを指定する。** DATABASE_URL、DATABASE_USER、DATABASE_PASS に専用接続情報を設定してから、上記コマンドに MCP_TEST_DATABASE=disposable を付ける。接続先を確認するまで有効にしない。この指定がないと DB 試験をスキップする。
+
+### 実ブラウザー試験
+
+[ブラウザー試験](../../../tools/mcp/check_browser.cjs) は既存フロントの Vite、Playwright、Edge を使う。ワークスペースの依存をインストールし、既存 e2e 起動時の mir_mira_vector_store テーブルを用意した上記の使い捨て PostgreSQL に加えて専用 Redis を起動する。REDIS_HOST と REDIS_PORT を設定し、MCP_TEST_NODE に Node の絶対パスを指定する。MCP_TEST_DATABASE=disposable と併用し、Gradle の対象を `jp.vemi.mirel.foundation.mcp.McpBrowserTest` にする。テスト専用のランダムな利用者を作り、コールバックをブラウザー内で捕捉する。パスワード経由で許可・検索・解除し、別のブラウザーコンテキストで OTP を検証して再同意を拒否する。メール配送はテスト用の代替実装で受け取り、外部に送信しない。ゲストモードでも Cookie だけの検索と解除後の検索は 401、正しいトークンでのみ同梱サンプルの検索が成功する。運用中の DB、Redis、認可サーバーには接続しない。
 
 ### CLI 契約
 

@@ -22,7 +22,6 @@ import jp.vemi.mirel.foundation.abst.dao.repository.UserTenantRepository;
 import jp.vemi.mirel.apps.mste.mcp.ProMarkerReadTools;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.mock.web.*;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -49,7 +48,7 @@ class McpOAuthTest {
     static final String SCOPE = "promarker:read";
     static final McpResourceMetadata metadata = new McpResourceMetadata(RESOURCE, ISSUER);
 
-    @TestConfiguration(proxyBeanMethods = false)
+    // Explicitly registered only. The application component scan also includes test configurations.
     @EnableWebSecurity
     static class Config {
         @Bean McpResourceMetadata resource(org.springframework.core.env.Environment env) {
@@ -58,14 +57,16 @@ class McpOAuthTest {
         }
         @Bean RSAKey signingKey() throws Exception { return new RSAKeyGenerator(2048).keyID("test").generate(); }
         @Bean JWKSource<SecurityContext> keys(RSAKey key) { return new ImmutableJWKSet<>(new JWKSet(key)); }
-        @Bean RegisteredClientRepository clients(ObjectProvider<JdbcOperations> db) {
+        @Bean RegisteredClientRepository clients(ObjectProvider<JdbcOperations> db, ObjectProvider<McpTestSchema> schema) {
+            schema.getIfAvailable();
             if (db.getIfAvailable() == null)
                 return new InMemoryRegisteredClientRepository(McpAuthorization.publicClient(CLIENT, REDIRECT));
             return new JdbcRegisteredClientRepository(db.getObject());
         }
-        @Bean OAuth2AuthorizationService grants(ObjectProvider<JdbcOperations> db, RegisteredClientRepository clients) {
+        @Bean OAuth2AuthorizationService grants(ObjectProvider<JdbcOperations> db, RegisteredClientRepository clients,
+                ObjectProvider<TransactionOperations> tx) {
             return db.getIfAvailable() == null ? new InMemoryOAuth2AuthorizationService()
-                : new JdbcOAuth2AuthorizationService(db.getObject(), clients);
+                : new McpJdbcGrants(db.getObject(), clients, tx.getObject());
         }
         @Bean OAuth2AuthorizationConsentService consents(ObjectProvider<JdbcOperations> db, RegisteredClientRepository clients) {
             return db.getIfAvailable() == null ? new InMemoryOAuth2AuthorizationConsentService()

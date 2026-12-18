@@ -5,7 +5,7 @@ package jp.vemi.mirel.apps.auth.api;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.Cookie;
+import jp.vemi.mirel.security.LoginCookies;
 import jp.vemi.mirel.foundation.web.api.auth.dto.TokenDto;
 import jp.vemi.mirel.apps.auth.dto.MagicLinkVerifyDto;
 import jp.vemi.mirel.apps.auth.dto.OtpRequestDto;
@@ -203,7 +203,7 @@ public class OtpController {
                             SanitizeUtil.forLog(applicationUser.getUserId()), SanitizeUtil.forLog(dto.getEmail()));
 
                     if (authResponse.getTokens() != null) {
-                        setTokenCookies(httpResponse, authResponse.getTokens());
+                        setTokenCookies(httpRequest, httpResponse, authResponse.getTokens());
                     }
 
                     return ResponseEntity.ok(ApiResponse.<Object>builder()
@@ -287,7 +287,7 @@ public class OtpController {
                 log.info("マジックリンクログイン成功: JWTトークン発行 - userId={}", applicationUser.getUserId());
 
                 if (authResponse.getTokens() != null) {
-                    setTokenCookies(httpResponse, authResponse.getTokens());
+                    setTokenCookies(httpRequest, httpResponse, authResponse.getTokens());
                 }
 
                 java.util.Map<String, Object> responseData = new java.util.HashMap<>();
@@ -464,7 +464,7 @@ public class OtpController {
             AuthenticationResponse authResponse = authenticationService.signupWithOtp(signupRequest);
 
             if (authResponse.getTokens() != null) {
-                setTokenCookies(httpResponse, authResponse.getTokens());
+                setTokenCookies(httpRequest, httpResponse, authResponse.getTokens());
             }
 
             log.info("OTPサインアップ成功: userId={}, email={}",
@@ -505,22 +505,11 @@ public class OtpController {
     /**
      * Set JWT tokens as HttpOnly cookies
      */
-    private void setTokenCookies(HttpServletResponse response, TokenDto tokens) {
-        // Access token cookie (HttpOnly, Secure in production)
-        Cookie accessTokenCookie = new Cookie("accessToken", tokens.getAccessToken());
-        accessTokenCookie.setHttpOnly(true);
-        accessTokenCookie.setSecure(false); // Set true in production with HTTPS
-        accessTokenCookie.setPath("/");
-        accessTokenCookie.setMaxAge(60 * 60); // 1 hour
-        response.addCookie(accessTokenCookie);
-
-        // Refresh token cookie (HttpOnly, Secure in production)
-        Cookie refreshTokenCookie = new Cookie("refreshToken", tokens.getRefreshToken());
-        refreshTokenCookie.setHttpOnly(true);
-        refreshTokenCookie.setSecure(false); // Set true in production with HTTPS
-        refreshTokenCookie.setPath("/");
-        refreshTokenCookie.setMaxAge(60 * 60 * 24 * 7); // 7 days
-        response.addCookie(refreshTokenCookie);
+    private void setTokenCookies(HttpServletRequest request, HttpServletResponse response, TokenDto tokens) {
+        response.addCookie(LoginCookies.create(request, "accessToken", tokens.getAccessToken(),
+                3600));
+        response.addCookie(LoginCookies.create(request, "refreshToken", tokens.getRefreshToken(),
+                604800));
     }
 
     private String getClientIpAddress(HttpServletRequest request) {

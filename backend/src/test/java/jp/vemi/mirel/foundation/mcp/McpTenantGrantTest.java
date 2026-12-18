@@ -14,7 +14,6 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static jp.vemi.mirel.foundation.mcp.McpOAuthTest.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.jwk.RSAKey;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import jp.vemi.mirel.MiplaApplication;
 import jp.vemi.mirel.foundation.abst.dao.entity.*;
@@ -25,7 +24,6 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.access.AccessDeniedException;
@@ -72,12 +70,7 @@ class McpTenantGrantTest {
         user.setSystemUserId(account.getId());
         users.saveAndFlush(user);
         token = login.generateToken(UsernamePasswordAuthenticationToken.authenticated(subject, null, List.of()));
-        for (String file : List.of("client/oauth2-registered-client", "oauth2-authorization", "oauth2-authorization-consent")) {
-            var resource = new ClassPathResource(file + "-schema.sql", OAuth2AuthorizationService.class);
-            var sql = resource.getContentAsString(StandardCharsets.UTF_8);
-            db.execute(sql.substring(sql.indexOf("CREATE TABLE")).replace(" blob ", " text ")
-                .replace(" timestamp ", " timestamptz "));
-        }
+        new McpTestSchema(db);
         web.setServletContext(new MockServletContext());
         web.addBeanFactoryPostProcessor(factory -> {
             if (test.getTags().contains("browser"))
@@ -199,6 +192,10 @@ class McpTenantGrantTest {
         mvc.perform(post(authorize).session(session).cookie(cookie).param("tenant", id)
             .param("response_type", "code").param("resource", RESOURCE)).andExpect(status().isForbidden());
         mvc.perform(submit(authorize, select).param("tenant", "unrelated")).andExpect(status().isForbidden());
+        for (String wrong : List.of("null", "https://outside.example")) {
+            mvc.perform(submit(authorize, select).param("tenant", id).header("Origin", wrong))
+                .andExpect(status().isForbidden());
+        }
         var location = mvc.perform(submit(authorize, select).param("tenant", id))
             .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
         assertTrue(location.startsWith(ISSUER + "/mcp/consent?"));
