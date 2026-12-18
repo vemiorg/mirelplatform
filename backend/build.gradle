@@ -88,6 +88,14 @@ dependencies {
     // Azure Communication Services (メール送信)
     implementation 'com.azure:azure-communication-email:1.1.6'
 
+    // Keep the pilot authorization server off the application runtime classpath.
+    compileOnly 'org.springframework.security:spring-security-oauth2-authorization-server'
+    testImplementation 'org.springframework.security:spring-security-oauth2-authorization-server'
+
+    // Platform MCP (same versions already resolved through Spring AI).
+    implementation 'io.modelcontextprotocol.sdk:mcp-core:0.18.3'
+    implementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:0.18.3'
+
     // Spring AI - Azure OpenAI (Mira AI アシスタント)
     implementation 'org.springframework.ai:spring-ai-starter-model-azure-openai'
     
