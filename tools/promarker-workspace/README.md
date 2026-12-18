@@ -1,0 +1,36 @@
+# ProMarker 生成ZIPの差分確認と適用
+
+MIREL#3477 のローカルツール。macOS / Linux、Python 3.9 以降の標準ライブラリで動作する。ProMarker の生成ZIPを展開せずに読み、対象ディレクトリと比較する。Webからのダウンロード後に利用できる。
+
+## 手順
+
+信頼できるステンシルの版ディレクトリ、生成時の入力JSON、ダウンロードしたZIPを用意する。次は MIREL#3479 のサンプルで、ツールと同じディレクトリから Bash で実行する例。対象のパスは実際の作業場所に合わせる。
+
+```bash
+mkdir -p sandbox
+python3 -I workspace.py digest example/261218B
+args=(example/generated.zip --root sandbox --id /workspace/python --serial 261218B
+      --inputs example/inputs.json --source example/261218B
+      --digest 2f9f7ddc9ec0743a6028ec4dac889a313104801f5026e743b57f73908f6c172c)
+python3 -I workspace.py plan "${args[@]}"
+```
+
+各ファイルの action と diff を確認する。特にワークフロー・スクリプト・エージェント向け指示は実行前に内容を確認する。承認した計画の plan_sha256 を次のコマンドに渡す。
+
+```bash
+python3 -I workspace.py apply "${args[@]}" --approve '確認したplan_sha256'
+python3 -I workspace.py verify "${args[@]}"
+```
+
+- plan は書き込まない。create は新規、unchanged は同一、conflict は内容または種類が異なる既存パスを表す。競合時は全件を止める。更新時は別の空ディレクトリに生成し、レビューした変更だけを手動で取り込む。
+- apply は対象ルートの識別情報、ZIP、入力、ステンシル情報と各出力先の内容から計画を再計算する。承認値の不一致で停止する。新規ファイルだけを排他的に作成し、全件を読み戻した後に .promarker/history/ にJSONを記録する。既存ファイルの強制上書き機能はない。
+- verify は現在のファイルと指定したZIPを比較する。業務ロジック変更後の規則検査は別途、サンプルのルートで `python3 -I tools/check_boundary.py` を実行する。
+- 標準出力はJSON。終了コードは 0 が成功、1 が競合・未承認・計画不一致・検証不一致、2 が引数・形式・入出力エラー。引数構文エラーは標準エラーに表示する。
+
+## 記録と制約
+
+- 履歴には日時、適用先、ID、serial、ステンシルと入力とZIPのSHA-256、出力別の前後ハッシュと検証結果を残す。入力値と差分は保存しない。plan と verify の差分には秘密情報が含まれ得るため共有に注意する。ローカルの履歴には絶対パスが入る。
+- digest は版ディレクトリ内の相対パスと各ファイルの SHA-256 をキー順にJSON化してハッシュする。親設定など版外の資産は含まない。--source を指定すると再計算する。省略時は申告値を記録し source_checked=false とする。ID・版・入力とZIPの対応は呼び出し元が保証する。承認値は変更検出用であり署名機能はない。
+- ZIPは共通の外側ディレクトリ1個、512エントリまで。ZIP、展開後の総量、既存ファイル合計はそれぞれ32 MiBまで。リンク、階層外参照、.git、.promarker、大小文字等の衝突を拒否する。バイナリ、前後計64 KiB超または4,000行超の差分は null。ハッシュと原本を確認する。
+- 通常の書き込み失敗時は新規ファイルを取り消す。空ディレクトリが残る場合がある。強制終了や並行変更をまたぐ原子性は保証しない。適用中は他のプロセスによる編集を止める。生成されたコードは自動実行しない。
+- ツールの全テストは `python3 -B -m unittest discover -v` で実行する。Nyask納品ZIPには example/ と一時ディレクトリでサンプルを検証する check_example.py も同梱している。

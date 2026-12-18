@@ -9,6 +9,8 @@
 | [01_SPECIFICATION.md](01_SPECIFICATION.md) | ProMarker 仕様書（機能概要・アーキテクチャ・データモデル・API契約） |
 | [02_IMPLEMENTATION_STATUS.md](02_IMPLEMENTATION_STATUS.md) | 実装状況マトリクス（バックエンド/フロントエンド/拡張領域） |
 
+- [生成ZIPの差分確認と安全な適用](../../tools/promarker-workspace/README.md)
+
 ## 関連ドキュメント
 
 - [フロントエンド移行戦略](../architecture/frontend-v3-migration-strategy.md)
