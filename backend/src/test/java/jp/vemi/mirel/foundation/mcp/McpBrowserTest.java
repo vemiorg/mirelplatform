@@ -4,12 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import jp.vemi.mirel.foundation.service.EmailService;
 import java.net.ServerSocket;
-import com.nimbusds.jose.jwk.RSAKey;
+import java.nio.file.*;
+import org.junit.jupiter.api.io.TempDir;
 import jp.vemi.mirel.apps.mste.mcp.ProMarkerReadTools;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -42,6 +42,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EnabledIfEnvironmentVariable(named = "MCP_TEST_DATABASE", matches = "disposable")
 @EnabledIfEnvironmentVariable(named = "MCP_TEST_NODE", matches = ".+")
 class McpBrowserTest {
+    private static final String LIMIT_NAMESPACE = UUID.randomUUID().toString();
     // Explicitly registered only. The application component scan also includes test configurations.
     static class Bindings {
         @Bean McpTestSchema schema(JdbcTemplate db) throws Exception { return new McpTestSchema(db); }
@@ -55,15 +56,20 @@ class McpBrowserTest {
                 .authorizeHttpRequests(r -> r.anyRequest().permitAll()).build();
         }
 
+        @Bean ServletRegistrationBean<McpResourceMetadata> discovery(McpResourceMetadata metadata) {
+            return new ServletRegistrationBean<>(metadata, metadata.path());
+        }
+
         @Bean ServletRegistrationBean<McpServlet> tools(McpResourceMetadata metadata, McpAuthorization profile,
-                RSAKey signingKey, McpIdentity identity, AuditLogRepository audit,
+                McpSigningKeys signingKeys, McpIdentity identity, AuditLogRepository audit,
                 org.springframework.data.redis.core.StringRedisTemplate redis) throws Exception {
-            var decoder = NimbusJwtDecoder.withPublicKey(signingKey.toRSAPublicKey()).build();
+            var decoder = signingKeys.decoder();
             var verifier = new McpTokenVerifier(decoder, metadata.issuer(), metadata.resource(),
                 identity.memberships(), profile::active);
             var sink = new McpAuditSink(audit);
             var gateway = new McpGateway(ProMarkerReadTools.catalog(), (actor, tool) -> true, sink);
-            var limiter = new McpRateLimit(redis, "browser", 60, 30, 15, 10, 60);
+            redis.opsForValue().set("mcp:" + LIMIT_NAMESPACE + ":status", "enabled", java.time.Duration.ofMinutes(5));
+            var limiter = new McpRateLimit(redis, LIMIT_NAMESPACE, 60, 30, 15, 10, 60);
             return new ServletRegistrationBean<>(new McpServlet(gateway, metadata, Set.of(), verifier,
                 limiter, sink::authenticationFailed), "/mcp");
         }
@@ -79,7 +85,7 @@ class McpBrowserTest {
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) throws Exception {
         try (var socket = new ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
-            String base = "http://127.0.0.1:" + socket.getLocalPort() + "/mipla2";
+            String base = "https://127.0.0.1:" + socket.getLocalPort() + "/mipla2";
             registry.add("test.mcp.base", () -> base);
             registry.add("cors.allowed-origins", () -> base.replace("/mipla2", ""));
         }
@@ -99,8 +105,13 @@ class McpBrowserTest {
         var a = new McpRateLimit(redis, ns, 1, 4, 2, 1, 60);
         var b = new McpRateLimit(redis, ns, 1, 4, 2, 1, 60);
         var user = new McpGateway.Actor("one", "t1", "client", Set.of());
+        var status = "mcp:" + ns + ":status";
+        assertThrows(IllegalStateException.class, () -> a.retryAfter("127.0.0.1", null));
+        redis.opsForValue().set(status, "enabled", java.time.Duration.ofMinutes(1));
         assertEquals(0, a.retryAfter("127.0.0.1", null));
         assertTrue(b.retryAfter("127.0.0.1", null) > 0);
+        redis.delete(status);
+        assertThrows(IllegalStateException.class, () -> b.retryAfter("127.0.0.2", null));
         assertEquals(0, a.retryAfter("127.0.0.1", user));
         assertTrue(b.retryAfter("127.0.0.2", new McpGateway.Actor("two","t1","client",Set.of())) > 0);
         assertEquals(0, b.retryAfter("127.0.0.2", new McpGateway.Actor("one","t1","other",Set.of())));
@@ -109,7 +120,7 @@ class McpBrowserTest {
         assertEquals(0, b.retryAfter("127.0.0.2", new McpGateway.Actor("one","t2","client",Set.of())));
     }
 
-    @Test void guestModeBrowser() throws Exception {
+    @Test void guestModeBrowser(@TempDir Path tls) throws Exception {
         try {
             clients.save(McpAuthorization.publicClient(McpOAuthTest.CLIENT, McpOAuthTest.REDIRECT));
             String id = UUID.randomUUID().toString();
@@ -138,10 +149,28 @@ class McpBrowserTest {
             member.setTenantId(id);
             member.setRoleInTenant("MEMBER");
             identity.memberships().saveAndFlush(member);
+            var config = Files.writeString(tls.resolve("openssl.cnf"), """
+                [req]
+                distinguished_name=dn
+                prompt=no
+                x509_extensions=ext
+                [dn]
+                CN=127.0.0.1
+                [ext]
+                subjectAltName=IP:127.0.0.1
+                """);
+            var cert = tls.resolve("cert.pem");
+            var key = tls.resolve("key.pem");
+            var openssl = new ProcessBuilder("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-days", "1", "-config", config.toString(), "-keyout", key.toString(), "-out", cert.toString())
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            assertEquals(0, openssl.waitFor());
             var command = new ProcessBuilder(System.getenv("MCP_TEST_NODE"), "../tools/mcp/check_browser.cjs",
                 metadata.issuer(), Integer.toString(port), id)
                 .redirectError(ProcessBuilder.Redirect.INHERIT);
             command.environment().put("MCP_BROWSER_PASSWORD", password);
+            command.environment().put("NODE_EXTRA_CA_CERTS", cert.toString());
+            command.environment().put("MCP_TLS_KEY", key.toString());
             var delivery = new java.util.concurrent.CompletableFuture<String>();
             doAnswer(invocation -> {
                 Map<String,Object> fields = invocation.getArgument(3);

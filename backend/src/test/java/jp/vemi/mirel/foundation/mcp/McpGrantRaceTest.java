@@ -71,6 +71,10 @@ class McpGrantRaceTest {
             assertEquals(1, grants.purgeExpired(1));
             assertEquals(1, grants.purgeExpired(100));
             assertEquals(0, grants.purgeExpired(100));
+            var expired = new OAuth2AuthorizationCode("expired", now.minusSeconds(60), now.minusSeconds(30));
+            grants.save(OAuth2Authorization.withRegisteredClient(client).principalName(owner.name())
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).token(expired).build());
+            assertEquals(1, grants.purgeExpired(10));
         } finally {
             db.execute("drop table oauth2_authorization_consent, oauth2_authorization, oauth2_registered_client");
         }

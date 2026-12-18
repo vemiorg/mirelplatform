@@ -58,7 +58,7 @@ Spring Authorization Server をコンパイルと試験時だけ追加する。�
 
 - ループバック HTTP 試験では一時鍵とメモリ上の登録・委任を使う。
 - [PostgreSQL 結合試験](../../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpTenantGrantTest.java) では実際の JwtService と JPA、MockMvc、Spring Authorization Server の JDBC 実装を組み合わせる。同梱 SQL を PostgreSQL 用に変換し、登録・同意・委任を保存する。試験トランザクション内でリポジトリを作り直し、2 テナントの個別失効を検査してロールバックする。プロセス再起動をまたぐ検証は残る。
-- 本番公開前に既存 Web への組み込み、運用鍵の管理・更新、本番 DB 移行が必要。標準 JDBC 実装は認可コードとトークン本体も保存する。保存時の保護、閲覧権限、ログ除外、期限切れデータの削除を決めるまで試験用 DB に限定する。動的登録とデバイス認可は対象外。
+- 本番公開前に運用鍵の配布、専用 DB の移行、制限値とログ保管の運用設計が必要。動的登録とデバイス認可は対象外。
 
 ### ブラウザーでの同意と解除
 
@@ -75,8 +75,26 @@ MockMvc ではフォームの hidden 値とセッションを引き継ぎ、許�
 ### ログイン復帰と失効時の競合
 
 - 未ログインの認可要求は登録値を確認した後にセッションに保存する。ログイン画面にはランダムな識別子だけを渡す。パスワードまたは OTP でログインした後、固定の `/mipla2/mcp/resume` から申請に戻る。有効期間は 5 分で、同じセッションの最新の申請だけを保持する。使用後の再アクセスは 410。接続管理への未ログインアクセスは 401。MCP の復帰経路では GitHub ログインを表示しない。
-- Web のアクセス・更新 Cookie は HttpOnly、SameSite=Lax、Path=/ に統一する。HTTPS またはセッション Cookie の Secure 設定が有効な場合は Secure を付ける。cloud プロファイルでは TLS 終端後も Secure を有効にする。他のプロファイルで TLS を終端する場合は `server.servlet.session.cookie.secure=true` を指定する。
+- Web のアクセス・更新 Cookie は発行と削除の両方で Secure、HttpOnly、SameSite=Lax、Path=/ に統一する。通常の HTTP ホストでは Cookie が送られないため開発環境も HTTPS を推奨する。cloud ではセッション Cookie にも Secure を設定する。
 - Spring の JDBC 保存処理は行が存在しない場合に新規作成する。[McpJdbcGrants](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpJdbcGrants.java) はトークン保存時に PostgreSQL の対象行をロックし、解除済みの行の再作成と使用済みコードでの二重発行を拒否する。競合試験は別スレッドでコードを読み、解除のコミット後に保存を再開して invalid_grant と行の不在を確認する。
+
+### 公開前の運用手順
+
+**署名鍵**　[McpSigningKeys](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpSigningKeys.java) には専用の RSA 鍵セットを渡す。署名用秘密鍵は 1 本、検証には旧公開鍵も使える。鍵ごとに異なる kid を割り当て、RS256、2048 ビット以上に限定する。切替時は新公開鍵を全ノードへ先に配布し、新秘密鍵と旧公開鍵の組に replace する。旧鍵の最終発行から 5 分と時計差の余裕を置いて旧公開鍵を外す。漏えい時は即時に外す。更新前に鍵ペアの署名と検証を行い、失敗時は現行セットを保持する。運用鍵の調達、配布、複数ノードでの切替は配備環境で確認する。
+
+**認可情報**　専用 PostgreSQL スキーマに Spring Authorization Server の登録、委任、同意の各テーブルを作成する。blob は text、timestamp は timestamptz に変更し、[追加 DDL](../../../backend/src/main/resources/mcp/postgresql.sql) を適用する。既存の平文データは持ち込まず再認可する。認可コードとアクセストークンは SHA-256 の照合値を保存する。state、利用者、テナント、認可メタデータは残るため、DB とバックアップの暗号化・権限分離・ログ除外も行う。同意待ちの申請は 5 分で無効になる。定期処理から McpJdbcGrants.purgeExpired を 1 回 1〜1000 件で呼び、残件は次のバッチで削除する。継続中の同意は削除しない。定期実行はまだ未登録。
+
+**停止と制限**　[McpRateLimit](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpRateLimit.java) の Redis 名前空間は環境ごとに分ける。全インスタンスで共有する `mcp:<namespace>:status` が `enabled` の間だけ新規 POST を受け付ける。キーの削除または Redis 障害で 503 になる。実行中の操作は中断しない。接続元、テナント、テナント内の利用者とクライアントの順に固定時間窓で制限し、超過時は 429 と Retry-After を返す。各カウンターは独立して増加する。転送設定は信頼できるプロキシに限定し、接続元が全員同じにならないことを確認する。
+
+**監査**　認証失敗は MCP_AUTH_FAILED に記録し、入力や未検証の利用者情報を残さない。ツール一覧と実行は同じ要求 ID で開始と結果を記録する。開始を書けない場合はツールを実行せず、完了を書けない場合は結果を返さない。実行済みの副作用は取り消せないため、生成の公開前に障害復旧と冪等性を検証する。
+
+**HTTPS**　同一オリジンで /mipla2 を転送し、以下の経路をフロントエンドの画面より優先する。結合試験は一時証明書の公開鍵を指定し、転送ヘッダーを変えても公開 URL が固定されることを確認する。実配備先の証明書チェーンとプロキシ設定は別途検証する。
+
+| 外部 GET | バックエンド |
+| --- | --- |
+| `/.well-known/oauth-protected-resource/mipla2/mcp` | `/mipla2/.well-known/oauth-protected-resource/mipla2/mcp` |
+| `/.well-known/oauth-authorization-server/mipla2` | `/mipla2/.well-known/oauth-authorization-server` |
+
 
 ### 登録と ProMarker の移行
 
@@ -108,9 +126,9 @@ MIREL#3485 の専用版は比較用に保持する。入力検査と互換テス
 | 実装・試験 | 観測できること | まだ保証しないこと |
 | --- | --- | --- |
 | [McpGateway](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpGateway.java) | 重複登録拒否、権限剥奪、引数制限、スレッド上のテナントの復元、監査項目の限定 | 組織カタログ、非同期処理、権限キャッシュ |
-| [McpServlet](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpServlet.java) | Java SDK 0.18.3 のステートレス HTTP、Origin・版・認証・受付制限、固定長 64 KiB までの JSON | 通常起動時の公開、チャンク転送、SSE、分散レート制限 |
+| [McpServlet](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpServlet.java) | Java SDK 0.18.3 のステートレス HTTP、Origin・版・認証・受付制限、固定長 64 KiB までの JSON | 通常起動時の公開、チャンク転送、SSE、本番負荷での制限値 |
 | [McpTokenVerifier](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpTokenVerifier.java) | 署名付きテスト JWT、発行元、単一の対象 URI、期限、主体、クライアント、テナント所属、退会・ゲストの拒否 | 運用鍵の更新、実ユーザーの所属変更と同意の連動 |
-| [McpPersistenceTest](../../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpPersistenceTest.java) | PostgreSQL の所属を照会し、ツール成功・拒否を mir_audit_log に保存して再読込。試験後はロールバック | 認証失敗の保存、独立トランザクション、ログ保管・削除の運用 |
+| [McpPersistenceTest](../../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpPersistenceTest.java) | PostgreSQL の所属を照会し、ツール成功・拒否を mir_audit_log に保存して再読込。試験後はロールバック | 独立トランザクション、ログ保管・削除の運用 |
 | [ProMarkerReadTools](../../../backend/src/main/java/jp/vemi/mirel/apps/mste/mcp/ProMarkerReadTools.java) | 同梱の Hello World、Python Domain Boundary、Spring Boot Service の ID・版・入力 | 上書きレイヤー、親設定、組織ごとの公開資産、生成 |
 | [Python SDK と CLI の照合](../../../tools/mcp/check_read_tools.py) | 同じ HTTP 窓口に接続し、検索結果、指定版の入力、不明な版の失敗を照合 | 各製品のホスト設定 |
 
@@ -133,7 +151,7 @@ sh gradlew --max-workers=2 :backend:test --rerun --tests 'jp.vemi.mirel.foundati
 
 ### 実ブラウザー試験
 
-[ブラウザー試験](../../../tools/mcp/check_browser.cjs) は既存フロントの Vite、Playwright、Edge を使う。ワークスペースの依存をインストールし、既存 e2e 起動時の mir_mira_vector_store テーブルを用意した上記の使い捨て PostgreSQL に加えて専用 Redis を起動する。REDIS_HOST と REDIS_PORT を設定し、MCP_TEST_NODE に Node の絶対パスを指定する。MCP_TEST_DATABASE=disposable と併用し、Gradle の対象を `jp.vemi.mirel.foundation.mcp.McpBrowserTest` にする。テスト専用のランダムな利用者を作り、コールバックをブラウザー内で捕捉する。パスワード経由で許可・検索・解除し、別のブラウザーコンテキストで OTP を検証して再同意を拒否する。メール配送はテスト用の代替実装で受け取り、外部に送信しない。ゲストモードでも Cookie だけの検索と解除後の検索は 401、正しいトークンでのみ同梱サンプルの検索が成功する。運用中の DB、Redis、認可サーバーには接続しない。
+[ブラウザー試験](../../../tools/mcp/check_browser.cjs) は既存フロントの Vite、Playwright、Edge、OpenSSL を使う。ワークスペースの依存をインストールし、既存 e2e 起動時の mir_mira_vector_store テーブルを用意した上記の使い捨て PostgreSQL に加えて専用 Redis を起動する。REDIS_HOST と REDIS_PORT を設定し、MCP_TEST_NODE に Node の絶対パスを指定する。MCP_TEST_DATABASE=disposable と併用し、Gradle の対象を `jp.vemi.mirel.foundation.mcp.McpBrowserTest` にする。テスト専用のランダムな利用者を作り、コールバックをブラウザー内で捕捉する。パスワード経由で許可・検索・解除し、別のブラウザーコンテキストで OTP を検証して再同意を拒否する。メール配送はテスト用の代替実装で受け取り、外部に送信しない。ゲストモードでも Cookie だけの検索と解除後の検索は 401、正しいトークンでのみ同梱サンプルの検索が成功する。運用中の DB、Redis、認可サーバーには接続しない。
 
 ### CLI 契約
 

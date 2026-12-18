@@ -25,7 +25,12 @@ public record McpRateLimit(StringRedisTemplate redis, String namespace, int peer
     }
 
     @Override public long retryAfter(String remote, McpGateway.Actor actor) {
-        if (actor == null) return take("peer", peer, remote);
+        if (actor == null) {
+            // A missing switch after restart or a Redis failure must not open the resource.
+            if (!"enabled".equals(redis.opsForValue().get("mcp:" + namespace + ":status")))
+                throw new IllegalStateException("MCP disabled");
+            return take("peer", peer, remote);
+        }
         long wait = take("tenant", tenant, actor.tenant());
         if (wait == 0) wait = take("subject", subject, actor.tenant(), actor.subject());
         if (wait == 0) wait = take("client", client, actor.tenant(), actor.client());

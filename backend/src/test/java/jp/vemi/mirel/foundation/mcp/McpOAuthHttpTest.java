@@ -2,7 +2,6 @@ package jp.vemi.mirel.foundation.mcp;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import com.nimbusds.jose.jwk.RSAKey;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServlet;
 import java.net.URI;
@@ -23,7 +22,6 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.*;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
@@ -59,7 +57,7 @@ class McpOAuthHttpTest {
         var metadata = web.getBean(McpResourceMetadata.class);
         sc.addServlet("metadata", metadata).addMapping(metadata.path());
         var profile = web.getBean(McpAuthorization.class);
-        var decoder = NimbusJwtDecoder.withPublicKey(web.getBean(RSAKey.class).toRSAPublicKey()).build();
+        var decoder = web.getBean(McpSigningKeys.class).decoder();
         var repository = mock(UserTenantRepository.class);
         var member = new UserTenant();
         member.setRoleInTenant("MEMBER");

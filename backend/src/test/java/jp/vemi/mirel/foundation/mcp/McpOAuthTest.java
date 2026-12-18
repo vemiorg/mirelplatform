@@ -9,8 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.jwk.*;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
-import com.nimbusds.jose.jwk.source.*;
-import com.nimbusds.jose.proc.SecurityContext;
 import java.security.MessageDigest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcOperations;
@@ -26,7 +24,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.mock.web.*;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.server.authorization.*;
 import org.springframework.security.oauth2.server.authorization.client.*;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
@@ -56,7 +54,7 @@ class McpOAuthTest {
             return base == null ? metadata : new McpResourceMetadata(base + "/mcp", base);
         }
         @Bean RSAKey signingKey() throws Exception { return new RSAKeyGenerator(2048).keyID("test").generate(); }
-        @Bean JWKSource<SecurityContext> keys(RSAKey key) { return new ImmutableJWKSet<>(new JWKSet(key)); }
+        @Bean McpSigningKeys keys(RSAKey key) { return new McpSigningKeys(new JWKSet(key)); }
         @Bean RegisteredClientRepository clients(ObjectProvider<JdbcOperations> db, ObjectProvider<McpTestSchema> schema) {
             schema.getIfAvailable();
             if (db.getIfAvailable() == null)
@@ -80,8 +78,11 @@ class McpOAuthTest {
                 tx.getIfAvailable(TransactionOperations::withoutTransaction));
 
         }
-        @Bean OAuth2TokenCustomizer<JwtEncodingContext> claims(McpAuthorization profile) {
-            return profile::customize;
+        @Bean OAuth2TokenCustomizer<JwtEncodingContext> claims(McpAuthorization profile, McpSigningKeys keys) {
+            return context -> {
+                context.getJwsHeader().keyId(keys.signingId());
+                profile.customize(context);
+            };
         }
         @Bean AuthorizationServerSettings settings(McpResourceMetadata metadata) {
             return AuthorizationServerSettings.builder().issuer(metadata.issuer()).build();
@@ -102,6 +103,7 @@ class McpOAuthTest {
     @Autowired WebApplicationContext context;
     @Autowired McpAuthorization profile;
     @Autowired RSAKey key;
+    @Autowired McpSigningKeys keys;
     MockMvc oauth;
     org.springframework.test.web.servlet.request.RequestPostProcessor principal = user("subject@tenant");
     final String verifier = UUID.randomUUID().toString() + UUID.randomUUID();
@@ -192,6 +194,39 @@ class McpOAuthTest {
             .authenticated(name, null, List.of());
     }
 
+    private String access() throws Exception {
+        var reply = exchange(code(), verifier, RESOURCE);
+        assertEquals(200, reply.getStatus());
+        return new ObjectMapper().readTree(reply.getContentAsByteArray()).get("access_token").asText();
+    }
+
+    @Test void overlapAndRetireIssuerKeys() throws Exception {
+        var decoder = keys.decoder();
+        var first = access();
+        var next = new RSAKeyGenerator(2048).keyID("next").generate();
+        try {
+            assertThrows(IllegalArgumentException.class, () -> keys.replace(new JWKSet(List.of(key, next))));
+            assertThrows(IllegalArgumentException.class, () -> keys.replace(new JWKSet(next.toPublicJWK())));
+            assertThrows(IllegalArgumentException.class, () -> keys.replace(
+                new JWKSet(new RSAKey.Builder(next).keyID("test").build())));
+            assertEquals("test", decoder.decode(first).getHeaders().get("kid"));
+            keys.replace(new JWKSet(List.of(next, key.toPublicJWK())));
+            var second = access();
+            assertEquals("next", decoder.decode(second).getHeaders().get("kid"));
+            assertEquals("test", decoder.decode(first).getHeaders().get("kid"));
+            var jwks = oauth.perform(get("/oauth2/jwks")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+            var published = JWKSet.parse(jwks);
+            assertEquals(2, published.size());
+            assertTrue(published.getKeys().stream().noneMatch(JWK::isPrivate));
+            keys.replace(new JWKSet(next));
+            assertThrows(JwtException.class, () -> decoder.decode(first));
+            assertEquals("next", decoder.decode(second).getHeaders().get("kid"));
+        } finally {
+            keys.replace(new JWKSet(key));
+        }
+    }
+
     @Test void discoverGrantAccessAndRevoke() throws Exception {
         oauth.perform(get("/.well-known/oauth-authorization-server"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.issuer").value(ISSUER))
@@ -201,7 +236,7 @@ class McpOAuthTest {
         var json = new ObjectMapper().readTree(reply.getContentAsByteArray());
         assertFalse(json.has("refresh_token"));
         String token = json.get("access_token").asText();
-        var decoder = NimbusJwtDecoder.withPublicKey(key.toRSAPublicKey()).build();
+        var decoder = keys.decoder();
         var jwt = decoder.decode(token);
         var repository = mock(UserTenantRepository.class);
         var member = new UserTenant();

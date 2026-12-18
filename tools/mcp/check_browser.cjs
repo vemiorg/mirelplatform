@@ -1,6 +1,7 @@
 // Only for McpBrowserTest's disposable application and loopback frontend.
 const { chromium } = require('../../packages/e2e/node_modules/@playwright/test')
-const { createHash, randomBytes } = require('node:crypto')
+const { createHash, randomBytes, X509Certificate } = require('node:crypto')
+const { readFileSync } = require('node:fs')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -12,17 +13,31 @@ const resource = issuer + '/mcp'
 let step = 'setup'
 
 async function probe() {
-  assert.match(issuer, /^http:\/\/127\.0\.0\.1:\d+\/mipla2$/)
+  assert.match(issuer, /^https:\/\/127\.0\.0\.1:\d+\/mipla2$/)
   assert.match(port, /^\d+$/)
   process.env.VITE_BACKEND_URL = 'http://127.0.0.1:' + port
   const { createServer } = await import(pathToFileURL(path.join(root, 'node_modules/vite/dist/node/index.js')))
+  const cert = readFileSync(process.env.NODE_EXTRA_CA_CERTS)
+  const key = readFileSync(process.env.MCP_TLS_KEY)
+  const publicKey = new X509Certificate(cert).publicKey.export({ type:'spki', format:'der' })
+  const pin = createHash('sha256').update(publicKey).digest('base64')
   const server = await createServer({ root, logLevel: 'silent', server: {
+    https: { cert, key },
+    proxy: {
+      '^/\\.well-known/oauth-protected-resource/mipla2/mcp$': {
+        target: process.env.VITE_BACKEND_URL, changeOrigin: true, rewrite: p => '/mipla2' + p,
+      },
+      '^/\\.well-known/oauth-authorization-server/mipla2$': {
+        target: process.env.VITE_BACKEND_URL, changeOrigin: true,
+        rewrite: () => '/mipla2/.well-known/oauth-authorization-server',
+      },
+    },
     host: '127.0.0.1', port: Number(new URL(origin).port), strictPort: true, hmr: false, watch: null,
   } })
   let browser
   try {
     await server.listen()
-    browser = await chromium.launch({channel: process.env.MCP_BROWSER_CHANNEL || 'msedge', headless: true})
+    browser = await chromium.launch({args:['--ignore-certificate-errors-spki-list=' + pin], channel: process.env.MCP_BROWSER_CHANNEL || 'msedge', headless: true})
     let page = await browser.newPage({viewport: {width: 390, height: 844}})
     page.on('response', response => {
       if (response.status() >= 400) console.log('HTTP', response.status(), new URL(response.url()).pathname)
@@ -44,6 +59,14 @@ async function probe() {
     const params = new URLSearchParams({client_id:'mirel-cli', redirect_uri:callback,
       scope:'promarker:read', resource, response_type:'code', state, code_challenge_method:'S256',
       code_challenge:createHash('sha256').update(verifier).digest('base64url')})
+    step = 'TLS discovery'
+    const metadata = await page.request.get(origin + '/.well-known/oauth-protected-resource/mipla2/mcp',
+      {headers:{'X-Forwarded-Host':'outside.invalid'}})
+    assert.equal(metadata.status(), 200)
+    assert.equal((await metadata.json()).resource, resource)
+    const as = await page.request.get(origin + '/.well-known/oauth-authorization-server/mipla2')
+    assert.equal(as.status(), 200)
+    assert.equal((await as.json()).token_endpoint, issuer + '/oauth2/token')
     step = 'guest protection'
     assert.equal((await page.request.get(issuer + '/mcp/connections')).status(), 401)
     step = 'login'
