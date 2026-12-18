@@ -186,3 +186,19 @@ processResources {
         ])
     }
 }
+
+// Minimal server-side preview image. No application resources, DB drivers or Boot startup.
+tasks.register('draftWorker', Sync) {
+    dependsOn classes
+    into layout.buildDirectory.dir('draft-worker')
+    from(sourceSets.main.output.classesDirs) {
+        include '**/mste/mcp/DraftWorker*.class', '**/mste/mcp/StencilArchive*.class',
+                '**/foundation/mcp/McpGateway$Rejected.class', '**/dto/yml/StencilSettingsYml*.class',
+                '**/engine/StencilInputs.class'
+    }
+    from(configurations.runtimeClasspath) {
+        into 'lib'
+        include 'jackson-core-*.jar', 'jackson-annotations-*.jar', 'jackson-databind-*.jar',
+                'commons-lang3-*.jar', 'guava-*.jar', 'snakeyaml-*.jar', 'freemarker-*.jar'
+    }
+}

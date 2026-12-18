@@ -1,0 +1,217 @@
+"""Review a single draft, request an HTTPS preview and compare text. Never execute results."""
+import argparse
+import base64
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import tempfile
+import unicodedata
+from urllib.parse import urlsplit
+
+LIMIT = 1 << 20
+API = "/apps/mste/authoring/preview"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def encode(data):
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, allow_nan=False).encode()
+
+
+def unique(items):
+    if len(items) != len(dict(items)):
+        raise ValueError("duplicate key")
+    return dict(items)
+
+
+def safe(name, seen):
+    canonical = unicodedata.normalize("NFKC", name).casefold()
+    parts = canonical.split("/")
+    if (canonical in seen or len(name) > 1024 or len(parts) > 64 or
+            any(c in ":\\" or not c.isprintable() for c in canonical) or
+            any(not p.strip() or p.startswith(".") or p.endswith((".", " ")) for p in parts)):
+        raise ValueError("unsafe or duplicate path")
+    seen.add(canonical)
+
+
+def read_file(path, limit):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("expected a regular file")
+    with path.open("rb") as src:
+        data = src.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("size limit exceeded")
+    return data
+
+
+def snapshot(source, case):
+    if source.is_symlink() or not source.is_dir():
+        raise ValueError("select a single draft directory")
+    files, seen = {}, set()
+    remaining = LIMIT
+
+    def scan(folder):
+        nonlocal remaining
+        for child in folder.iterdir():
+            name = child.relative_to(source).as_posix()
+            safe(name, seen)
+            if child.is_symlink():
+                raise ValueError("links are not allowed")
+            if child.is_dir() and (name == "files" or name.startswith("files/")):
+                scan(child)
+                continue
+            settings = name == "stencil-settings.yml"
+            if len(files) >= 128 or not (settings or (name.startswith("files/") and name.endswith(".ftl"))):
+                raise ValueError("only settings and files/**/*.ftl are allowed")
+            raw = read_file(child, min(65536, remaining) if settings else remaining)
+            raw.decode("utf-8")
+            remaining -= len(raw)
+            files[name] = raw
+
+    scan(source)
+    if "stencil-settings.yml" not in files or len(files) < 2:
+        raise ValueError("incomplete draft")
+    inputs = json.loads(read_file(case, 65536), object_pairs_hook=unique)
+    if not isinstance(inputs, dict) or len(inputs) > 100 or any(
+            type(v) not in (str, bool, int, float) for v in inputs.values()):
+        raise ValueError("use synthetic scalar inputs only")
+    hashes = {k: digest(v) for k, v in files.items()}
+    packet = dict(stencilSha256=digest(encode(hashes)), inputs=inputs,
+                  files={k: base64.b64encode(v).decode() for k, v in files.items()})
+    raw = encode(packet)
+    if len(raw) > 2 * LIMIT:
+        raise ValueError("request too large")
+    return raw, dict(files=hashes, stencilSha256=packet["stencilSha256"],
+                     inputKeys=sorted(inputs), inputsSha256=digest(encode(inputs)), requestSha256=digest(raw))
+
+
+def endpoint(url):
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or
+            parsed.query or parsed.fragment or not parsed.path.endswith(API) or
+            any(c.isspace() or c == "\\" for c in url)):
+        raise ValueError("specify the trusted HTTPS preview endpoint")
+    return parsed
+
+
+def post(url, raw):
+    target = endpoint(url)
+    token = os.environ.get("PROMARKER_AUTHOR_TOKEN")
+    if not token:
+        raise ValueError("PROMARKER_AUTHOR_TOKEN missing")
+    connection = http.client.HTTPSConnection(target.hostname, target.port, timeout=25)
+    try:
+        connection.request("POST", target.path, raw, {"Content-Type": "application/json",
+                           "Authorization": "Bearer " + token})
+        response = connection.getresponse()
+        data = response.read(8 * LIMIT + 1)
+        if len(data) > 8 * LIMIT:
+            raise ValueError("oversized response")
+        if response.status != 200:
+            code = ""
+            if response.status == 422:
+                errors = json.loads(data).get("errors")
+                if errors and errors[0] in ("invalid_inputs", "unsupported_inputs", "invalid_draft", "unavailable"):
+                    code = errors[0]
+            raise ValueError(f"preview HTTP {response.status} {code}")
+        return json.loads(data, object_pairs_hook=unique)["data"]
+    finally:
+        connection.close()
+
+
+def verify(data, plan):
+    if data["mode"] != "draft" or any(data[k] != plan[k] for k in ("stencilSha256", "requestSha256")):
+        raise ValueError("wrong draft or inputs")
+    outputs, seen = {}, set()
+    remaining = LIMIT
+    if not 1 <= len(data["outputs"]) <= 128:
+        raise ValueError("unexpected output count")
+    for path, text in data["outputs"].items():
+        safe(path, seen)
+        raw = text.encode("utf-8")
+        remaining -= len(raw)
+        if remaining < 0:
+            raise ValueError("oversized output")
+        outputs[path] = raw
+    manifest = {item["path"]: item["sha256"] for item in data["files"]}
+    if len(manifest) != len(data["files"]) or manifest != {k: digest(v) for k, v in outputs.items()}:
+        raise ValueError("output hash mismatch")
+    return outputs
+
+
+def compare(outputs, expected, app):
+    changes, conflicts = {}, []
+    if expected:
+        if not expected.is_dir() or expected.is_symlink():
+            raise ValueError("expected a golden directory")
+        golden = {}
+        for path in expected.rglob("*"):
+            if path.is_symlink():
+                raise ValueError("golden contains a link")
+            if path.is_file():
+                golden[path.relative_to(expected).as_posix()] = digest(read_file(path, LIMIT))
+        for name in sorted(outputs.keys() | golden.keys()):
+            if name not in golden:
+                changes[name] = "added"
+            elif name not in outputs:
+                changes[name] = "removed"
+            elif digest(outputs[name]) != golden[name]:
+                changes[name] = "modified"
+    if app:
+        if not app.is_dir():
+            raise ValueError("expected application directory")
+        for name in outputs:
+            path = app
+            for part in name.split("/"):
+                path = path / part
+                if path.is_symlink() or (path.exists() and not path.is_dir()):
+                    conflicts.append(name)
+                    break
+            else:
+                if path.exists():
+                    conflicts.append(name)
+    return dict(changes=changes if expected else None, collisions=conflicts if app else None)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("case", type=Path)
+    parser.add_argument("--expected", type=Path)
+    parser.add_argument("--app", type=Path)
+    parser.add_argument("--confirm", help="send only the reviewed plan hash to the reviewed endpoint")
+    args = parser.parse_args()
+    url = os.environ.get("PROMARKER_AUTHOR_URL", "")
+    if url:
+        endpoint(url)
+    raw, plan = snapshot(args.source, args.case)
+    plan["endpoint"] = url or None
+    plan["confirm"] = digest(encode(plan))
+    if not args.confirm:
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        return
+    if not url or args.confirm != plan["confirm"]:
+        raise ValueError("endpoint or draft changed, review a new plan")
+    outputs = verify(post(url, raw), plan)
+    report = compare(outputs, args.expected, args.app)
+    root = Path(tempfile.mkdtemp(prefix="promarker-draft-"))
+    for name, content in outputs.items():
+        dest = root / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("xb") as target:
+            target.write(content)
+    print(json.dumps(dict(report, directory=str(root), requestSha256=plan["requestSha256"],
+                          count=len(outputs)), ensure_ascii=False, indent=2))
+    if report["changes"] or report["collisions"]:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as exc:
+        raise SystemExit(f"preview stopped: {exc}") from None

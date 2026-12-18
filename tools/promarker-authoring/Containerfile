@@ -1,0 +1,5 @@
+FROM eclipse-temurin:21-jre
+WORKDIR /worker
+COPY . .
+USER 65532:65532
+ENTRYPOINT ["java","-Xmx96m","-XX:ActiveProcessorCount=1","-XX:-UsePerfData","-cp",".:lib/*","jp.vemi.mirel.apps.mste.mcp.DraftWorker"]
