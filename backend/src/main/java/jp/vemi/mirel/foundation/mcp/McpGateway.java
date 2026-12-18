@@ -4,7 +4,7 @@ import java.util.*;
 import java.util.function.*;
 import jp.vemi.mirel.foundation.feature.TenantContext;
 
-/** Read-only operations. An Actor is supplied by the authentication boundary, never by tool arguments. */
+/** Tools run without access to the client filesystem. An Actor is supplied by the authentication boundary, never by tool arguments. */
 public final class McpGateway {
     public record Actor(String subject, String tenant, String client, Set<String> scopes) {
         public Actor {
@@ -14,7 +14,7 @@ public final class McpGateway {
     }
 
     public record Tool(String name, String scope, String description, Map<String, Boolean> required,
-                       BiFunction<Actor, Map<String, String>, Map<String, Object>> execute) {
+                       BiFunction<Actor, Map<String, Object>, Map<String, Object>> execute) {
         public Tool {
             if (!name.matches("[a-z][a-z0-9_]{0,63}") || scope.isBlank()) throw new IllegalArgumentException();
             required = Map.copyOf(required);
@@ -23,7 +23,10 @@ public final class McpGateway {
 
         public Map<String, Object> descriptor() {
             var properties = new TreeMap<String, Object>();
-            required.keySet().forEach(key -> properties.put(key, Map.of("type", "string", "maxLength", 256)));
+            required.keySet().forEach(key -> properties.put(key, key.equals("inputs")
+                ? Map.of("type", "object", "maxProperties", 100, "additionalProperties",
+                    Map.of("type", List.of("string", "boolean", "number"), "maxLength", 4096))
+                : Map.of("type", "string", "maxLength", 256)));
             return Map.of("name", name, "description", description,
                 "inputSchema", Map.of("type", "object", "properties", properties, "additionalProperties", false,
                     "required", required.keySet().stream().filter(required::get).sorted().toList()),
@@ -31,15 +34,23 @@ public final class McpGateway {
                 "annotations", Map.of("readOnlyHint", true));
         }
 
-        private Map<String, String> validate(Map<?, ?> arguments) {
-            var result = new HashMap<String, String>();
+        private Map<String, Object> validate(Map<?, ?> arguments) {
+            var result = new HashMap<String, Object>();
             arguments.forEach((key, value) -> {
-                if (!(key instanceof String field) || !required.containsKey(field)
-                        || !(value instanceof String text) || text.length() > 256) throw new Rejected("invalid");
-                result.put(field, text);
+                if (!(key instanceof String field) || !required.containsKey(field)) throw new Rejected("invalid");
+                if (field.equals("inputs")) {
+                    if (!(value instanceof Map<?,?> inputs) || inputs.size() > 100) throw new Rejected("invalid");
+                    inputs.forEach((k,v) -> {
+                        if (!(k instanceof String id) || id.isBlank() || id.length() > 128 ||
+                                !(v instanceof String s && s.length() <= 4096 || v instanceof Boolean ||
+                                  v instanceof Number n && Double.isFinite(n.doubleValue()))) throw new Rejected("invalid");
+                    });
+                    result.put(field, Map.copyOf(inputs));
+                } else if (value instanceof String text && text.length() <= 256) result.put(field, text);
+                else throw new Rejected("invalid");
             });
             required.forEach((key, mandatory) -> {
-                if (mandatory && result.getOrDefault(key, "").isBlank()) throw new Rejected("invalid");
+                if (mandatory && result.getOrDefault(key, "").toString().isBlank()) throw new Rejected("invalid");
             });
             return Map.copyOf(result);
         }
@@ -50,6 +61,8 @@ public final class McpGateway {
 
     public static final class Rejected extends RuntimeException {
         private Rejected(String outcome) { super(outcome); }
+        public static Rejected invalidInputs() { return new Rejected("invalid_inputs"); }
+        public static Rejected unsupportedInputs() { return new Rejected("unsupported_inputs"); }
         public static Rejected unavailable() { return new Rejected("unavailable"); }
     }
 

@@ -161,6 +161,7 @@ public final class McpWeb extends OncePerRequestFilter {
         } else {
             var pending = pending(one(req, "state"));
             if (!pending.getPrincipalName().equals(principal.getName())
+                    || (req.getParameter("scope") != null && !requestedScope(pending).equals(one(req, "scope")))
                     || !clientId(pending).equals(one(req, "client_id")))
                 throw new AccessDeniedException("Consent mismatch");
         }
@@ -206,14 +207,14 @@ public final class McpWeb extends OncePerRequestFilter {
                 || !metadata.resource().equals(one(req, "resource")) || !"code".equals(one(req, "response_type"))
                 || !"S256".equals(one(req, "code_challenge_method"))
                 || !one(req, "code_challenge").matches("[A-Za-z0-9_-]{43}")
-                || !McpResourceMetadata.READ.equals(one(req, "scope"))) throw new IllegalArgumentException();
+                || !client.getScopes().contains(one(req, "scope"))) throw new IllegalArgumentException();
     }
 
     private void select(HttpServletRequest req, HttpServletResponse res, String token) throws IOException {
         validate(req);
         var owners = identity.choices(token);
         if (owners.isEmpty()) throw new AccessDeniedException("No tenant");
-        var body = new StringBuilder(description(one(req, "client_id"))).append(form(req, AUTHORIZE));
+        var body = new StringBuilder(description(one(req, "client_id"), one(req, "scope"))).append(form(req, AUTHORIZE));
         for (var field : FIELDS) body.append(hidden(field, one(req, field)));
         body.append("<label>接続するテナント<select name=tenant required><option value=''>選択してください</option>");
         for (var owner : owners) body.append("<option value=\"").append(owner.tenant()).append("\">")
@@ -234,6 +235,14 @@ public final class McpWeb extends OncePerRequestFilter {
         return client.getClientId();
     }
 
+    private String requestedScope(OAuth2Authorization grant) {
+        org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest request =
+            grant.getAttribute(org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest.class.getName());
+        if (request == null || request.getScopes().size() != 1 || !metadata.scopes().containsAll(request.getScopes()))
+            throw new AccessDeniedException("Invalid scope");
+        return request.getScopes().iterator().next();
+    }
+
     private void consent(HttpServletRequest req, HttpServletResponse res, String token) throws IOException {
         String state = one(req, "state");
         var pending = pending(state);
@@ -241,9 +250,9 @@ public final class McpWeb extends OncePerRequestFilter {
         var principal = identity.authorize(token, owner.tenant());
         if (!owner.name().equals(principal.getName())) throw new AccessDeniedException("Wrong user");
         var client = clientId(pending);
-        page(res, "アクセスを許可しますか？", description(client) + "<p>テナント　" + label(owner) + "</p>"
+        page(res, "アクセスを許可しますか？", description(client, requestedScope(pending)) + "<p>テナント　" + label(owner) + "</p>"
             + form(req, AUTHORIZE) + hidden("client_id", client) + hidden("state", state)
-            + hidden("tenant", owner.tenant()) + "<button name=scope value=\"promarker:read\">許可する</button>"
+            + hidden("tenant", owner.tenant()) + "<button name=scope value=\"" + requestedScope(pending) + "\">許可する</button>"
             + "<button class=secondary>拒否する</button></form>");
     }
 
@@ -267,9 +276,11 @@ public final class McpWeb extends OncePerRequestFilter {
         return name == null ? owner.tenant() : escape(name) + "（" + owner.tenant() + "）";
     }
 
-    private static String description(String client) {
+    private static String description(String client, String scope) {
+        if (McpResourceMetadata.GENERATE.equals(scope))
+            return "<h2>" + escape(client) + "</h2><p>許可されたステンシルの検索・入力検証・コード生成と、生成した ZIP の取得を許可します。端末への適用は含みません。</p>";
         return "<h2>" + escape(client) + "</h2><p>ProMarker で公開を許可されたステンシルの検索と入力項目の参照を許可します。"
-            + "コード生成や変更はできません。</p>";
+            + "入力検証も可能です。コード生成や変更はできません。</p>";
     }
 
     private static String one(HttpServletRequest req, String key) {

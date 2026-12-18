@@ -24,7 +24,8 @@ import org.springframework.test.context.*;
 
 @SpringBootTest(classes = MiplaApplication.class,
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-    "mirel.mcp.enabled=true", "server.address=127.0.0.1", "spring.main.allow-bean-definition-overriding=true",
+    "mirel.mcp.enabled=true", "mirel.mcp.generation=true", "mirel.mcp.limit.client=55",
+    "mirel.mcp.limit.subject=55", "mirel.mcp.limit.tenant=55", "server.address=127.0.0.1", "spring.main.allow-bean-definition-overriding=true",
     "mipla2.security.api.enabled=${MCP_TEST_API_ENABLED:true}", "mirel.mcp.cleanup.seconds=1", "spring.sql.init.mode=never"
 })
 @ActiveProfiles("e2e")
@@ -45,7 +46,7 @@ class McpBrowserTest {
             String password = System.getenv("DATABASE_PASS");
             try (var connection = java.sql.DriverManager.getConnection(url, user, password)) {
                 connection.setAutoCommit(false);
-                for (String script : List.of("bootstrap.sql", "postgresql.sql")) {
+                for (String script : List.of("bootstrap.sql", "postgresql.sql", "generation.sql")) {
                     org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
                         new org.springframework.core.io.ClassPathResource("mcp/" + script));
                 }
@@ -134,7 +135,19 @@ class McpBrowserTest {
         var scope = Set.of(McpResourceMetadata.READ);
         var owner = new McpGateway.Actor("owner", "org", McpOAuthTest.CLIENT, scope);
         var args = Map.of("id", "/live/restricted", "serial", "261218B");
-        assertEquals(2, gateway.list(owner).size());
+        assertEquals(3, gateway.list(owner).size());
+        var enabled = new PublishedStencils(store.db, true);
+        var live = new McpGateway(enabled.catalog(), enabled::permitted, ignored -> {});
+        var generator = new McpGateway.Actor("owner", "org", McpOAuthTest.CLIENT, Set.of(McpResourceMetadata.GENERATE));
+        var request = Map.of("id", args.get("id"), "serial", args.get("serial"), "inputs", Map.of("field","world"));
+        assertThrows(McpGateway.Rejected.class, () -> live.call(generator, "promarker_generate", request));
+        var template = Files.writeString(dir.resolve("hello.ftl"), "hello ${field}");
+        store.db.update("update mcp_publication set revision_sha256=? where tenant_id='org'", digest(settings, template));
+        assertThrows(McpGateway.Rejected.class, () -> live.call(owner, "promarker_generate", request));
+        assertThrows(McpGateway.Rejected.class, () -> live.call(generator, "promarker_generate", args));
+        assertNotNull(live.call(generator, "promarker_generate", request).get("archiveBase64"));
+        Files.writeString(template, "modified");
+        assertThrows(McpGateway.Rejected.class, () -> live.call(generator, "promarker_generate", request));
         assertEquals("/live/restricted", gateway.call(owner, "promarker_describe", args).get("id"));
         for (var other : List.of(new McpGateway.Actor("owner", "other", McpOAuthTest.CLIENT, scope),
                 new McpGateway.Actor("other", "org", McpOAuthTest.CLIENT, scope),
@@ -148,6 +161,17 @@ class McpBrowserTest {
         store.db.update("delete from mcp_publication where tenant_id='org'");
         assertTrue(gateway.list(owner).isEmpty());
         assertThrows(McpGateway.Rejected.class, () -> gateway.call(owner, "promarker_search", Map.of()));
+    }
+
+    private String digest(Path settings, Path template) throws Exception {
+        var manifest = new java.util.TreeMap<String,String>();
+        for (var path : List.of(settings, template))
+            manifest.put(path.getFileName().toString(), HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path))));
+        String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(manifest)
+            .replace("\":\"", "\": \"").replace("\",\"", "\", \"");
+        return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+            .digest(json.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     @Test void authorizedBrowser(@TempDir Path tls) throws Exception {
@@ -190,6 +214,8 @@ class McpBrowserTest {
                 .digest(Files.readAllBytes(settings)));
             store.db.update("insert into mcp_publication values (?, ?, ?, '/live/boundary','261218A','Live Boundary',?)",
                 id, id, McpOAuthTest.CLIENT, hash);
+            var template = Files.writeString(revision.resolve("hello.txt.ftl"), "Hello ${field}!");
+            store.db.update("update mcp_publication set revision_sha256=? where tenant_id=?", digest(settings, template), id);
             var config = Files.writeString(tls.resolve("openssl.cnf"), """
                 [req]
                 distinguished_name=dn
@@ -210,6 +236,7 @@ class McpBrowserTest {
                 metadata.issuer(), Integer.toString(port), id)
                 .redirectError(ProcessBuilder.Redirect.INHERIT);
             command.environment().put("MCP_BROWSER_PASSWORD", password);
+            command.environment().put("MCP_TEST_SOURCE", revision.toString());
             command.environment().put("NODE_EXTRA_CA_CERTS", cert.toString());
             command.environment().put("MCP_TLS_KEY", key.toString());
             var delivery = new java.util.concurrent.CompletableFuture<String>();
@@ -234,7 +261,9 @@ class McpBrowserTest {
                     select count(*) from mir_audit_log where event_type = 'MCP_AUTH_FAILED'
                     and user_id is null and tenant_id is null and metadata is null
                     """, Integer.class) >= 2);
-                assertTrue(process.inputReader().lines().anyMatch("MCP_BROWSER_OK"::equals),
+                var markers = process.inputReader().lines().toList();
+                if (System.getenv("MCP_TEST_PYTHON") != null) assertTrue(markers.contains("MCP_GENERATION_OK"));
+                assertTrue(markers.contains("MCP_BROWSER_OK"),
                     "Browser did not finish the OTP denial flow");
             } finally {
                 if (process.isAlive()) process.destroyForcibly();

@@ -46,7 +46,7 @@ flowchart LR
 Spring Authorization Server は実行用 JAR に含める。MCP を有効にした発行元は複数テナントで一つの MCP リソースを扱う。
 
 1. 未認証の POST に 401 と `WWW-Authenticate` を返す。クライアントは [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) のメタデータ、認可サーバーのメタデータの順で取得する。リソースと発行元の URL は設定値に固定する。
-2. 管理側で登録した公開クライアントに Authorization Code と PKCE S256 を要求する。ログイン後に利用者が promarker:read に同意する。認可要求とコード交換の両方で resource が登録値と一致することを確認する。
+2. 管理側で登録した公開クライアントに Authorization Code と PKCE S256 を要求する。ログイン後に利用者が promarker:read または有効化された promarker:generate の一方に同意する。認可要求とコード交換の両方で resource が登録値と一致することを確認する。
 3. 有効期間 5 分の署名付き JWT を発行する。aud は対象リソースのみ、jti は委任 ID。更新トークンは発行しない。リクエストごとに委任、主体、テナント、登録クライアント、スコープ、現在の所属を確認する。
 4. 所有者が選択した委任を削除すると次の要求から 401 になる。同じ利用者・テナント・クライアントの記憶済み同意も同一トランザクションで解除する。他の発行済み委任は個別に扱う。これは内部操作であり、RFC 7009 の HTTP 失効 API は試験対象外。
 
@@ -113,7 +113,7 @@ insert into mirel_mcp.mcp_publication
 values (:'tenant', :'subject', :'client', :'id', :'serial', :'name', :'sha256');
 ```
 
-検索は許可された候補の先頭 50 件を ID と版の順に検証する。ProMarker の解決順で見つかった定義が 64 KiB 以内で、ハッシュ・ID・版・名称が一致したものだけを返す。詳細取得は入力 ID、名前、型、必須指定に限定する。初期値やファイルの内容は返さない。許可が 0 件の場合はツール一覧が空になる。生成・更新操作は提供しない。
+検索は許可された候補の先頭 50 件を ID と版の順に検証する。ProMarker の解決順で見つかった定義が 64 KiB 以内で、ハッシュ・ID・版・名称が一致したものだけを返す。詳細取得は入力 ID、名前、型、必須指定に限定する。初期値やファイルの内容は返さない。許可が 0 件の場合はツール一覧が空になる。生成は[別途許可](../../promarker/04_CLI_MCP.md)が必要。端末の更新操作は提供しない。
 
 ### 公開前の運用手順
 
@@ -139,12 +139,13 @@ values (:'tenant', :'subject', :'client', :'id', :'serial', :'name', :'sha256');
 
 | 順序 | ツール | 境界と合格条件 |
 | --- | --- | --- |
-| 1 | promarker_search / promarker_describe | promarker:read。明示した同梱版だけを公開し、指定した版を固定する。ユーザー定義と組織定義は所属・公開範囲を証明できるまで除外 |
-| 2 | promarker_validate | 入力検査を生成と共用し、ファイル ID の所有者とテナントを検証する。成果物は作らない |
-| 3 | promarker_generate | 生成専用の権限、冪等性、件数・サイズ制限を追加。短命の成果物参照を返す。取得時も利用者・テナント・有効期限を検査 |
-| 4 | CLI / stdio | 共通窓口に接続する。既存の CLI の JSON と終了コードを変換・比較する。ZIP の差分確認、承認、適用は端末側に残す |
+| 1 | promarker_search / promarker_describe | 明示的に公開した版だけを参照 |
+| 2 | promarker_validate | 入力検査を生成と共用。ファイル入力は拒否。成果物は作らない |
+| 3 | promarker_generate | 専用スコープ、版全体のハッシュ、件数・サイズ制限を適用。ZIP を応答内で返す |
+| 4 | CLI | 共通窓口に接続。ZIP の差分確認、承認、適用は端末側で行う |
 
-MIREL#3485 の専用版は比較用に保持する。入力検査と互換テストを段階的に移し、専用の REST 呼び出しを本番の別経路として維持しない。Web からの従来の生成は継続する。
+[ProMarker CLI と MCP](../../promarker/04_CLI_MCP.md) に生成の有効化手順と制限を記載。既存の Web 生成は継続する。
+
 
 ### 運用と停止
 
@@ -192,8 +193,4 @@ sh gradlew --max-workers=2 :backend:test --rerun --tests 'jp.vemi.mirel.foundati
 
 ### CLI 契約
 
-[読み取り CLI](../../../tools/mcp/mirel.py) は標準入力の JSON オブジェクトを受け、search を promarker_search、describe を promarker_describe に変換する。接続先は MIREL_MCP_URL、Bearer は MIREL_MCP_TOKEN に設定し、秘密値をコマンド引数に含めない。接続先は HTTPS、ループバックのみ HTTP も許可する。
-
-- search の入力例は `{"query":"boundary"}`。結果は data.stencils の id、name、serial。
-- describe の入力例は `{"id":"/samples/python-boundary","serial":"261218A"}`。結果は data.inputs。
-- 成功は終了コード 0。ツール拒否・業務エラーは 1、設定と入力形式は 2、識別できた HTTP 401・403 は 3、通信・その他の失敗は 4。現時点で #3485 と完全互換ではない。検索対象、フィールド名、エラーの対応表を移行前に確定する。
+[共通 CLI](../../../tools/mcp/mirel.py) は search、describe、validate、generate を同名の promarker_ ツールへ送る。[JSON 契約、終了コード、適用手順](../../promarker/04_CLI_MCP.md) を参照。

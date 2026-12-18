@@ -85,7 +85,8 @@ public final class McpAuthorization {
         OAuth2AuthorizationRequest original = grant == null ? null :
             grant.getAttribute(OAuth2AuthorizationRequest.class.getName());
         if (original == null || !metadata.resource().equals(original.getAdditionalParameters().get("resource"))
-                || !Set.of(READ).equals(context.getAuthorizedScopes())) {
+                || original.getScopes().size() != 1 || !metadata.scopes().containsAll(original.getScopes())
+                || !original.getScopes().equals(context.getAuthorizedScopes())) {
             throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
         }
         Owner owner;
@@ -100,7 +101,7 @@ public final class McpAuthorization {
         context.getClaims().subject(owner.subject()).id(grant.getId())
             .audience(new ArrayList<>(List.of(metadata.resource())))
             .claim("client_id", context.getRegisteredClient().getClientId())
-            .claim("tenant_id", owner.tenant()).claim("scope", READ);
+            .claim("tenant_id", owner.tenant()).claim("scope", original.getScopes().iterator().next());
     }
 
     public boolean active(McpGateway.Actor actor, String grantId) {

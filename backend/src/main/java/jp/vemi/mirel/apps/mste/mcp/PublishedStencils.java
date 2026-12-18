@@ -6,6 +6,8 @@ import java.util.*;
 import jp.vemi.mirel.foundation.mcp.McpGateway.*;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
 import jp.vemi.ste.domain.engine.StencilSource;
+import jp.vemi.ste.domain.engine.StencilInputs;
+import static jp.vemi.mirel.foundation.mcp.McpResourceMetadata.*;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -20,25 +22,40 @@ public final class PublishedStencils {
         Map<String,String> summary() { return Map.of("id", id, "serial", serial, "name", name); }
     }
 
-    public PublishedStencils(JdbcOperations db) { this.db = db; }
+    private final boolean generation;
+    public PublishedStencils(JdbcOperations db) { this(db, false); }
+    public PublishedStencils(JdbcOperations db, boolean generation) {
+        this.db = db;
+        this.generation = generation;
+        if (generation) db.execute("select revision_sha256 from mcp_publication where false");
+    }
 
     public boolean permitted(Actor actor, Tool tool) {
-        return "promarker:read".equals(tool.scope()) && Boolean.TRUE.equals(db.queryForObject(
+        if (GENERATE.equals(tool.scope()) && generation)
+            return Boolean.TRUE.equals(db.queryForObject("select exists(select 1" + OWNER +
+                " and revision_sha256 is not null)", Boolean.class, actor.tenant(), actor.subject(), actor.client()));
+        return READ.equals(tool.scope()) && Boolean.TRUE.equals(db.queryForObject(
             "select exists(select 1" + OWNER + ")", Boolean.class, actor.tenant(), actor.subject(), actor.client()));
     }
 
     public List<Tool> catalog() {
-        return List.of(new Tool("promarker_search", "promarker:read",
+        var tools = new ArrayList<>(List.of(new Tool("promarker_search", "promarker:read",
             "Find up to 50 published revisions by ID, name or serial", Map.of("query", false), this::search),
             new Tool("promarker_describe", "promarker:read", "Read published input fields",
-                Map.of("id", true, "serial", true), this::describe));
+                Map.of("id", true, "serial", true), this::describe),
+            new Tool("promarker_validate", READ, "Validate inputs without rendering",
+                Map.of("id", true, "serial", true, "inputs", false), (a, args) -> process(a, args, false))));
+        if (generation) tools.add(new Tool("promarker_generate", GENERATE,
+            "Validate and return a ZIP without installing any files",
+            Map.of("id", true, "serial", true, "inputs", false), (a, args) -> process(a, args, true)));
+        return List.copyOf(tools);
     }
 
     private static final String SELECT = "select stencil_id, serial, stencil_name, settings_sha256" + OWNER;
     private static final org.springframework.jdbc.core.RowMapper<Revision> ROW = (rs, i) ->
         new Revision(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4));
 
-    private Map<String,Object> search(Actor actor, Map<String,String> args) {
+    private Map<String,Object> search(Actor actor, Map<String,Object> args) {
         var rows = db.query(SELECT + """
              and strpos(lower(stencil_id || ' ' || stencil_name || ' ' || serial),lower(?)) > 0
              order by stencil_id, serial desc limit 50
@@ -46,10 +63,49 @@ public final class PublishedStencils {
         return Map.of("stencils", rows.stream().filter(row -> load(row).isPresent()).map(Revision::summary).toList());
     }
 
-    private Map<String,Object> describe(Actor actor, Map<String,String> args) {
-        var revision = db.query(SELECT + " and stencil_id=? and serial=?", ROW,
+    private Revision revision(Actor actor, Map<String,Object> args) {
+        return db.query(SELECT + " and stencil_id=? and serial=?", ROW,
             actor.tenant(), actor.subject(), actor.client(), args.get("id"), args.get("serial"))
             .stream().findFirst().orElseThrow(Rejected::unavailable);
+    }
+
+    private Map<String,Object> process(Actor actor, Map<String,Object> args, boolean generate) {
+        var revision = revision(actor, args);
+        var settings = load(revision).orElseThrow(Rejected::unavailable);
+        var values = new TreeMap<String,Object>();
+        var supplied = (Map<?,?>) args.getOrDefault("inputs", Map.of());
+        var allowed = new HashSet<String>();
+        for (var field : settings.getInputs()) {
+            if ("file".equals(field.get("type")) || "password".equals(field.get("type")) || field.get("type") == null)
+                throw Rejected.unsupportedInputs();
+            if (field.containsKey("reference")) continue;
+            allowed.add((String) field.get("id"));
+        }
+        if (!allowed.containsAll(supplied.keySet())) throw Rejected.invalidInputs();
+        supplied.forEach((k,v) -> values.put((String) k, v));
+        if (!StencilInputs.validate(settings, values).isEmpty()) throw Rejected.invalidInputs();
+        if (!generate) return Map.of("id", revision.id(), "serial", revision.serial(), "valid", true);
+        String hash = db.queryForObject("select revision_sha256" + OWNER +
+            " and stencil_id=? and serial=? and settings_sha256=?", String.class, actor.tenant(), actor.subject(),
+            actor.client(), revision.id(), revision.serial(), revision.hash());
+        if (hash == null) throw Rejected.unavailable();
+        for (var field : settings.getInputs()) {
+            if (field.get("reference") instanceof String ref && values.containsKey(ref))
+                values.put((String)field.get("id"), values.get(ref));
+        }
+        try {
+            var source = StencilSource.resolve(revision.id(), revision.serial(), resolver);
+            var result = new HashMap<>(StencilArchive.render(source, hash, revision.hash(), values));
+            result.put("id", revision.id());
+            result.put("serial", revision.serial());
+            return result;
+        } catch (Exception invalid) {
+            throw Rejected.unavailable();
+        }
+    }
+
+    private Map<String,Object> describe(Actor actor, Map<String,Object> args) {
+        var revision = revision(actor, args);
         var settings = load(revision).orElseThrow(Rejected::unavailable);
         // Do not expose defaults, store contents, templates or arbitrary extension fields.
         var inputs = settings.getInputs().stream().map(field -> {

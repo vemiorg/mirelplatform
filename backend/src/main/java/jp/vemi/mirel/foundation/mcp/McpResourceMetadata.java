@@ -9,11 +9,19 @@ import java.util.*;
 /** RFC 9728. Both URLs come from trusted configuration, never the incoming Host header. */
 public final class McpResourceMetadata extends HttpServlet {
     public static final String READ = "promarker:read";
+    public static final String GENERATE = "promarker:generate";
+    private final List<String> scopes;
+    public List<String> scopes() { return scopes; }
     private final URI resource;
     private final String issuer;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public McpResourceMetadata(String resource, String issuer) {
+        this(resource, issuer, false);
+    }
+
+    public McpResourceMetadata(String resource, String issuer, boolean generation) {
+        scopes = generation ? List.of(READ, GENERATE) : List.of(READ);
         this.resource = checked(resource);
         this.issuer = checked(issuer).toASCIIString();
         if (!this.resource.getPath().endsWith("/mcp")) throw new IllegalArgumentException("Expected /mcp");
@@ -43,6 +51,6 @@ public final class McpResourceMetadata extends HttpServlet {
         res.setContentType("application/json");
         mapper.writeValue(res.getOutputStream(), Map.of("resource", resource(),
             "authorization_servers", List.of(issuer), "bearer_methods_supported", List.of("header"),
-            "scopes_supported", List.of(READ)));
+            "scopes_supported", scopes));
     }
 }

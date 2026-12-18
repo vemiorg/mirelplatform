@@ -51,6 +51,9 @@ record McpProtocol(McpGateway gateway, McpJsonMapper mapper) implements McpState
         } catch (McpGateway.Rejected rejected) {
             return switch (rejected.getMessage()) {
                 case "invalid", "denied" -> error(req, -32602, "Unknown tool or invalid arguments");
+                case "invalid_inputs", "unsupported_inputs" -> success(req, Map.of("isError", true,
+                    "structuredContent", Map.of("valid", false, "error", rejected.getMessage()),
+                    "content", List.of(Map.of("type", "text", "text", rejected.getMessage()))));
                 default -> success(req, Map.of("isError", true, "content",
                     List.of(Map.of("type", "text", "text", "Tool result unavailable"))));
             };
