@@ -778,7 +778,9 @@ CREATE TABLE mste_stencil (
 
 「用途別」では `stencil.config.useCase` を `/` で区切り、現在の階層の直下だけを表示する。検索はその階層の子孫も対象とする。「一覧」「お気に入り」「最近使用」に切り替えると階層を外して表示する。お気に入りと生成履歴はブラウザー内でテナント・ユーザーごとに保持する。
 
-ステンシルを選ぶと、カテゴリ ID・ステンシル ID・最新版のシリアルをまとめて Suggest API に送る。複数版がある場合はタイトル横で版を変更できる。管理画面から指定した旧版も開ける。パラメータを入力して生成すると、ZIP をダウンロードし、内容をプレビューできる。
+ステンシルを選ぶと、カテゴリ ID・ステンシル ID・最新版のシリアルをまとめて Suggest API に送る。複数版がある場合はタイトル横で版を変更できる。管理画面から指定した旧版も開ける。
+
+「プレビューを作成」でコードを生成し、ZIP をブラウザのメモリに取得して内容を表示する。自動保存は行わない。「ZIP をダウンロード」でプレビューと同じ ZIP を再生成せずに保存できる。入力を変更すると「未反映」と表示し、プレビューを更新するか入力を元に戻すまで、ZIP・個別ファイルの保存とコピーを無効にする。
 
 タグは版ごとの `stencil.config.tags` に文字列配列で保存する。例は `tags: [Python, FastAPI, API]`。管理画面の新規作成・設定・複製で既存タグを選ぶか、カンマ区切りで追加する。タグをすべて削除すると `[]` となる。既存の同梱サンプル 3 件はタグ未設定時のみ画面側で既定値を補う。
 
@@ -795,7 +797,7 @@ CREATE TABLE mste_stencil (
 | `Explorer` | Explorer.tsx | 用途別・一覧・お気に入り・最近使用の切り替えと検索 |
 | `RevisionPicker` | RevisionPicker.tsx | 版の表示と切り替え |
 | `ParameterFields` | ParameterFields.tsx | 動的パラメータフォーム（dataDomain からレンダリング）|
-| `GeneratedFiles` | GeneratedFiles.tsx | ZIP プレビューと前回の生成結果との差分 |
+| `GeneratedFiles` | GeneratedFiles.tsx | ZIP プレビュー、前回との差分、ZIP・個別ファイルの手動保存 |
 | `JsonEditor` | JsonEditor.tsx | JSON形式で実行パラメータを直接編集するダイアログ |
 | `FileUploadButton` | FileUploadButton.tsx | ファイルアップロード（type=file パラメータ用）|
 | `ErrorBoundary` | ErrorBoundary.tsx | React Error Boundary |
@@ -805,7 +807,7 @@ CREATE TABLE mste_stencil (
 | フック | 用途 |
 |--------|------|
 | `useSuggest()` | TanStack Query mutation でサジェスト API を呼び出し |
-| `useGenerate()` | 生成 API 呼び出し + 自動 ZIP ダウンロード |
+| `useGenerate()` | 生成 API 呼び出し、ZIP の取得とプレビュー用ファイルの抽出 |
 | `useParameterForm(parameters)` | React Hook Form + Zod 動的バリデーション |
 | `useFileUpload()` | ファイルアップロード（画像自動圧縮対応）|
 | `useReloadStencilMaster()` | マスタリロード API |

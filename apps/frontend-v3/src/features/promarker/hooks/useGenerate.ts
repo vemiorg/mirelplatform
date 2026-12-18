@@ -3,18 +3,9 @@ import { useMutation } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api/client';
 import { toastMessages } from '../constants/toastMessages';
 import { formatError } from '@/lib/utils/error';
+import type { PreviewFile } from '../utils/preview';
 import type { GenerateResult } from '../types/api';
 
-export function download(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
-}
 export function useGenerate() {
   return useMutation({
     mutationFn: async (params: Record<string, unknown>) => {
@@ -32,7 +23,17 @@ export function useGenerate() {
       const blob = response.data;
       if (!blob.size || blob.type.includes('json')) throw new Error('生成ファイルを取得できませんでした。');
       const filename = name || 'promarker.zip';
-      return { blob, filename };
+      // Keep the original archive in memory so the explicit save matches the preview byte for byte.
+      let files: PreviewFile[] = [];
+      if (blob.size <= 16 * 1024 * 1024) {
+        try {
+          const { readPreview } = await import('../utils/preview');
+          files = readPreview(new Uint8Array(await blob.arrayBuffer()));
+        } catch {
+          // Unsupported archive: still offer the original ZIP for manual download.
+        }
+      }
+      return { blob, filename, files };
     },
     onError: (error) => toast({ ...toastMessages.generateError, description: formatError(error) }),
   });

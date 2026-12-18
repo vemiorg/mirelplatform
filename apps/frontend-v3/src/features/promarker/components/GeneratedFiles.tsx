@@ -16,23 +16,36 @@ import {
   Check,
 } from 'lucide-react';
 import type { PreviewFile } from '../utils/preview';
-import { download } from '../hooks/useGenerate';
 import { toast } from '@mirel/ui';
+
+function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 
 export type Archive = { blob: Blob; filename: string; files: PreviewFile[]; input: string };
 export function GeneratedFiles({
   archive,
   dirty,
+  busy,
   previous,
 }: {
   archive: Archive;
   dirty: boolean;
+  busy: boolean;
   previous?: PreviewFile[];
 }) {
   const [index, set] = useState(0);
   const [wide, expand] = useState(false);
   const [copied, copy] = useState(false);
   const { blob, filename, files } = archive;
+  const blocked = dirty || busy;
   const file = files[index];
   const text = file?.text;
   const [compare, diff] = useState(false);
@@ -64,19 +77,24 @@ export function GeneratedFiles({
       }}
     >
       <div className="pm-tools">
-        <h2>
+        <h2 aria-live="polite">
           <FileCode2 size={17} />
-          生成結果
+          生成ファイル
         </h2>
-        <span className="pm-count">{files.length} 件</span>
-        <button className="pm-btn" onClick={() => download(blob, filename)} disabled={dirty}>
-          <Download size={15} /> ZIP
+        {files.length > 0 && <span className="pm-count">{files.length} 件</span>}
+        <button
+          className="pm-btn pm-primary pm-download"
+          data-testid="download-zip-btn"
+          onClick={() => download(blob, filename)}
+          disabled={blocked}
+        >
+          <Download size={15} /> ZIP をダウンロード
         </button>
         <button className="pm-ico" title={wide ? '元のサイズ' : '拡大'} onClick={() => expand(!wide)}>
           {wide ? <Minimize2 /> : <Maximize2 />}
         </button>
       </div>
-      {dirty && <p role="status">前回の生成結果です。入力の変更を反映するには再生成してください。</p>}
+      {dirty && <p role="status">入力が変更されています。</p>}
       {file ? (
         <div className="pm-source">
           <div>
@@ -109,7 +127,7 @@ export function GeneratedFiles({
             <button
               className="pm-ico"
               title="このファイルを保存"
-              disabled={dirty || text == null}
+              disabled={blocked || text == null}
               onClick={() =>
                 download(
                   new Blob([text ?? ''], { type: 'text/plain;charset=utf-8' }),
@@ -119,7 +137,7 @@ export function GeneratedFiles({
             >
               <Download />
             </button>
-            <button className="pm-ico" title="コピー" disabled={dirty || text == null} onClick={save}>
+            <button className="pm-ico" title="コピー" disabled={blocked || text == null} onClick={save}>
               {copied ? <Check /> : <Copy />}
             </button>
           </div>

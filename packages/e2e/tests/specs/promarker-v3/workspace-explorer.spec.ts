@@ -30,16 +30,25 @@ test('scope search to a use case, pin it and preview the generated revision', as
   await page.getByTestId('json-edit-btn').click();
   await expect(page.getByTestId('json-textarea')).toHaveValue(/requests/);
   await page.getByTestId('json-cancel-btn').click();
-  const download = page.waitForEvent('download');
-  await page.getByTestId('generate-btn').click();
-  expect(await (await download).failure()).toBeNull();
+  await page.getByRole('button', { name: 'プレビューを作成' }).click();
   const files = page.getByLabel('生成ファイル', { exact: true });
   await files.selectOption({ label: 'check_boundary.py' });
   await expect(page.locator('.pm-source')).toContainText('requests');
+  const saveFile = page.getByTitle('このファイルを保存');
+  const download = page.waitForEvent('download');
+  await saveFile.click();
+  expect((await download).suggestedFilename()).toBe('check_boundary.py');
   await page.getByRole('button', { name: 'パラメータ入力' }).click();
   await page.getByTestId('param-forbidden').fill('sqlite3');
-  await page.getByRole('button', { name: /生成結果.*未反映/ }).click();
-  await expect(page.getByRole('button', { name: 'ZIP', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: /プレビュー.*未反映/ }).click();
+  const zip = page.getByRole('button', { name: 'ZIP をダウンロード' });
+  await expect(zip).toBeDisabled();
+  await expect(saveFile).toBeDisabled();
+  await page.getByRole('button', { name: 'プレビューを更新' }).click();
+  await expect(zip).toBeEnabled();
+  await files.selectOption({ label: 'check_boundary.py' });
+  await expect(page.locator('.pm-source')).toContainText('sqlite3');
+  await expect(saveFile).toBeEnabled();
 });
 
 test('create a stencil, publish settings as a new revision and compare the preserved original', async ({

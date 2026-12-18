@@ -5,7 +5,7 @@ import {
   PanelLeft,
   FileJson,
   RotateCcw,
-  Play,
+  Eye,
   Settings2,
   RefreshCw,
   Eraser,
@@ -14,7 +14,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useSuggest } from '../hooks/useSuggest';
-import { useGenerate, download } from '../hooks/useGenerate';
+import { useGenerate } from '../hooks/useGenerate';
 import { useReloadStencilMaster } from '../hooks/useReloadStencilMaster';
 import { useParameterForm } from '../hooks/useParameterForm';
 import { useExplorer } from '../hooks/useExplorer';
@@ -67,6 +67,7 @@ export function ProMarkerPage() {
   const current = config ? { ...config, id } : item;
   const busy = fetching || generate.isPending || reload.isPending;
   const input = JSON.stringify(form.watch() ?? {});
+  const dirty = !!archive && archive.input !== input;
   const handle = useCallback(
     async (cat: string, stencil: string, revision: string, values?: Values) => {
       const ticket = ++request.current;
@@ -128,6 +129,17 @@ export function ProMarkerPage() {
     };
   }, [initCategory, initId, initSerial, handle, setQuery]);
 
+  // In the single-pane layout the explorer would cover the active form or preview.
+  useEffect(() => {
+    if (!serial || !window.matchMedia) return;
+    const narrow = window.matchMedia('(max-width: 1023px)');
+    const collapse = () => {
+      if (narrow.matches) toggle(false);
+    };
+    narrow.addEventListener('change', collapse);
+    return () => narrow.removeEventListener('change', collapse);
+  }, [serial]);
+
   const choose = async (entry: StencilListItem) => {
     if (
       (entry.id === id && entry.latestSerial === serial) ||
@@ -142,26 +154,17 @@ export function ProMarkerPage() {
     const ticket = request.current;
     const values = form.getValues();
     try {
-      const { blob, filename } = await generate.mutateAsync({
+      const preview = await generate.mutateAsync({
         ...values,
         stencilCategoy: category,
         stencilCanonicalName: id,
         serialNo: serial,
       });
-      download(blob, filename);
-      catalog.update('recent', id);
-      const next: Archive = { blob, filename, input: JSON.stringify(values), files: [] };
-      try {
-        const { readPreview } = await import('../utils/preview');
-        if (blob.size <= 16 * 1024 * 1024) next.files = readPreview(new Uint8Array(await blob.arrayBuffer()));
-      } catch {
-        /* The archive can still be downloaded even if it cannot be displayed. */
-      }
       if (ticket !== request.current) return;
+      catalog.update('recent', id);
       setPrevious(archive?.files);
-      setArchive(next);
+      setArchive({ ...preview, input: JSON.stringify(values) });
       showResult(true);
-      toast({ ...toastMessages.generateSuccess });
       target.current?.closest('main')?.scrollTo({ top: 0 });
     } catch {
       /* useGenerate reports errors */
@@ -293,38 +296,6 @@ export function ProMarkerPage() {
                 </small>
               </details>
             )}
-            <div className="pm-run">
-              <div className="pm-tools">
-                <button
-                  className="pm-ico"
-                  title="入力をクリア"
-                  data-testid="clear-all-btn"
-                  disabled={busy}
-                  onClick={clear}
-                >
-                  <Eraser />
-                </button>
-                <button
-                  className="pm-ico"
-                  title="ステンシル再取得"
-                  data-testid="clear-stencil-btn"
-                  disabled={!serial || busy}
-                  onClick={reset}
-                >
-                  <RotateCcw />
-                </button>
-                {jsonButton}
-              </div>
-              <button
-                className="pm-btn pm-primary"
-                data-testid="generate-btn"
-                disabled={!serial || busy || !form.isValid}
-                onClick={run}
-              >
-                <Play size={15} fill="currentColor" />
-                {generate.isPending ? '生成中…' : 'コードを生成'}
-              </button>
-            </div>
             {archive && (
               <div className="pm-tabs pm-view">
                 <button aria-pressed={!result} onClick={() => showResult(false)}>
@@ -332,7 +303,42 @@ export function ProMarkerPage() {
                   パラメータ入力
                 </button>
                 <button aria-pressed={result} onClick={() => showResult(true)}>
-                  生成結果 {archive.input !== input ? '・未反映' : ''}
+                  <Eye size={15} />
+                  プレビュー{dirty ? '・未反映' : ''}
+                </button>
+              </div>
+            )}
+            {(!result || dirty) && (
+              <div className="pm-run">
+                <div className="pm-tools">
+                  <button
+                    className="pm-ico"
+                    title="入力をクリア"
+                    data-testid="clear-all-btn"
+                    disabled={busy}
+                    onClick={clear}
+                  >
+                    <Eraser />
+                  </button>
+                  <button
+                    className="pm-ico"
+                    title="ステンシル再取得"
+                    data-testid="clear-stencil-btn"
+                    disabled={!serial || busy}
+                    onClick={reset}
+                  >
+                    <RotateCcw />
+                  </button>
+                  {jsonButton}
+                </div>
+                <button
+                  className="pm-btn pm-primary"
+                  data-testid="generate-btn"
+                  disabled={!serial || busy || !form.isValid}
+                  onClick={run}
+                >
+                  <Eye size={16} />
+                  {generate.isPending ? '作成中…' : archive ? 'プレビューを更新' : 'プレビューを作成'}
                 </button>
               </div>
             )}
@@ -344,7 +350,13 @@ export function ProMarkerPage() {
               )}
             </div>
             {result && archive && (
-              <GeneratedFiles archive={archive} previous={previous} dirty={archive.input !== input} />
+              <GeneratedFiles
+                key={archive.filename}
+                archive={archive}
+                previous={previous}
+                dirty={dirty}
+                busy={busy}
+              />
             )}
           </div>
         )}

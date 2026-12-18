@@ -581,8 +581,17 @@
   padding: 12px 14px;
   flex-wrap: wrap;
 }
-.pm-output .pm-count {
-  margin-right: auto;
+.pm-output .pm-download {
+  margin-left: auto;
+}
+@container workspace (max-width: 425px) {
+  .pm-output:not(.pm-wide) .pm-download {
+    order: 1;
+    width: 100%;
+  }
+  .pm-output:not(.pm-wide) > .pm-tools > .pm-ico {
+    margin-left: auto;
+  }
 }
 .pm-output p {
   padding: 0 16px;

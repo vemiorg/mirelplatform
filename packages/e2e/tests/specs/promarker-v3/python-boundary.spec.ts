@@ -13,13 +13,14 @@ test('generate the Python boundary workspace from the bundled sample', async ({ 
   await expect(page.getByTestId('param-forbidden')).toHaveValue('sqlite3')
   await page.getByTestId('param-forbidden').fill('requests')
   const request = page.waitForRequest(r => r.url().endsWith('/mste/api/generate'))
-  const download = page.waitForEvent('download')
   await page.getByTestId('generate-btn').click()
   expect((await request).postDataJSON().content).toMatchObject({
     stencilCanonicalName: '/samples/python-boundary',
     serialNo: '261218A',
     forbidden: 'requests',
   })
+  const download = page.waitForEvent('download')
+  await page.getByTestId('download-zip-btn').click()
   const zip = await download
   expect(await zip.failure()).toBeNull()
   expect(zip.suggestedFilename()).toMatch(/\.zip$/)

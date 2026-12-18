@@ -56,10 +56,11 @@ test('empty edits survive saving and restoring creates a separate revision', asy
   await expect(page.getByTestId('serial-select')).toContainText(restored)
   await page.getByTestId('param-language').selectOption('ja')
   await page.getByTestId('param-userName').fill('Alice')
-  const download = page.waitForEvent('download')
   const generation = page.waitForRequest(r => r.url().endsWith('/mste/api/generate'))
   await page.getByTestId('generate-btn').click()
   expect((await generation).postDataJSON().content.serialNo).toBe(restored)
+  const download = page.waitForEvent('download')
+  await page.getByTestId('download-zip-btn').click()
   const zip = await download
   expect(await zip.failure()).toBeNull()
   expect(zip.suggestedFilename()).toMatch(/\.zip$/)
