@@ -1,0 +1,96 @@
+package jp.vemi.mirel.foundation.mcp;
+
+import static org.junit.jupiter.api.Assertions.*;
+import java.net.http.*;
+import java.net.URI;
+import java.nio.file.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.apache.catalina.startup.Tomcat;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+import jp.vemi.mirel.apps.mste.mcp.ProMarkerReadTools;
+
+class McpHttpTest {
+    private final Tomcat server = new Tomcat();
+    private final String token = UUID.randomUUID().toString();
+    private final AtomicBoolean member = new AtomicBoolean(true);
+    private final AtomicBoolean limited = new AtomicBoolean();
+    private final List<McpGateway.Event> events = new CopyOnWriteArrayList<>();
+    private final HttpClient client = HttpClient.newHttpClient();
+    private URI endpoint;
+
+    @BeforeEach void start(@TempDir Path dir) throws Exception {
+        server.setBaseDir(dir.toString());
+        server.setPort(0);
+        server.getConnector().setProperty("address", "127.0.0.1");
+        var app = server.addContext("", dir.toString());
+        var gateway = new McpGateway(ProMarkerReadTools.catalog(), (a,t) -> member.get(), events::add);
+        var servlet = new McpServlet(gateway, Set.of("https://client.example"), bearer ->
+            token.equals(bearer) ? Optional.of(new McpGateway.Actor("subject", "tenant", "cli",
+                Set.of("promarker:read"))) : Optional.empty(), actor -> !limited.get());
+        Tomcat.addServlet(app, "mcp", servlet);
+        app.addServletMappingDecoded("/mcp", "mcp");
+        server.start();
+        endpoint = URI.create("http://127.0.0.1:" + server.getConnector().getLocalPort() + "/mcp");
+    }
+
+    @AfterEach void stop() throws Exception {
+        server.stop();
+        server.destroy();
+    }
+
+    HttpResponse<String> post(String bearer, String message, String... headers) throws Exception {
+        var builder = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(5))
+            .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
+            .POST(HttpRequest.BodyPublishers.ofString(message));
+        if (bearer != null) builder.header("Authorization", "Bearer " + bearer);
+        if (headers.length > 0) builder.headers(headers);
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test void checksBeforeDispatch() throws Exception {
+        String list = """
+            {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+            """;
+        assertEquals(401, post(null, list, "Cookie", "SESSION=guest").statusCode());
+        assertEquals(401, post("wrong", list).statusCode());
+        assertEquals(403, post(token, list, "Origin", "https://outside.example").statusCode());
+        assertEquals(400, post(token, list, "MCP-Protocol-Version", "unknown").statusCode());
+        assertEquals(413, post(token, "x".repeat(65537)).statusCode());
+        limited.set(true);
+        assertEquals(429, post(token, list).statusCode());
+        assertTrue(events.isEmpty());
+        limited.set(false);
+        assertTrue(post(token, list, "Origin", "https://client.example").body().contains("promarker_search"));
+        member.set(false);
+        String denied = post(token, """
+            {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"promarker_search"}}
+            """).body();
+        assertTrue(denied.contains("-32602"), denied);
+        assertFalse(denied.contains("hello-world"));
+        assertEquals("denied", events.getLast().outcome());
+        assertEquals(405, client.send(HttpRequest.newBuilder(endpoint).GET().build(),
+            HttpResponse.BodyHandlers.discarding()).statusCode());
+    }
+
+    @Test @EnabledIfEnvironmentVariable(named="MCP_TEST_PYTHON", matches=".+")
+    void pythonSdk() throws Exception {
+        var command = new ProcessBuilder(System.getenv("MCP_TEST_PYTHON"), "-I",
+            "../tools/mcp/check_read_tools.py", endpoint.toString()).inheritIO();
+        command.environment().put("MIREL_MCP_TEST_TOKEN", token);
+        var process = command.start();
+        try {
+            assertTrue(process.waitFor(40, TimeUnit.SECONDS));
+            assertEquals(0, process.exitValue());
+            assertTrue(events.stream().anyMatch(e -> e.operation().equals("promarker_describe")
+                && e.outcome().equals("success")));
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+        }
+    }
+}
