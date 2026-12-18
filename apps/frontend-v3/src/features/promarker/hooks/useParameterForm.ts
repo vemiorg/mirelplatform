@@ -25,16 +25,13 @@ export function useParameterForm(parameters: DataElement[]) {
   const form = useForm<ParameterFormValues>({
     resolver: zodResolver(schema) as unknown as Resolver<ParameterFormValues>,
     defaultValues,
-    mode: 'onBlur', // Validate on blur
+    mode: 'onChange', // Keep the generation button in sync while editing.
     reValidateMode: 'onChange', // Re-validate on change after first validation
   });
 
   // Update form when parameters change
   useEffect(() => {
-    if (parameters.length > 0) {
-      const newDefaults = getDefaultValues(parameters);
-      form.reset(newDefaults);
-    }
+    form.reset(getDefaultValues(parameters));
   }, [parameters]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**

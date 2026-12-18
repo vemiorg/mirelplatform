@@ -32,4 +32,7 @@ public class SaveStencilParameter {
     
     /** コミットメッセージ */
     private String message;
+
+    /** 新規作成・複製時に、既存ステンシルへの意図しない改版を防ぐ。 */
+    private boolean createOnly;
 }

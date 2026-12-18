@@ -207,4 +207,29 @@ class ProMarkerContractTest {
         assertEquals("first",Files.readString(dir.resolve(first + "/files/example.ftl")));
         try (var entries = Files.list(dir)) { assertEquals(1,entries.count()); }
     }
+
+    @Test void catalogExposesUseCaseAndIconForDiscovery() throws Exception {
+        var service = new jp.vemi.mirel.apps.mste.domain.service.StencilEditorServiceImp();
+        ReflectionTestUtils.setField(service, "storageService", mock(jp.vemi.framework.storage.StorageService.class));
+        var folder = Files.createDirectories(root.resolve("user/apps/leaf/261218A"));
+        Files.writeString(folder.resolve("stencil-settings.yml"),
+                "stencil: {config: {id: /apps/leaf, name: Leaf, categoryId: /apps, "
+                + "icon: leaf, useCase: アプリ開発/バックエンド/サービス層}}");
+        var result = service.listStencils("/apps").getData();
+        var catalog = (List<?>) result.get("stencils");
+        var item = (Map<?, ?>) catalog.get(0);
+        assertEquals("アプリ開発/バックエンド/サービス層", item.get("useCase"));
+        assertEquals("leaf", item.get("icon"));
+    }
+
+    @Test void createOnlyRejectsAnExistingIdWithoutPublishingAnotherRevision() throws Exception {
+        var repo = mock(jp.vemi.mirel.apps.mste.domain.dao.repository.MsteStencilRepository.class);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
+        var store = new jp.vemi.mirel.apps.mste.domain.service.StencilRevisionStore(repo, tx);
+        var request = saveParams();
+        request.setCreateOnly(true);
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> store.save(request)).getMessage().contains("既に存在"));
+        verifyNoInteractions(repo);
+    }
 }

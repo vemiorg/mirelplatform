@@ -45,17 +45,17 @@ export function StencilSelector({
   disabled = false,
 }: StencilSelectorProps) {
   const hasCategories = categories.items.length > 0;
-  const hasStencils = stencils.items.length > 0 && categories.selected;
-  const hasSerials = serials.items.length > 0 && stencils.selected;
+  const hasStencils = stencils.items.length > 0 && !!categories.selected;
+  const hasSerials = serials.items.length > 0 && !!stencils.selected;
 
   return (
-    <div className="grid grid-cols-1 gap-5" data-testid="stencil-selector">
+    <div className="pm-selectors" data-testid="stencil-selector">
       <FormField>
         <FormLabel requiredMark={<FormRequiredMark />} htmlFor="category-select">
           カテゴリ
         </FormLabel>
         <Select
-          value={categories.selected}
+          value={categories.selected || ''}
           onValueChange={onCategoryChange}
           disabled={disabled || !hasCategories}
         >
@@ -70,7 +70,7 @@ export function StencilSelector({
             ))}
           </SelectContent>
         </Select>
-        <FormHelper>カテゴリを選択すると利用可能なステンシルが表示されます。</FormHelper>
+
       </FormField>
 
       <FormField>
@@ -78,7 +78,7 @@ export function StencilSelector({
           ステンシル
         </FormLabel>
         <Select
-          value={stencils.selected}
+          value={stencils.selected || ''}
           onValueChange={onStencilChange}
           disabled={disabled || !hasStencils}
         >
@@ -103,7 +103,7 @@ export function StencilSelector({
           シリアル番号
         </FormLabel>
         <Select
-          value={serials.selected}
+          value={serials.selected || ''}
           onValueChange={onSerialChange}
           disabled={disabled || !hasSerials}
         >

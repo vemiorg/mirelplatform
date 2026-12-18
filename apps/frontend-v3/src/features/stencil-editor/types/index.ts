@@ -21,6 +21,8 @@ export interface StencilFile {
 }
 
 export interface StencilConfig {
+  useCase?: string | null;
+  icon?: string | null;
   id: string;
   name: string;
   categoryId: string;
@@ -61,6 +63,7 @@ export interface LoadStencilResponse {
 }
 
 export interface SaveStencilRequest {
+  createOnly?: boolean;
   stencilId: string;
   serial: string;
   config: StencilConfig;
@@ -83,6 +86,8 @@ export interface VersionInfo {
 
 // ステンシル一覧用の型
 export interface StencilListItem {
+  useCase?: string | null;
+  icon?: string | null;
   id: string;
   name: string;
   categoryId: string;

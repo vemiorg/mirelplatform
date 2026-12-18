@@ -1,301 +1,171 @@
-/**
- * ステンシル管理ダイアログ
- * 1. カテゴリ・ステンシル名編集
- * 2. シリアル改版（丸ごとコピー）
- */
-import React, { useState } from 'react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-  Button,
-  Input,
-  Combobox,
-  type ComboboxOption,
-  toast,
-} from '@mirel/ui';
+import { useState } from 'react';
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, toast } from '@mirel/ui';
+import { useAuthStore } from '@/stores/authStore';
+import { icons } from '@/features/promarker/utils/icons';
+import { Glyph } from '@/features/promarker/components/Explorer';
+import { iconKey, getUseCasePath } from '@/features/promarker/utils/catalog';
+import type { StencilCategory, StencilListItem } from '../types';
+import { loadStencil, saveStencil } from '../api/stencil-editor-api';
+import { makeRequest } from '../utils/revision';
+import '@/features/promarker/workspace.css';
 
-type ManageMode = 'edit' | 'revision' | null;
-
-interface StencilManageDialogProps {
-  stencilId: string;
-  stencilName: string;
-  categoryId: string;
-  currentSerial: string;
-  availableCategories: string[];
-  availableSerials: string[];
-  onSave: (data: {
-    categoryId: string;
-    stencilName: string;
-  }) => Promise<void>;
-  onRevision: (data: {
-    sourceSerial: string;
-    newSerial: string;
-  }) => Promise<void>;
+interface Props {
+  item?: StencilListItem;
+  copy?: boolean;
+  categories: StencilCategory[];
   onClose: () => void;
+  onSaved: (id: string, serial: string) => void;
 }
-
-export const StencilManageDialog: React.FC<StencilManageDialogProps> = ({
-  stencilName: initialStencilName,
-  categoryId: initialCategoryId,
-  currentSerial,
-  availableCategories,
-  availableSerials,
-  onSave,
-  onRevision,
-  onClose,
-}) => {
-  const [mode, setMode] = useState<ManageMode>(null);
-  const [loading, setLoading] = useState(false);
-
-  // 編集モード用
-  const [categoryId, setCategoryId] = useState(initialCategoryId);
-  const [stencilName, setStencilName] = useState(initialStencilName);
-
-  // 改版モード用
-  const [sourceSerial, setSourceSerial] = useState(currentSerial);
-  const [newSerial, setNewSerial] = useState('');
-
-  const categoryOptions: ComboboxOption[] = availableCategories.map(cat => ({
-    value: cat,
-    label: cat,
-  }));
-
-  const serialOptions: ComboboxOption[] = availableSerials.map(serial => ({
-    value: serial,
-    label: serial,
-  }));
-
-  const handleEditSave = async () => {
-    if (!categoryId.trim() || !stencilName.trim()) {
-      toast({
-        title: '入力エラー',
-        description: 'カテゴリとステンシル名を入力してください',
-        variant: 'warning',
-      });
-      return;
-    }
-
+export function StencilManageDialog({ item, copy, categories, onClose, onSaved }: Props) {
+  const creating = !item || !!copy;
+  const user = useAuthStore((s) => s.user?.username);
+  const [name, setName] = useState((item?.name || '') + (copy ? ' のコピー' : ''));
+  const [category, setCategory] = useState(item?.categoryId || categories[0]?.id || '');
+  const [slug, setSlug] = useState(copy ? item?.id.split('/').pop() + '-copy' : '');
+  const [description, setDescription] = useState(item?.description || '');
+  const [path, setPath] = useState(item ? getUseCasePath(item).join('/') : '');
+  const [icon, setIcon] = useState(item ? iconKey(item) : 'code');
+  const [busy, working] = useState(false);
+  const [error, fail] = useState('');
+  const id = creating ? category + '/' + slug : item.id;
+  const submit = async () => {
+    if (busy) return;
+    working(true);
+    fail('');
     try {
-      setLoading(true);
-      await onSave({ categoryId, stencilName });
+      if (!name.trim() || !category) throw Error('名前とカテゴリを指定してください。');
+      if (creating && !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(slug))
+        throw Error('ID には半角英小文字・数字・ハイフン・アンダースコアを使ってください。');
+      if (path.trim() && path.split('/').some((s) => !s.trim()))
+        throw Error('用途の階層に空の名前が含まれています。');
+      const source = item ? await loadStencil(item.id, item.latestSerial) : null;
+      const config = {
+        id,
+        name: name.trim(),
+        categoryId: category,
+        categoryName: categories.find((x) => x.id === category)?.name || item?.categoryName || category,
+        serial: item?.latestSerial || '000000A',
+        lastUpdate: new Date().toLocaleDateString('sv-SE').replaceAll('-', '/'),
+        lastUpdateUser: user || '',
+        description,
+        icon,
+        useCase: path
+          .split('/')
+          .map((s) => s.trim())
+          .join('/'),
+      };
+      const result = await saveStencil(makeRequest(config, source?.files, creating));
+      if (!result?.success || !result.newSerial) throw Error('保存結果を確認できませんでした。');
       toast({
-        title: '保存完了',
-        description: 'ステンシル情報を更新しました',
-        variant: 'default',
+        title: creating ? 'ステンシルを作成しました' : '新しい版を保存しました',
+        description: result.newSerial,
+        variant: 'success',
       });
-      onClose();
-    } catch (error) {
-      console.error('保存エラー:', error);
-      toast({
-        title: 'エラー',
-        description: '保存に失敗しました',
-        variant: 'destructive',
-      });
-    } finally {
-      setLoading(false);
+      onSaved(id, result.newSerial);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : '保存できませんでした。');
+      working(false);
     }
   };
-
-  const handleRevisionSave = async () => {
-    if (!sourceSerial || !newSerial.trim()) {
-      toast({
-        title: '入力エラー',
-        description: '改版元と新しいシリアル番号を入力してください',
-        variant: 'warning',
-      });
-      return;
-    }
-
-    if (availableSerials.includes(newSerial)) {
-      toast({
-        title: '入力エラー',
-        description: 'そのシリアル番号は既に存在します',
-        variant: 'warning',
-      });
-      return;
-    }
-
-    const confirmMsg = `シリアル ${sourceSerial} を ${newSerial} にコピーしますか？\nステンシル定義一式がコピーされます。`;
-    if (!confirm(confirmMsg)) return;
-
-    try {
-      setLoading(true);
-      await onRevision({ sourceSerial, newSerial });
-      toast({
-        title: '改版完了',
-        description: `シリアル ${newSerial} を作成しました`,
-        variant: 'default',
-      });
-      onClose();
-    } catch (error) {
-      console.error('改版エラー:', error);
-      toast({
-        title: 'エラー',
-        description: '改版に失敗しました',
-        variant: 'destructive',
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
-    <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl bg-surface">
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v && !busy) onClose();
+      }}
+    >
+      <DialogContent className="pm-modal">
         <DialogHeader>
-          <DialogTitle>ステンシル管理</DialogTitle>
+          <DialogTitle>
+            {copy ? 'ステンシルを複製' : item ? 'ステンシル設定・改版' : 'ステンシルを作成'}
+          </DialogTitle>
           <DialogDescription>
-            ステンシルの情報編集やシリアル改版を行います。現在のシリアル: {currentSerial}
+            {!item
+              ? '入力例とテンプレートを作成し、エディタで開きます。'
+              : copy
+                ? '定義とテンプレート一式を別の ID で保存します。'
+                : item.latestSerial + ' のファイル一式を引き継ぎます。新しいシリアル番号は自動採番されます。'}
           </DialogDescription>
         </DialogHeader>
-
-        {!mode && (
-          <div className="space-y-4 py-6">
-            <div className="text-center text-muted-foreground mb-6">
-              実行する操作を選択してください
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+          className="pm-form"
+        >
+          <label>
+            ステンシル名
+            <input required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          {creating && (
+            <>
+              <label>
+                カテゴリ
+                <select required value={category} onChange={(e) => setCategory(e.target.value)}>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                ステンシル ID
+                <input
+                  placeholder="order-service"
+                  required
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+          <small>{id}</small>
+          <label>
+            用途の階層
+            <input
+              maxLength={180}
+              placeholder="アプリ開発/バックエンド/サービス層"
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+            />
+          </label>
+          <fieldset>
+            <legend>アイコン</legend>
+            <div className="pm-icons">
+              {Object.keys(icons).map((key) => (
+                <button
+                  type="button"
+                  key={key}
+                  title={key}
+                  aria-pressed={icon === key}
+                  onClick={() => setIcon(key)}
+                >
+                  <Glyph name={key} />
+                </button>
+              ))}
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <button
-                type="button"
-                onClick={() => setMode('edit')}
-                className="p-6 border-2 border-border rounded-lg hover:border-primary hover:bg-primary/10 transition-all"
-              >
-                <div className="text-4xl mb-2">📝</div>
-                <div className="font-semibold text-lg mb-1">情報編集</div>
-                <div className="text-sm text-muted-foreground">
-                  カテゴリ・ステンシル名を変更
-                </div>
-              </button>
-              <button
-                onClick={() => setMode('revision')}
-                className="p-6 border-2 border-border rounded-lg hover:border-green-600 dark:hover:border-green-500 hover:bg-green-600/10 dark:hover:bg-green-600/20 transition-all"
-              >
-                <div className="text-4xl mb-2">🔄</div>
-                <div className="font-semibold text-lg mb-1">シリアル改版</div>
-                <div className="text-sm text-muted-foreground">
-                  新しいシリアルにコピー
-                </div>
-              </button>
+          </fieldset>
+          <label>
+            説明
+            <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </label>
+          {error && (
+            <div role="alert" className="pm-error">
+              {error}
             </div>
-            <div className="mt-4 p-4 bg-yellow-600/10 dark:bg-yellow-600/20 border border-yellow-600/30 dark:border-yellow-600/40 rounded-lg text-sm text-yellow-800 dark:text-yellow-300">
-              <div className="flex items-center gap-2">
-                <svg className="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-                <span>注意: 編集と改版は同時に実行できません</span>
-              </div>
-            </div>
+          )}
+          <div className="pm-tools">
+            <button type="button" className="pm-btn" disabled={busy} onClick={onClose}>
+              キャンセル
+            </button>
+            <button className="pm-btn pm-primary" type="submit" disabled={busy}>
+              {busy ? '保存中…' : creating ? '作成して編集' : '新しい版として保存'}
+            </button>
           </div>
-        )}
-
-        {mode === 'edit' && (
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <label className="text-sm font-semibold text-foreground">
-                カテゴリ <span className="text-red-500">*</span>
-              </label>
-              <Combobox
-                value={categoryId}
-                onValueChange={setCategoryId}
-                options={categoryOptions}
-                placeholder="カテゴリを選択または入力"
-                searchPlaceholder="カテゴリを検索..."
-                allowCustom={true}
-              />
-              <p className="text-xs text-muted-foreground">
-                既存のカテゴリから選択、または新しいカテゴリを入力できます
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-semibold text-foreground">
-                ステンシル名 <span className="text-red-500">*</span>
-              </label>
-              <Input
-                value={stencilName}
-                onChange={(e) => setStencilName(e.target.value)}
-                placeholder="ステンシル名を入力"
-              />
-            </div>
-          </div>
-        )}
-
-        {mode === 'revision' && (
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <label className="text-sm font-semibold text-foreground">
-                改版元シリアル <span className="text-red-500">*</span>
-              </label>
-              <Combobox
-                value={sourceSerial}
-                onValueChange={setSourceSerial}
-                options={serialOptions}
-                placeholder="改版元を選択"
-                searchPlaceholder="シリアル番号を検索..."
-                allowCustom={false}
-              />
-              <p className="text-xs text-muted-foreground">
-                コピー元となるシリアル番号を選択してください
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-semibold text-foreground">
-                新しいシリアル番号 <span className="text-red-500">*</span>
-              </label>
-              <Input
-                value={newSerial}
-                onChange={(e) => setNewSerial(e.target.value)}
-                placeholder="例: 251118A"
-              />
-              <p className="text-xs text-muted-foreground">
-                新しいシリアル番号を入力してください（既存と重複不可）
-              </p>
-            </div>
-
-            <div className="p-4 bg-primary/10 border border-primary/30 rounded-lg text-sm text-primary">
-              📋 ステンシル定義一式（YAML + テンプレートファイル）がコピーされます
-            </div>
-          </div>
-        )}
-
-        <DialogFooter>
-          {mode && (
-            <Button
-              variant="ghost"
-              onClick={() => setMode(null)}
-              disabled={loading}
-            >
-              ← 戻る
-            </Button>
-          )}
-          {mode === 'edit' && (
-            <Button
-              onClick={handleEditSave}
-              disabled={loading}
-            >
-              {loading ? '保存中...' : '保存'}
-            </Button>
-          )}
-          {mode === 'revision' && (
-            <Button
-              onClick={handleRevisionSave}
-              disabled={loading}
-            >
-              {loading ? '改版中...' : '改版実行'}
-            </Button>
-          )}
-          {!mode && (
-            <Button variant="ghost" onClick={onClose}>
-              閉じる
-            </Button>
-          )}
-        </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
-};
+}
