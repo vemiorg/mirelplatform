@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { browse, preferenceKey, getUseCasePath } from './catalog';
+import { isBundledIcon } from './bundledIcon';
+import { browseLevel, browse, preferenceKey, getUseCasePath } from './catalog';
 import { makeRequest } from '../../stencil-editor/utils/revision';
 import { parse } from 'yaml';
 import { zipSync, strToU8 } from 'fflate';
@@ -31,6 +32,30 @@ describe('catalog', () => {
     expect(browse([a, b, c], ['開発', 'Java', '注文'], '').items).toEqual([a]);
     expect(browse([a, b, c], ['開発', 'Java'], 'react').items).toEqual([]);
     expect(getUseCasePath({ ...b, useCase: null })).toEqual(['API']);
+  });
+  it('replaces a parent with its immediate children and keeps search scoped', () => {
+    const parent = { ...a, name: 'JDK', id: '/api/jdk', useCase: '開発/Java' };
+    const source = [a, b, c, parent];
+    expect(browseLevel(source, [], '').items).toEqual([]);
+    expect(browseLevel(source, ['開発', 'Java'], '').items).toEqual([parent]);
+    expect(browseLevel(source, ['開発', 'Java'], '').folders.map((f) => f.name)).toEqual(['会計', '注文']);
+    expect(browseLevel(source, null, '')).toEqual({ items: source, folders: [] });
+    expect(browseLevel(source, ['開発', 'Java'], 'orders')).toEqual({ items: [a], folders: [] });
+    expect(browseLevel(source, ['開発', 'Java'], 'React').items).toEqual([]);
+  });
+  it('only renders size-limited embedded PNGs', () => {
+    const png =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    expect(isBundledIcon(png)).toBe(true);
+    for (const bad of [
+      'https://example.org/a.png',
+      'data:image/svg+xml;base64,PHN2Zy8+',
+      'data:image/png;base64,AAAA',
+      png + '#',
+      png + 'A'.repeat(33000),
+      png.replace('UgAAAAE', 'UgABAAE'),
+    ])
+      expect(isBundledIcon(bad)).toBe(false);
   });
   it('partitions preferences even with separators in usernames', () => {
     expect(preferenceKey('a:b', 'c')).not.toEqual(preferenceKey('a', 'b:c'));

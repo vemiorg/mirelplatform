@@ -174,11 +174,11 @@
 
 | コンポーネント | ファイル | 状態 | 説明 |
 |-------------|---------|:----:|------|
-| `ProMarkerPage` | `pages/ProMarkerPage.tsx` | 🔄 | メインページ（435行）|
-| `StencilSelector` | `components/StencilSelector.tsx` | 🔄 | 3段階 Select UI |
+| `ProMarkerPage` | `pages/ProMarkerPage.tsx` | 🔄 | ステンシル選択・入力・生成|
+| `Explorer` | `components/Explorer.tsx` | ✅ | 用途別・一覧・お気に入り・最近使用 |
+| `RevisionPicker` | `components/RevisionPicker.tsx` | ✅ | 版の表示と切り替え |
 | `ParameterFields` | `components/ParameterFields.tsx` | 🔄 | 動的パラメータフォーム |
-| `ActionButtons` | `components/ActionButtons.tsx` | 🔄 | アクションボタン群 |
-| `StencilInfo` | `components/StencilInfo.tsx` | 🔄 | メタ情報表示 |
+| `GeneratedFiles` | `components/GeneratedFiles.tsx` | ✅ | 生成結果の表示と差分 |
 | `JsonEditor` | `components/JsonEditor.tsx` | 🔄 | JSON直接編集ダイアログ |
 | `FileUploadButton` | `components/FileUploadButton.tsx` | 🔄 | ファイルアップロード |
 | `ErrorBoundary` | `components/ErrorBoundary.tsx` | 🔄 | エラーバウンダリ |
@@ -476,10 +476,10 @@ apps/frontend-v3/src/features/promarker/
 │   ├── useFileUpload.ts                # ファイルUP
 │   └── useReloadStencilMaster.ts       # マスタリロード
 ├── components/
-│   ├── StencilSelector.tsx             # 3段階Select
+│   ├── Explorer.tsx                    # ステンシル検索・選択
 │   ├── ParameterFields.tsx             # 動的フォーム
-│   ├── ActionButtons.tsx               # ボタン群
-│   ├── StencilInfo.tsx                 # メタ情報表示
+│   ├── RevisionPicker.tsx              # 版の切り替え
+│   ├── GeneratedFiles.tsx              # 生成結果の表示
 │   ├── JsonEditor.tsx                  # JSON編集Dialog
 │   ├── FileUploadButton.tsx            # ファイルUPボタン
 │   └── ErrorBoundary.tsx               # エラーバウンダリ

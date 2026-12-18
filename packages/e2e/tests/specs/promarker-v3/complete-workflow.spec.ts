@@ -33,16 +33,6 @@ test.describe('ProMarker v3 - Complete Workflow', () => {
     await loginPage.login('admin', 'password123');
 
     promarkerPage = new ProMarkerV3Page(page)
-    
-    await promarkerPage.navigate()
-    
-    // Wait for UI to be ready - category select should be enabled and have options
-    await page.waitForSelector('[data-testid="category-select"]:not([disabled])', { 
-      timeout: 30000 
-    })
-    
-    // Wait a bit for any async operations to complete
-    await page.waitForTimeout(1000)
   })
   
   test('Complete workflow: Select → Fill → Generate → Download', async ({ page }) => {
@@ -82,14 +72,11 @@ test.describe('ProMarker v3 - Complete Workflow', () => {
     // 選択状態確認（選択完了フラグをチェック）
     await expect(page.locator('[data-testid="generate-btn"]')).toBeEnabled({ timeout: 10000 })
     
-    // 必須パラメータを空に（バリデーションエラー発生）
-    await page.fill('input[name="message"]', '')
-    
-    // Vue.js実装と異なり、React実装ではデフォルト値が設定されるためボタンが有効
-    const generateBtn = page.locator('[data-testid="generate-btn"]')
-    await expect(generateBtn).toBeEnabled()
-    
-    console.log('Validation test: React implementation has default values, button enabled by design')
+    await page.getByTestId('param-userName').fill('')
+    await expect(page.getByTestId('error-userName')).toBeVisible()
+    await expect(page.getByTestId('generate-btn')).toBeDisabled()
+    await page.getByTestId('param-userName').fill('Developer')
+    await expect(page.getByTestId('generate-btn')).toBeEnabled()
   })
   
   test('Generate API error displays error toast', async ({ page }) => {
@@ -161,6 +148,7 @@ test.describe('ProMarker v3 - Complete Workflow', () => {
     // Wait for UI to complete state updates after first generation
     await expect(page.locator('[data-testid="generate-btn"]')).toBeEnabled({ timeout: 10000 })
     
+    await page.getByRole('button', { name: 'パラメータ入力' }).click();
     // Ensure input field is fully ready for second operation
     await expect(messageInput).toBeVisible({ timeout: 10000 })
     await expect(messageInput).toBeEnabled({ timeout: 10000 })

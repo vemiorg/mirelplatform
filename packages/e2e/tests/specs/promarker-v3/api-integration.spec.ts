@@ -52,8 +52,8 @@ test.describe('ProMarker v3 API Integration', () => {
         && response.status() === 200
     );
     
-    // Action: Navigate to ProMarker page (should trigger initial suggest call)
-    await promarkerPage.navigate();
+    // Selecting from the catalog triggers suggest.
+    await promarkerPage.setupHelloWorldStencil();
     
     // Assert: Verify API was called and returned success
     const response = await apiPromise;
@@ -103,7 +103,7 @@ test.describe('ProMarker v3 API Integration', () => {
       await route.continue();
     });
     
-    await promarkerPage.navigate();
+    await promarkerPage.setupHelloWorldStencil();
     
     // Verify Content-Type header
     expect(capturedHeaders['content-type']).toContain('application/json');
@@ -121,7 +121,7 @@ test.describe('ProMarker v3 API Integration', () => {
       await route.continue();
     });
     
-    await promarkerPage.navigate();
+    await promarkerPage.setupHelloWorldStencil();
     
     // Wait for request to be captured
     await page.waitForTimeout(1000);
@@ -136,28 +136,14 @@ test.describe('ProMarker v3 API Integration', () => {
   });
   
   test('should handle network errors', async ({ page }) => {
-    // Use reliable navigation to ensure page loads properly
     await promarkerPage.navigate();
-    
-    // Wait for page to be fully loaded - use more general selector
-    await expect(page.locator('[data-testid="category-select"]')).toBeVisible({ timeout: 15000 });
-    
-    // Setup: Simulate network failure for manual action
-    await page.route('**/mapi/apps/mste/api/suggest', route => {
-      route.abort('failed');
-    });
-    
-    // Action: Trigger API call manually
-    await page.locator('[data-testid="category-select"]').click();
-    
-    // Wait for error handling
-    await page.waitForTimeout(2000);
-    
-    // Assert: Page should still be functional - check for core elements instead of specific heading
-    await expect(page.locator('[data-testid="category-select"]')).toBeVisible();
-    await expect(page.locator('[data-testid="generate-btn"]')).toBeVisible();
+    await page.route('**/mapi/apps/mste/api/suggest', route => route.abort('failed'));
+    await promarkerPage.pickFromList('Hello World Generator');
+    await expect(page.locator('main').getByRole('alert')).toBeVisible();
+    await expect(page.getByText('Hello World Generator', { exact:true })).toBeEnabled();
+    await expect(page.getByTestId('generate-btn')).toHaveCount(0);
   });
-  
+
   test('should handle API timeout', async ({ page }) => {
     // Setup: Simulate slow API response that eventually succeeds
     await page.route('**/mapi/apps/mste/api/suggest', async route => {
@@ -166,9 +152,7 @@ test.describe('ProMarker v3 API Integration', () => {
       await route.continue();
     });
     
-    // Action: Navigate to ProMarker page
-    await page.goto('/promarker');
-    await page.waitForLoadState('networkidle');
+    await promarkerPage.setupHelloWorldStencil();
     
     // Assert: Page should eventually load
     await expect(page.getByRole('heading', { name: /ProMarker ワークスペース/ })).toBeVisible({ timeout: 15000 });
@@ -190,10 +174,9 @@ test.describe('ProMarker v3 API Integration', () => {
       }
     });
     
-    await promarkerPage.navigate();
+    await promarkerPage.setupHelloWorldStencil();
     
-    // Note: This test depends on retry logic implementation in Step 2
-    // For now, just verify page loads eventually
+    expect(requestCount).toBe(2);
     await expect(page.getByRole('heading', { name: /ProMarker ワークスペース/ })).toBeVisible();
   });
   
@@ -207,7 +190,7 @@ test.describe('ProMarker v3 API Integration', () => {
       }
     });
     
-    await promarkerPage.navigate();
+    await promarkerPage.setupHelloWorldStencil();
     
     // Note: In development with proxy, CORS should be handled
     // This test verifies no CORS errors occur

@@ -776,23 +776,20 @@ CREATE TABLE mste_stencil (
 
 ### 10.2 払出画面 (ProMarkerPage)
 
-**3ステップUI**:
+「用途別」では `stencil.config.useCase` を `/` で区切り、現在の階層の直下だけを表示する。検索はその階層の子孫も対象とする。「一覧」「お気に入り」「最近使用」に切り替えると階層を外して表示する。お気に入りと生成履歴はブラウザー内でテナント・ユーザーごとに保持する。
 
-```
-[Step 1: 選択]  →  [Step 2: 入力]  →  [Step 3: 生成]
-  カテゴリ            パラメータ入力       生成ボタン押下
-  ステンシル           バリデーション       ZIPダウンロード
-  シリアル
-```
+ステンシルを選ぶと、カテゴリ ID・ステンシル ID・最新版のシリアルをまとめて Suggest API に送る。複数版がある場合はタイトル横で版を変更できる。管理画面から指定した旧版も開ける。パラメータを入力して生成すると、ZIP をダウンロードし、内容をプレビューできる。
+
+検証用のステンシルを追加するときは `apps/frontend-v3` で `node scripts/promarker-demo.mjs <ローカルのmirel.storage-dir>` を実行し、マスタをリロードする。既存の ID はスキップする。REST API 定義は標準アイコンの A 版と同梱 PNG の B 版を持つ。
 
 **コンポーネント構成**:
 
 | コンポーネント | ファイル | 役割 |
 |-------------|---------|------|
-| `StencilSelector` | StencilSelector.tsx | 3段階 Select UI（カテゴリ→ステンシル→シリアル）|
+| `Explorer` | Explorer.tsx | 用途別・一覧・お気に入り・最近使用の切り替えと検索 |
+| `RevisionPicker` | RevisionPicker.tsx | 版の表示と切り替え |
 | `ParameterFields` | ParameterFields.tsx | 動的パラメータフォーム（dataDomain からレンダリング）|
-| `ActionButtons` | ActionButtons.tsx | 生成・クリア・リロード等のボタン群 |
-| `StencilInfo` | StencilInfo.tsx | ステンシルメタ情報表示（config 由来）|
+| `GeneratedFiles` | GeneratedFiles.tsx | ZIP プレビューと前回の生成結果との差分 |
 | `JsonEditor` | JsonEditor.tsx | JSON形式で実行パラメータを直接編集するダイアログ |
 | `FileUploadButton` | FileUploadButton.tsx | ファイルアップロード（type=file パラメータ用）|
 | `ErrorBoundary` | ErrorBoundary.tsx | React Error Boundary |
@@ -828,6 +825,8 @@ CREATE TABLE mste_stencil (
 - カテゴリフィルター付きカード一覧
 - `listStencils()` API で取得
 - 各カードに「参照」「編集」ボタン → エディタへ遷移
+
+新規作成・設定・複製時に、標準アイコンまたは PNG を選べる。`stencil-settings.yml` の `stencil.config.icon` は標準アイコンのキー（例 `leaf`）または `data:image/png;base64,...`。管理画面では 1 MiB 以下、縦横 2048 px 以下の PNG を 64 × 64 px に収め、再エンコードして版ごとに保存する。外部 URL と SVG は読み込まない。配布前に画像の使用条件とクレジット表記を確認する。権利関係の自動判定は行わない。
 
 ### 10.5 ステンシルエディタ (StencilEditor)
 

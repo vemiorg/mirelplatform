@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, toast } from '@mirel/ui';
 import { useAuthStore } from '@/stores/authStore';
+import { ImagePlus } from 'lucide-react';
+import { bundleIcon, isBundledIcon } from '@/features/promarker/utils/bundledIcon';
 import { icons } from '@/features/promarker/utils/icons';
 import { Glyph } from '@/features/promarker/components/Explorer';
 import { iconKey, getUseCasePath } from '@/features/promarker/utils/catalog';
@@ -25,11 +27,14 @@ export function StencilManageDialog({ item, copy, categories, onClose, onSaved }
   const [description, setDescription] = useState(item?.description || '');
   const [path, setPath] = useState(item ? getUseCasePath(item).join('/') : '');
   const [icon, setIcon] = useState(item ? iconKey(item) : 'code');
+  const upload = useRef<HTMLInputElement>(null);
+  const [converting, convert] = useState(false);
+  const [custom, setCustom] = useState(isBundledIcon(icon) ? icon : '');
   const [busy, working] = useState(false);
   const [error, fail] = useState('');
   const id = creating ? category + '/' + slug : item.id;
   const submit = async () => {
-    if (busy) return;
+    if (busy || converting) return;
     working(true);
     fail('');
     try {
@@ -131,7 +136,7 @@ export function StencilManageDialog({ item, copy, categories, onClose, onSaved }
               onChange={(e) => setPath(e.target.value)}
             />
           </label>
-          <fieldset>
+          <fieldset disabled={busy || converting}>
             <legend>アイコン</legend>
             <div className="pm-icons">
               {Object.keys(icons).map((key) => (
@@ -140,12 +145,56 @@ export function StencilManageDialog({ item, copy, categories, onClose, onSaved }
                   key={key}
                   title={key}
                   aria-pressed={icon === key}
-                  onClick={() => setIcon(key)}
+                  onClick={() => {
+                    fail('');
+                    setIcon(key);
+                  }}
                 >
                   <Glyph name={key} />
                 </button>
               ))}
             </div>
+            <div className="pm-upload">
+              {custom && (
+                <button
+                  type="button"
+                  title="同梱アイコン"
+                  aria-pressed={icon === custom}
+                  onClick={() => setIcon(custom)}
+                >
+                  <Glyph name={custom} />
+                </button>
+              )}
+              <input
+                type="file"
+                ref={upload}
+                hidden
+                accept="image/png"
+                aria-label="同梱するPNG"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  convert(true);
+                  fail('');
+                  try {
+                    const png = await bundleIcon(file);
+                    setCustom(png);
+                    setIcon(png);
+                  } catch (err) {
+                    fail(err instanceof Error ? err.message : '画像を読み込めません。');
+                  } finally {
+                    convert(false);
+                  }
+                }}
+              />
+              <button className="pm-btn" type="button" onClick={() => upload.current?.click()}>
+                <ImagePlus size={16} />
+                {converting ? '変換中…' : custom ? 'PNG を差し替え' : 'PNG を同梱'}
+              </button>
+              <small>最大 1 MB・64 × 64 px で保存</small>
+            </div>
+            <small>再配布できる画像を選び、必要なクレジットは説明欄に記載してください。</small>
           </fieldset>
           <label>
             説明
@@ -160,7 +209,7 @@ export function StencilManageDialog({ item, copy, categories, onClose, onSaved }
             <button type="button" className="pm-btn" disabled={busy} onClick={onClose}>
               キャンセル
             </button>
-            <button className="pm-btn pm-primary" type="submit" disabled={busy}>
+            <button className="pm-btn pm-primary" type="submit" disabled={busy || converting}>
               {busy ? '保存中…' : creating ? '作成して編集' : '新しい版として保存'}
             </button>
           </div>

@@ -9,7 +9,6 @@ import {
   Settings2,
   RefreshCw,
   Eraser,
-  ArrowRight,
   ChevronRight,
   PenLine,
   SlidersHorizontal,
@@ -20,7 +19,7 @@ import { useReloadStencilMaster } from '../hooks/useReloadStencilMaster';
 import { useParameterForm } from '../hooks/useParameterForm';
 import { useExplorer } from '../hooks/useExplorer';
 import { useCatalog } from '../hooks/useCatalog';
-import { StencilSelector } from '../components/StencilSelector';
+import { RevisionPicker } from '../components/RevisionPicker';
 import { ParameterFields } from '../components/ParameterFields';
 import { JsonEditor } from '../components/JsonEditor';
 import { ErrorBoundary } from '../components/ErrorBoundary';
@@ -62,6 +61,7 @@ export function ProMarkerPage() {
     serial = serials.selected || '';
   const config = model?.stencil?.config;
   const item = catalog.stencils.find((x) => x.id === id);
+  const current = config ? { ...config, id } : item;
   const busy = fetching || generate.isPending || reload.isPending;
   const input = JSON.stringify(form.watch() ?? {});
   const handle = useCallback(
@@ -118,15 +118,18 @@ export function ProMarkerPage() {
         void handle(initCategory, initId, initSerial);
         setQuery({}, { replace: true });
         if (window.innerWidth < 1024) toggle(false);
-      } else if (!model && !request.current) void handle('*', '*', '*');
+      }
     });
     return () => {
       active = false;
     };
-  }, [initCategory, initId, initSerial, handle, model, setQuery]);
+  }, [initCategory, initId, initSerial, handle, setQuery]);
 
   const choose = async (entry: StencilListItem) => {
-    if (await handle(entry.categoryId, entry.id, entry.latestSerial)) {
+    if (
+      (entry.id === id && entry.latestSerial === serial) ||
+      (await handle(entry.categoryId, entry.id, entry.latestSerial))
+    ) {
       if (window.innerWidth < 1024) toggle(false);
       target.current?.closest('main')?.scrollTo({ top: 0 });
     }
@@ -180,22 +183,39 @@ export function ProMarkerPage() {
       /* reported by hook */
     }
   };
+  const jsonButton = (
+    <button
+      className="pm-btn"
+      data-testid="json-edit-btn"
+      disabled={busy}
+      onClick={() => {
+        const values = form.getValues();
+        edit(parameters.map((f) => ({ ...f, value: values[f.id] ?? f.value })));
+      }}
+    >
+      <FileJson size={16} />
+      JSON 編集
+    </button>
+  );
   return (
     <div className="pm" ref={target}>
       <div className="pm-head">
-        <button
-          className="pm-ico"
-          aria-label="ステンシルエクスプローラーを切り替え"
-          title="ステンシルエクスプローラー"
-          aria-expanded={open}
-          onClick={() => toggle(!open)}
-        >
-          <PanelLeft />
-        </button>
+        {serial && (
+          <button
+            className="pm-ico"
+            aria-label="ステンシルエクスプローラーを切り替え"
+            title="ステンシルエクスプローラー"
+            aria-expanded={open}
+            onClick={() => toggle(!open)}
+          >
+            <PanelLeft />
+          </button>
+        )}
         <h1>
           ProMarker <span>ワークスペース</span>
         </h1>
         <div className="pm-tools">
+          {!serial && jsonButton}
           <button
             className="pm-ico"
             title="マスタをリロード"
@@ -220,159 +240,109 @@ export function ProMarkerPage() {
           {failure}
         </div>
       )}
-      <div className={'pm-layout' + (open ? '' : ' pm-closed')}>
-        {open && (
+      {busy && (
+        <div role="status" data-testid="loading-indicator">
+          処理中…
+        </div>
+      )}
+      <div className={!serial ? 'pm-browser' : open ? 'pm-layout' : 'pm-closed'}>
+        {(!serial || open) && (
           <Explorer filters={filters} catalog={catalog} selected={id} onSelect={choose} disabled={busy} />
         )}
-        <div className="pm-work">
-          <section className="pm-box pm-select">
-            <StencilSelector
-              categories={categories}
-              stencils={stencils}
-              serials={serials}
-              disabled={busy}
-              onCategoryChange={(v) => void handle(v, '*', '*')}
-              onStencilChange={(v) => void handle(category, v, '*')}
-              onSerialChange={(v) => void handle(category, id, v)}
-            />
-          </section>
-          <div className="pm-run">
-            <div className="pm-tools">
+        {serial && (
+          <div className="pm-work">
+            <div data-testid="stencil-info" className="pm-info">
+              {current && <Glyph name={iconKey(current)} />}
+              <div>
+                <div className="pm-crumb">
+                  {current &&
+                    getUseCasePath(current).map((step, i) => (
+                      <span key={i}>
+                        {i > 0 && <ChevronRight size={12} />}
+                        {step}
+                      </span>
+                    ))}
+                </div>
+                <h2>{config?.name || item?.name || id}</h2>
+              </div>
+              <RevisionPicker
+                serials={serials}
+                disabled={busy}
+                onChange={(v) => void handle(category, id, v)}
+              />
+              {item && <Favorite item={item} catalog={catalog} />}
               <button
                 className="pm-ico"
-                title="入力をクリア"
-                data-testid="clear-all-btn"
-                disabled={busy}
-                onClick={clear}
+                title="この版を編集"
+                onClick={() => navigate(editorUrl(id, serial, 'edit'))}
               >
-                <Eraser />
-              </button>
-              <button
-                className="pm-ico"
-                title="ステンシル再取得"
-                data-testid="clear-stencil-btn"
-                disabled={!serial || busy}
-                onClick={reset}
-              >
-                <RotateCcw />
-              </button>
-              <button
-                className="pm-btn"
-                data-testid="json-edit-btn"
-                disabled={busy}
-                onClick={() => {
-                  const values = form.getValues();
-                  edit(parameters.map((f) => ({ ...f, value: values[f.id] ?? f.value })));
-                }}
-              >
-                <FileJson size={16} />
-                JSON 編集
+                <PenLine />
               </button>
             </div>
-            <button
-              className="pm-btn pm-primary"
-              data-testid="generate-btn"
-              disabled={!serial || busy || !form.isValid}
-              onClick={run}
-            >
-              <Play size={15} fill="currentColor" />
-              {generate.isPending ? '生成中…' : 'コードを生成'}
-            </button>
-          </div>
-          {busy && (
-            <div role="status" data-testid="loading-indicator">
-              処理中…
-            </div>
-          )}
-          {!serial ? (
-            <section className="pm-start pm-box">
-              <h2>何を作りますか？</h2>
-              <p>用途からステンシルを選び、パラメータを入力してコードを生成します。</p>
-              {!filters.items.length && catalog.status === 'ready' && (
-                <div className="pm-empty">
-                  現在の条件に一致するステンシルはありません。
-                  <button
-                    className="pm-btn"
-                    onClick={() => {
-                      filters.search('');
-                      filters.choose('すべて');
-                      filters.setPath([]);
-                    }}
-                  >
-                    絞り込みを解除
-                  </button>
-                </div>
-              )}
-              {filters.items.map((s) => (
-                <button className="pm-start-item" disabled={busy} onClick={() => choose(s)} key={s.id}>
-                  <Glyph name={iconKey(s)} />
-                  <span>
-                    <small>{getUseCasePath(s).join(' / ')}</small>
-                    <strong>{s.name}</strong>
-                    <span>{s.description}</span>
-                  </span>
-                  <ArrowRight size={16} />
-                </button>
-              ))}
-            </section>
-          ) : (
-            <>
-              <div data-testid="stencil-info" className="pm-info">
-                {item && <Glyph name={iconKey(item)} />}
-                <div>
-                  <div className="pm-crumb">
-                    {item &&
-                      getUseCasePath(item).map((step, i) => (
-                        <span key={i}>
-                          {i > 0 && <ChevronRight size={12} />}
-                          {step}
-                        </span>
-                      ))}
-                  </div>
-                  <h2>{config?.name || item?.name || id}</h2>
-                </div>
-                {item && <Favorite item={item} catalog={catalog} />}
+            {config?.description && (
+              <details className="pm-details">
+                <summary>ステンシルの説明</summary>
+                <p>{config.description}</p>
+                <small>
+                  {config.lastUpdate} {config.lastUpdateUser}
+                </small>
+              </details>
+            )}
+            <div className="pm-run">
+              <div className="pm-tools">
                 <button
                   className="pm-ico"
-                  title="この版を編集"
-                  onClick={() => navigate(editorUrl(id, serial, 'edit'))}
+                  title="入力をクリア"
+                  data-testid="clear-all-btn"
+                  disabled={busy}
+                  onClick={clear}
                 >
-                  <PenLine />
+                  <Eraser />
+                </button>
+                <button
+                  className="pm-ico"
+                  title="ステンシル再取得"
+                  data-testid="clear-stencil-btn"
+                  disabled={!serial || busy}
+                  onClick={reset}
+                >
+                  <RotateCcw />
+                </button>
+                {jsonButton}
+              </div>
+              <button
+                className="pm-btn pm-primary"
+                data-testid="generate-btn"
+                disabled={!serial || busy || !form.isValid}
+                onClick={run}
+              >
+                <Play size={15} fill="currentColor" />
+                {generate.isPending ? '生成中…' : 'コードを生成'}
+              </button>
+            </div>
+            {archive && (
+              <div className="pm-tabs pm-view">
+                <button aria-pressed={!result} onClick={() => showResult(false)}>
+                  <SlidersHorizontal size={15} />
+                  パラメータ入力
+                </button>
+                <button aria-pressed={result} onClick={() => showResult(true)}>
+                  生成結果 {archive.input !== input ? '・未反映' : ''}
                 </button>
               </div>
-              {config?.description && (
-                <details className="pm-details">
-                  <summary>ステンシルの説明</summary>
-                  <p>{config.description}</p>
-                  <small>
-                    {config.lastUpdate} {config.lastUpdateUser}
-                  </small>
-                </details>
+            )}
+            <div hidden={result}>
+              {parameters.length ? (
+                <ParameterFields key={id + serial} parameters={parameters} form={form} disabled={busy} />
+              ) : (
+                <p>入力項目はありません。</p>
               )}
-              {archive && (
-                <div className="pm-tabs pm-view">
-                  <button aria-pressed={!result} onClick={() => showResult(false)}>
-                    <SlidersHorizontal size={15} />
-                    パラメータ入力
-                  </button>
-                  <button aria-pressed={result} onClick={() => showResult(true)}>
-                    生成結果 {archive.input !== input ? '・未反映' : ''}
-                  </button>
-                </div>
-              )}
-              <div hidden={result}>
-                {parameters.length ? (
-                  <ParameterFields key={id + serial} parameters={parameters} form={form} disabled={busy} />
-                ) : (
-                  <p>入力項目はありません。</p>
-                )}
-              </div>
-              {result && archive && (
-                <GeneratedFiles archive={archive} previous={previous} dirty={archive.input !== input} />
-              )}
-            </>
-          )}
-        </div>
+            </div>
+            {result && archive && (
+              <GeneratedFiles archive={archive} previous={previous} dirty={archive.input !== input} />
+            )}
+          </div>
+        )}
       </div>
       {snapshot && (
         <JsonEditor
@@ -387,6 +357,7 @@ export function ProMarkerPage() {
           onApply={async (v) => {
             if (!(await handle(v.stencilCategory, v.stencilCd, v.serialNo, v.dataElements)))
               throw Error('JSONを反映できません');
+            if (window.innerWidth < 1024) toggle(false);
           }}
         />
       )}

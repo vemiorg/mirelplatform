@@ -48,6 +48,8 @@ export interface ValueTextItems {
  * Stencil Configuration metadata
  */
 export interface StencilConfig {
+  icon?: string | null;
+  useCase?: string | null;
   id: string;
   name: string;
   categoryId: string;

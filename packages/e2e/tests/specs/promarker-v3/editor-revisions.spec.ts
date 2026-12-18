@@ -51,10 +51,8 @@ test('empty edits survive saving and restoring creates a separate revision', asy
   await expect(await openTemplate()).toContainText('Hello World Template')
 
   await page.goto('/promarker')
-  await page.getByTestId('category-select').click()
-  await page.getByRole('option', { name: 'Sample Stencils', exact: true }).click()
-  await page.getByTestId('stencil-select').click()
-  await page.getByRole('option', { name: 'Hello World Generator', exact: true }).click()
+  await page.getByRole('button', { name: '一覧', exact: true }).click()
+  await page.getByText('Hello World Generator', { exact: true }).click()
   await expect(page.getByTestId('serial-select')).toContainText(restored)
   await page.getByTestId('param-language').selectOption('ja')
   await page.getByTestId('param-userName').fill('Alice')

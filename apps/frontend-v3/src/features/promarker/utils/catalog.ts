@@ -39,3 +39,28 @@ export const workspaceUrl = (item: StencilListItem, serial = item.latestSerial) 
   '/promarker?' + new URLSearchParams({ category: item.categoryId, stencil: item.id, serial });
 export const editorUrl = (id: string, serial: string, mode: 'view' | 'edit') =>
   '/promarker/editor' + id + '/' + serial + '?mode=' + mode;
+
+// null selects a flat list. A search includes every descendant of the active folder.
+export function browseLevel(source: StencilListItem[], path: string[] | null, query: string) {
+  const { items, folders } = browse(source, path ?? [], query);
+  if (!path || query.trim()) return { items, folders: [] };
+  const children = new Map<string, Set<string>>();
+  const direct = items.filter((item) => {
+    const tags = getUseCasePath(item);
+    const child = tags[path.length];
+    if (!child) return true;
+    if (!children.has(child)) children.set(child, new Set());
+    children.get(child)?.add(tags[path.length + 1] ?? item.name);
+    return false;
+  });
+  return {
+    items: direct,
+    folders: folders.map(([name, count]) => ({
+      name,
+      count,
+      preview: Array.from(children.get(name) ?? [])
+        .slice(0, 3)
+        .join('・'),
+    })),
+  };
+}
