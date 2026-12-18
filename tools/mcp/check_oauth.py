@@ -46,7 +46,7 @@ async def check(base):
         csrf = re.search(r'name="_csrf"[^>]*value="([^"]+)"', page.text)
         assert csrf
         login = await browser.post(base + "/login", data={
-            "_csrf": csrf[1], "username": "subject", "password": os.environ["MIREL_MCP_TEST_PASSWORD"],
+            "_csrf": csrf[1], "username": "subject@tenant", "password": os.environ["MIREL_MCP_TEST_PASSWORD"],
         })
         assert login.status_code == 302 and "error" not in login.headers["location"]
         callback = {}

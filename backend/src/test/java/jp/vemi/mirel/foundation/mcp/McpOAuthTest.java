@@ -12,6 +12,9 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jose.jwk.source.*;
 import com.nimbusds.jose.proc.SecurityContext;
 import java.security.MessageDigest;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.transaction.support.TransactionOperations;
 import java.util.*;
 import java.util.regex.Pattern;
 import jp.vemi.mirel.foundation.abst.dao.entity.UserTenant;
@@ -55,17 +58,29 @@ class McpOAuthTest {
         }
         @Bean RSAKey signingKey() throws Exception { return new RSAKeyGenerator(2048).keyID("test").generate(); }
         @Bean JWKSource<SecurityContext> keys(RSAKey key) { return new ImmutableJWKSet<>(new JWKSet(key)); }
-        @Bean RegisteredClientRepository clients() {
-            return new InMemoryRegisteredClientRepository(McpAuthorization.publicClient(CLIENT, REDIRECT));
+        @Bean RegisteredClientRepository clients(ObjectProvider<JdbcOperations> db) {
+            if (db.getIfAvailable() == null)
+                return new InMemoryRegisteredClientRepository(McpAuthorization.publicClient(CLIENT, REDIRECT));
+            return new JdbcRegisteredClientRepository(db.getObject());
         }
-        @Bean OAuth2AuthorizationService grants() { return new InMemoryOAuth2AuthorizationService(); }
-        @Bean OAuth2AuthorizationConsentService consents() { return new InMemoryOAuth2AuthorizationConsentService(); }
+        @Bean OAuth2AuthorizationService grants(ObjectProvider<JdbcOperations> db, RegisteredClientRepository clients) {
+            return db.getIfAvailable() == null ? new InMemoryOAuth2AuthorizationService()
+                : new JdbcOAuth2AuthorizationService(db.getObject(), clients);
+        }
+        @Bean OAuth2AuthorizationConsentService consents(ObjectProvider<JdbcOperations> db, RegisteredClientRepository clients) {
+            return db.getIfAvailable() == null ? new InMemoryOAuth2AuthorizationConsentService()
+                : new JdbcOAuth2AuthorizationConsentService(db.getObject(), clients);
+        }
         @Bean McpAuthorization profile(OAuth2AuthorizationService grants, OAuth2AuthorizationConsentService consents,
-                                       RegisteredClientRepository clients, McpResourceMetadata metadata) {
-            return new McpAuthorization(metadata, grants, consents, clients);
+                                       RegisteredClientRepository clients, McpResourceMetadata metadata,
+                                       ObjectProvider<McpIdentity> identity, ObjectProvider<TransactionOperations> tx) {
+            return new McpAuthorization(metadata, grants, consents, clients,
+                identity.getIfAvailable() == null ? owner -> owner.name().equals("subject@tenant") : identity.getObject()::allowed,
+                tx.getIfAvailable(TransactionOperations::withoutTransaction));
+
         }
         @Bean OAuth2TokenCustomizer<JwtEncodingContext> claims(McpAuthorization profile) {
-            return context -> profile.customize(context, "tenant");
+            return profile::customize;
         }
         @Bean AuthorizationServerSettings settings(McpResourceMetadata metadata) {
             return AuthorizationServerSettings.builder().issuer(metadata.issuer()).build();
@@ -83,33 +98,34 @@ class McpOAuthTest {
     @Autowired McpAuthorization profile;
     @Autowired RSAKey key;
     MockMvc oauth;
+    org.springframework.test.web.servlet.request.RequestPostProcessor principal = user("subject@tenant");
     final String verifier = UUID.randomUUID().toString() + UUID.randomUUID();
     final String state = UUID.randomUUID().toString();
 
     @BeforeEach void setup() {
         var consents = context.getBean(OAuth2AuthorizationConsentService.class);
         var client = context.getBean(RegisteredClientRepository.class).findByClientId(CLIENT);
-        var remembered = consents.findById(client.getId(), "subject");
+        var remembered = consents.findById(client.getId(), "subject@tenant");
         if (remembered != null) consents.remove(remembered);
         oauth = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
 
-    private MockHttpServletResponse authorize(String resource, String client, String redirect, String method) throws Exception {
+    MockHttpServletResponse authorize(String resource, String client, String redirect, String method) throws Exception {
         var hash = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-        return oauth.perform(get("/oauth2/authorize").with(user("subject"))
+        return oauth.perform(get("/oauth2/authorize").with(principal)
             .queryParam("response_type","code").queryParam("client_id",client).queryParam("redirect_uri",redirect)
             .queryParam("scope",SCOPE).queryParam("state",state).queryParam("resource",resource)
             .queryParam("code_challenge",Base64.getUrlEncoder().withoutPadding().encodeToString(hash))
             .queryParam("code_challenge_method",method)).andReturn().getResponse();
     }
 
-    private String code() throws Exception {
+    String code() throws Exception {
         var page = authorize(RESOURCE, CLIENT, REDIRECT, "S256");
         String location = page.getRedirectedUrl();
         if (location == null) {
             var field = Pattern.compile("name=\"state\" value=\"([^\"]+)\"").matcher(page.getContentAsString());
             assertTrue(field.find(), "expected consent page");
-            location = oauth.perform(post("/oauth2/authorize").with(user("subject"))
+            location = oauth.perform(post("/oauth2/authorize").with(principal)
                 .contentType("application/x-www-form-urlencoded")
                 .param("client_id",CLIENT).param("state",field.group(1)).param("scope",SCOPE))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
@@ -121,7 +137,7 @@ class McpOAuthTest {
         return Objects.requireNonNull(params.getFirst("code"));
     }
 
-    private MockHttpServletResponse exchange(String code, String proof, String resource) throws Exception {
+    MockHttpServletResponse exchange(String code, String proof, String resource) throws Exception {
         return oauth.perform(post("/oauth2/token").contentType("application/x-www-form-urlencoded")
             .param("client_id",CLIENT).param("grant_type","authorization_code").param("redirect_uri",REDIRECT)
             .param("code",code).param("code_verifier",proof).param("resource",resource)).andReturn().getResponse();
@@ -140,7 +156,7 @@ class McpOAuthTest {
         var page = authorize(RESOURCE, CLIENT, REDIRECT, "S256");
         var field = Pattern.compile("name=\"state\" value=\"([^\"]+)\"").matcher(page.getContentAsString());
         assertTrue(field.find());
-        var location = oauth.perform(post("/oauth2/authorize").with(user("subject"))
+        var location = oauth.perform(post("/oauth2/authorize").with(principal)
             .contentType("application/x-www-form-urlencoded")
             .param("client_id",CLIENT).param("state",field.group(1)))
             .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
@@ -166,6 +182,11 @@ class McpOAuthTest {
         assertNotEquals(200, exchange(second,verifier,RESOURCE).getStatus());
     }
 
+    static org.springframework.security.core.Authentication owner(String name) {
+        return org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+            .authenticated(name, null, List.of());
+    }
+
     @Test void discoverGrantAccessAndRevoke() throws Exception {
         oauth.perform(get("/.well-known/oauth-authorization-server"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.issuer").value(ISSUER))
@@ -184,12 +205,12 @@ class McpOAuthTest {
         var verify = new McpTokenVerifier(decoder, ISSUER, RESOURCE, repository, profile::active);
         var servlet = new McpServlet(new McpGateway(ProMarkerReadTools.catalog(), (a,t) -> true, e -> {}),
             metadata, Set.of(), verify, a -> true);
-        assertFalse(profile.revoke("other","tenant",jwt.getId()));
-        assertFalse(profile.revoke("subject","other",jwt.getId()));
+        assertFalse(profile.revoke(owner("other@tenant"),jwt.getId()));
+        assertFalse(profile.revoke(owner("subject@other"),jwt.getId()));
         assertEquals(200, list(servlet, token));
-        assertTrue(profile.revoke("subject","tenant",jwt.getId()));
+        assertTrue(profile.revoke(owner("subject@tenant"),jwt.getId()));
         assertEquals(401, list(servlet, token));
-        assertFalse(profile.revoke("subject","tenant",jwt.getId()));
+        assertFalse(profile.revoke(owner("subject@tenant"),jwt.getId()));
     }
 
     private int list(McpServlet servlet, String token) throws Exception {

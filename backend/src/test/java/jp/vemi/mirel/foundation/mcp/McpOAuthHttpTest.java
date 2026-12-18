@@ -36,7 +36,7 @@ class McpOAuthHttpTest {
     static class Login {
         final String password = UUID.randomUUID().toString();
         @Bean UserDetailsService users() {
-            return new InMemoryUserDetailsManager(User.withUsername("subject")
+            return new InMemoryUserDetailsManager(User.withUsername("subject@tenant")
                 .password("{noop}" + password).roles("USER").build());
         }
         @Bean SecurityFilterChain login(HttpSecurity http) throws Exception {
@@ -100,7 +100,7 @@ class McpOAuthHttpTest {
             }
             assertNotNull(grantId.get());
             var grant = web.getBean(OAuth2AuthorizationService.class).findById(grantId.get());
-            assertTrue(web.getBean(McpAuthorization.class).revoke("subject", "tenant", grant.getId()));
+            assertTrue(web.getBean(McpAuthorization.class).revoke(McpOAuthTest.owner("subject@tenant"), grant.getId()));
             var request = HttpRequest.newBuilder(URI.create(base + "/mcp"))
                 .header("Authorization", "Bearer " + grant.getAccessToken().getToken().getTokenValue())
                 .header("Content-Type","application/json").header("Accept","application/json, text/event-stream")

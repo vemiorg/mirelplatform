@@ -26,6 +26,11 @@ public final class McpTokenVerifier implements Function<String, Optional<McpGate
         this.activeGrant = Objects.requireNonNull(activeGrant);
     }
 
+    static boolean member(jp.vemi.mirel.foundation.abst.dao.entity.UserTenant row) {
+        return Boolean.FALSE.equals(row.getDeleteFlag()) && row.getLeftAt() == null
+            && row.getRoleInTenant() != null && ROLES.contains(row.getRoleInTenant());
+    }
+
     @Override public Optional<McpGateway.Actor> apply(String token) {
         Jwt jwt;
         try {
@@ -44,8 +49,7 @@ public final class McpTokenVerifier implements Function<String, Optional<McpGate
             jwt.getClaimAsString("client_id"), Set.copyOf(Arrays.asList(jwt.getClaimAsString("scope").split(" +"))));
         if (!activeGrant.test(actor, jwt.getId())) return Optional.empty();
         return memberships.findByUserIdAndTenantId(actor.subject(), actor.tenant())
-            .filter(row -> Boolean.FALSE.equals(row.getDeleteFlag()) && row.getLeftAt() == null)
-            .filter(row -> row.getRoleInTenant() != null && ROLES.contains(row.getRoleInTenant()))
+            .filter(McpTokenVerifier::member)
             .map(row -> actor);
     }
 }

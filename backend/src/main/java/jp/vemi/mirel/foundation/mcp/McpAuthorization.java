@@ -7,6 +7,9 @@ import jakarta.servlet.http.*;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.*;
+import java.util.function.Predicate;
+import jp.vemi.mirel.foundation.mcp.McpIdentity.Owner;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.server.authorization.*;
@@ -24,12 +27,17 @@ public final class McpAuthorization {
     private final OAuth2AuthorizationService grants;
     private final OAuth2AuthorizationConsentService consents;
     private final RegisteredClientRepository clients;
+    private final Predicate<Owner> allowed;
+    private final TransactionOperations transactions;
 
     public McpAuthorization(McpResourceMetadata metadata, OAuth2AuthorizationService grants,
-                            OAuth2AuthorizationConsentService consents, RegisteredClientRepository clients) {
+                            OAuth2AuthorizationConsentService consents, RegisteredClientRepository clients,
+                            Predicate<Owner> allowed, TransactionOperations transactions) {
         this.metadata = Objects.requireNonNull(metadata);
         this.grants = Objects.requireNonNull(grants);
         this.consents = Objects.requireNonNull(consents);
+        this.allowed = Objects.requireNonNull(allowed);
+        this.transactions = Objects.requireNonNull(transactions);
         this.clients = Objects.requireNonNull(clients);
     }
 
@@ -70,44 +78,61 @@ public final class McpAuthorization {
         };
     }
 
-    /** The caller supplies the tenant bound to the approved grant, never a token-request parameter. */
-    public void customize(JwtEncodingContext context, String tenant) {
+    /** The approved principal is persisted before the code exchange. */
+    public void customize(JwtEncodingContext context) {
         if (!OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) return;
         OAuth2Authorization grant = context.getAuthorization();
         OAuth2AuthorizationRequest original = grant == null ? null :
             grant.getAttribute(OAuth2AuthorizationRequest.class.getName());
         if (original == null || !metadata.resource().equals(original.getAdditionalParameters().get("resource"))
-                || !Set.of(READ).equals(context.getAuthorizedScopes()) || tenant == null || tenant.isBlank()) {
+                || !Set.of(READ).equals(context.getAuthorizedScopes())) {
             throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
         }
+        Owner owner;
+        try {
+            owner = Owner.parse(grant.getPrincipalName());
+        } catch (IllegalArgumentException malformed) {
+            throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
+        }
+        if (!allowed.test(owner)) throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
         // One access token per authorization. No refresh or client credentials grant.
-        context.getClaims().id(grant.getId()).audience(List.of(metadata.resource()))
+        // Spring Security's JDBC Jackson allowlist supports ArrayList, not JDK immutable list classes.
+        context.getClaims().subject(owner.subject()).id(grant.getId())
+            .audience(new ArrayList<>(List.of(metadata.resource())))
             .claim("client_id", context.getRegisteredClient().getClientId())
-            .claim("tenant_id", tenant).claim("scope", READ);
+            .claim("tenant_id", owner.tenant()).claim("scope", READ);
     }
 
     public boolean active(McpGateway.Actor actor, String grantId) {
         var grant = grants.findById(grantId);
-        if (!ownedBy(grant, actor.subject(), actor.tenant()) || !grant.getAccessToken().isActive()) return false;
+        var owner = new Owner(actor.subject(), actor.tenant());
+        if (!ownedBy(grant, owner) || !grant.getAccessToken().isActive()) return false;
         var client = clients.findById(grant.getRegisteredClientId());
-        return client != null && client.getClientId().equals(actor.client())
+        return client != null && client.getClientId().equals(actor.client()) && allowed.test(owner)
             && client.getScopes().containsAll(actor.scopes())
             && grant.getAuthorizedScopes().containsAll(actor.scopes());
     }
 
-    private boolean ownedBy(OAuth2Authorization grant, String subject, String tenant) {
-        if (grant == null || !grant.getPrincipalName().equals(subject) || grant.getAccessToken() == null) return false;
+    private boolean ownedBy(OAuth2Authorization grant, Owner owner) {
+        if (grant == null || !grant.getPrincipalName().equals(owner.name()) || grant.getAccessToken() == null) return false;
         var claims = grant.getAccessToken().getClaims();
-        return claims != null && tenant != null && tenant.equals(claims.get("tenant_id"))
+        return claims != null && owner.subject().equals(claims.get("sub"))
+            && owner.tenant().equals(claims.get("tenant_id"))
             && grant.getId().equals(claims.get("jti"));
     }
 
     /** Revoke the selected grant and clear remembered consent. Subject and tenant come from the owner session. */
-    public boolean revoke(String subject, String tenant, String grantId) {
+    public boolean revoke(org.springframework.security.core.Authentication principal, String grantId) {
+        if (principal == null || !principal.isAuthenticated()) return false;
+        var owner = Owner.parse(principal.getName());
+        return Boolean.TRUE.equals(transactions.execute(status -> remove(owner, grantId)));
+    }
+
+    private boolean remove(Owner owner, String grantId) {
         var grant = grants.findById(grantId);
-        if (!ownedBy(grant, subject, tenant)) return false;
+        if (!ownedBy(grant, owner) || !allowed.test(owner)) return false;
         grants.remove(grant);
-        var consent = consents.findById(grant.getRegisteredClientId(), subject);
+        var consent = consents.findById(grant.getRegisteredClientId(), owner.name());
         if (consent != null) consents.remove(consent);
         return true;
     }
