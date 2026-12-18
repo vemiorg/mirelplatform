@@ -109,8 +109,13 @@ class McpConfiguration {
     }
 
     @Bean @Order(2)
-    SecurityFilterChain mcpResourceChain(HttpSecurity http, McpResourceMetadata metadata) throws Exception {
-        var resource = PathPatternRequestMatcher.withDefaults().matcher("/mcp");
+    SecurityFilterChain mcpResourceChain(HttpSecurity http, McpResourceMetadata metadata, Environment env) throws Exception {
+        var routes = new ArrayList<org.springframework.security.web.util.matcher.RequestMatcher>();
+        routes.add(PathPatternRequestMatcher.withDefaults().matcher("/mcp"));
+        if (env.getProperty("mirel.mcp.structured", Boolean.class, false))
+            for (String op : StructuredWeb.OPERATIONS)
+                routes.add(PathPatternRequestMatcher.withDefaults().matcher(StructuredWeb.PREFIX + op));
+        var resource = new org.springframework.security.web.util.matcher.OrRequestMatcher(routes);
         var discovery = PathPatternRequestMatcher.withDefaults().matcher(org.springframework.http.HttpMethod.GET, metadata.path());
         return http.securityMatcher(new org.springframework.security.web.util.matcher.OrRequestMatcher(resource, discovery))
             .csrf(c -> c.ignoringRequestMatchers(resource))
@@ -127,15 +132,21 @@ class McpConfiguration {
         var verifier = new McpTokenVerifier(keys.decoder(), metadata.issuer(), metadata.resource(),
             identity.memberships(), profile::active);
         var sink = new McpAuditSink(audit);
-        var stencils = new PublishedStencils(store.db, metadata.scopes().contains(McpResourceMetadata.GENERATE));
+        boolean structured = env.getProperty("mirel.mcp.structured", Boolean.class, false);
+        var stencils = new PublishedStencils(store.db, metadata.scopes().contains(McpResourceMetadata.GENERATE), structured);
         var gateway = new McpGateway(stencils.catalog(), stencils::permitted, sink);
         var limiter = new McpRateLimit(redis, env.getRequiredProperty("mirel.mcp.namespace"),
             env.getProperty("mirel.mcp.limit.peer", Integer.class, 60),
             env.getProperty("mirel.mcp.limit.tenant", Integer.class, 30),
             env.getProperty("mirel.mcp.limit.subject", Integer.class, 15),
             env.getProperty("mirel.mcp.limit.client", Integer.class, 10), 60);
-        return new ServletRegistrationBean<>(new McpServlet(gateway, metadata, Set.of(), verifier,
-            limiter, sink::authenticationFailed), "/mcp");
+        var routes = new ArrayList<>(List.of("/mcp"));
+        if (structured) StructuredWeb.OPERATIONS.forEach(op -> routes.add(StructuredWeb.PREFIX + op));
+        var origin = java.net.URI.create(metadata.resource());
+        var origins = structured ? Set.of(origin.getScheme() + "://" + origin.getRawAuthority()) : Set.<String>of();
+        return new ServletRegistrationBean<>(new McpServlet(gateway, metadata, origins, verifier,
+            limiter, sink::authenticationFailed, structured ? new StructuredWeb(stencils, gateway) : null),
+            routes.toArray(String[]::new));
     }
 
     @Bean(destroyMethod = "shutdown")

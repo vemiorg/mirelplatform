@@ -6,6 +6,8 @@ import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
 /** Only declared elements are inputs. Parent domains may contain unrelated definitions. */
 public final class StencilInputs {
     public static List<String> validate(StencilSettingsYml settings, Map<String,Object> values) {
+        if (settings.getStencil().getInputContract() != null)
+            return List.of("構造化入力用の API を使用してください。");
         List<String> errors = new ArrayList<>();
         for (var field : settings.getInputs()) {
             String id = (String) field.get("id");

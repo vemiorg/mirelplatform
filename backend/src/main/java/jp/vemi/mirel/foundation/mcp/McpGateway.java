@@ -14,7 +14,12 @@ public final class McpGateway {
     }
 
     public record Tool(String name, String scope, String description, Map<String, Boolean> required,
-                       BiFunction<Actor, Map<String, Object>, Map<String, Object>> execute) {
+                       BiFunction<Actor, Map<String, Object>, Map<String, Object>> execute, boolean structured) {
+        public Tool(String name, String scope, String description, Map<String,Boolean> required,
+                    BiFunction<Actor, Map<String,Object>,Map<String,Object>> execute) {
+            this(name, scope, description, required, execute, false);
+        }
+
         public Tool {
             if (!name.matches("[a-z][a-z0-9_]{0,63}") || scope.isBlank()) throw new IllegalArgumentException();
             required = Map.copyOf(required);
@@ -27,6 +32,11 @@ public final class McpGateway {
                 ? Map.of("type", "object", "maxProperties", 100, "additionalProperties",
                     Map.of("type", List.of("string", "boolean", "number"), "maxLength", 4096))
                 : Map.of("type", "string", "maxLength", 256)));
+            if (structured) {
+                properties.put("inputs", Map.of("type", "object", "maxProperties", 100));
+                properties.put("bindings", Map.of("type", "array", "minItems", 1, "maxItems", 1,
+                    "items", Map.of("type", "object")));
+            }
             return Map.of("name", name, "description", description,
                 "inputSchema", Map.of("type", "object", "properties", properties, "additionalProperties", false,
                     "required", required.keySet().stream().filter(required::get).sorted().toList()),
@@ -38,7 +48,12 @@ public final class McpGateway {
             var result = new HashMap<String, Object>();
             arguments.forEach((key, value) -> {
                 if (!(key instanceof String field) || !required.containsKey(field)) throw new Rejected("invalid");
-                if (field.equals("inputs")) {
+                if (structured && (field.equals("inputs") || field.equals("bindings"))) {
+                    if (field.equals("inputs") ? !(value instanceof Map<?,?> m && m.size() <= 100)
+                            : !(value instanceof List<?> list && list.size() == 1 && list.getFirst() instanceof Map))
+                        throw new Rejected("invalid");
+                    result.put(field, value);
+                } else if (field.equals("inputs")) {
                     if (!(value instanceof Map<?,?> inputs) || inputs.size() > 100) throw new Rejected("invalid");
                     inputs.forEach((k,v) -> {
                         if (!(k instanceof String id) || id.isBlank() || id.length() > 128 ||
@@ -60,7 +75,23 @@ public final class McpGateway {
                         String operation, String outcome, long nanos) {}
 
     public static final class Rejected extends RuntimeException {
-        private Rejected(String outcome) { super(outcome); }
+        private final List<Map<String,String>> diagnostics;
+        private Rejected(String outcome) { this(outcome, List.of()); }
+        private Rejected(String outcome, List<Map<String,String>> diagnostics) {
+            super(outcome);
+            this.diagnostics = diagnostics;
+        }
+        public static Rejected input(String code, String pointer, String cell) {
+            var problem = new LinkedHashMap<String,String>();
+            problem.put("code", code);
+            problem.put("pointer", pointer);
+            if (cell != null) problem.put("cell", cell);
+            return new Rejected("invalid_inputs", List.of(Map.copyOf(problem)));
+        }
+        public Map<String,Object> body() {
+            return diagnostics.isEmpty() ? Map.of("valid", false, "error", getMessage())
+                : Map.of("valid", false, "error", getMessage(), "diagnostics", diagnostics);
+        }
         public static Rejected invalidInputs() { return new Rejected("invalid_inputs"); }
         public static Rejected unsupportedInputs() { return new Rejected("unsupported_inputs"); }
         public static Rejected unavailable() { return new Rejected("unavailable"); }
@@ -98,7 +129,7 @@ public final class McpGateway {
         });
     }
 
-    private <T> T audited(Actor actor, String operation, Supplier<T> action) {
+    <T> T audited(Actor actor, String operation, Supplier<T> action) {
         long start = System.nanoTime();
         UUID requestId = UUID.randomUUID();
         audit.begin(new Event(requestId, actor.subject(), actor.tenant(), actor.client(), operation, "started", 0));

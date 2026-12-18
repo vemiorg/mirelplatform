@@ -37,6 +37,8 @@ public class StencilSettingsYml {
   @Accessors(chain = false)
   public static class Stencil {
     protected Config config;
+    /** Opt-in, versioned input contract. Only the structured pipeline may bind it. */
+    protected Map<String, Object> inputContract;
     protected List<Map<String, Object>> dataElement;
     protected List<Map<String, Object>> dataDomain;
     protected CodeInfo codeInfo;

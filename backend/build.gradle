@@ -72,6 +72,7 @@ dependencies {
         exclude group: 'stax', module: 'stax-api'
     }
     implementation 'commons-io:commons-io:2.22.0'
+    implementation 'com.networknt:json-schema-validator:1.5.9'
     implementation 'org.freemarker:freemarker:2.3.35'
     implementation 'com.codeborne:selenide:7.19.1'
     implementation 'org.hibernate.orm:hibernate-core:6.6.59.Final'
@@ -184,5 +185,14 @@ processResources {
         filter(ReplaceTokens, tokens: [
             'project.version': project.version
         ])
+    }
+}
+
+// Exercise the same opt-in contracts shipped with the CLI examples, outside the production catalog.
+tasks.named('processTestResources') {
+    ['table', 'menu'].each { example ->
+        from("../tools/promarker-contract/${example}") {
+            into "promarker/stencil/samples/example/${example}/261219C"
+        }
     }
 }

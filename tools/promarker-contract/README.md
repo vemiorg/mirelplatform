@@ -1,6 +1,6 @@
 # ProMarker の入力契約試験
 
-[構造化パラメータ案](../../docs/promarker/05_STRUCTURED_INPUTS.md) の例を Python 3.13 で検証する。製品の接続設定、実台帳、認証情報は不要。
+[構造化パラメータ](../../docs/promarker/05_STRUCTURED_INPUTS.md) の例を Python 3.13 で検証する。製品の接続設定、実台帳、認証情報は不要。
 
 リポジトリのルートから実行する。
 

@@ -113,7 +113,7 @@ insert into mirel_mcp.mcp_publication
 values (:'tenant', :'subject', :'client', :'id', :'serial', :'name', :'sha256');
 ```
 
-検索は許可された候補の先頭 50 件を ID と版の順に検証する。ProMarker の解決順で見つかった定義が 64 KiB 以内で、ハッシュ・ID・版・名称が一致したものだけを返す。詳細取得は入力 ID、名前、型、必須指定に限定する。初期値やファイルの内容は返さない。許可が 0 件の場合はツール一覧が空になる。生成は[別途許可](../../promarker/04_CLI_MCP.md)が必要。端末の更新操作は提供しない。
+検索は許可された候補の先頭 50 件を ID と版の順に検証する。ProMarker の解決順で見つかった定義が 64 KiB 以内で、ハッシュ・ID・版・名称が一致したものだけを返す。従来版の詳細取得は入力 ID、名前、型、必須指定に限定する。構造化版では公開用のスキーマ、規則、対応付けの概要と版の指紋を返す。初期値やファイルの内容は返さない。許可が 0 件の場合はツール一覧が空になる。生成は[別途許可](../../promarker/04_CLI_MCP.md)が必要。端末の更新操作は提供しない。
 
 ### 公開前の運用手順
 
@@ -135,14 +135,15 @@ values (:'tenant', :'subject', :'client', :'id', :'serial', :'name', :'sha256');
 
 ### 登録と ProMarker の移行
 
-ツール名はアプリ名を接頭辞に付ける。入力制約とスキーマを同じ定義から扱う。最初は文字列引数とオブジェクト結果に限定する。未知の項目は拒否する。公開グループや利用者の表示設定で権限を増やさない。実行時の業務エラーは isError と安全なメッセージ、未知のメソッドや不正な引数は JSON-RPC エラーとして返す。
+ツール名はアプリ名を接頭辞に付ける。入力制約とスキーマを同じ定義から扱う。構造化版では inputs 内のオブジェクトと配列を扱える。未知の項目は拒否する。公開グループや利用者の表示設定で権限を増やさない。実行時の業務エラーは isError と安全なメッセージ、未知のメソッドや不正な引数は JSON-RPC エラーとして返す。
 
 | 順序 | ツール | 境界と合格条件 |
 | --- | --- | --- |
 | 1 | promarker_search / promarker_describe | 明示的に公開した版だけを参照 |
 | 2 | promarker_validate | 入力検査を生成と共用。ファイル入力は拒否。成果物は作らない |
-| 3 | promarker_generate | 専用スコープ、版全体のハッシュ、件数・サイズ制限を適用。ZIP を応答内で返す |
-| 4 | CLI | 共通窓口に接続。ZIP の差分確認、承認、適用は端末側で行う |
+| 3 | promarker_preview | 構造化版で生成権限を確認し、予定ファイル一覧と1回限りのトークンを返す |
+| 4 | promarker_generate | 専用スコープ、版全体のハッシュ、件数・サイズ制限を適用。ZIP を応答内で返す |
+| 5 | CLI | 共通窓口に接続。ZIP の差分確認、承認、適用は端末側で行う |
 
 [ProMarker CLI と MCP](../../promarker/04_CLI_MCP.md) に生成の有効化手順と制限を記載。既存の Web 生成は継続する。
 
@@ -193,4 +194,6 @@ sh gradlew --max-workers=2 :backend:test --rerun --tests 'jp.vemi.mirel.foundati
 
 ### CLI 契約
 
-[共通 CLI](../../../tools/mcp/mirel.py) は search、describe、validate、generate を同名の promarker_ ツールへ送る。[JSON 契約、終了コード、適用手順](../../promarker/04_CLI_MCP.md) を参照。
+[共通 CLI](../../../tools/mcp/mirel.py) は search、describe、validate、preview、generate を同名の promarker_ ツールへ送る。[JSON 契約、終了コード、適用手順](../../promarker/04_CLI_MCP.md) を参照。
+
+[構造化パラメータ](../../promarker/05_STRUCTURED_INPUTS.md) は MIREL_MCP_STRUCTURED=true と公開版の inputContract で有効化する。ステンシルごとに異なる構造の JSON を直接渡せる。任意の Excel 連携には、CLI の upload で専用の HTTP API に原本を送る方法と、事前に許可された管理済み版を引用する方法がある。いずれも MCP 引数には参照と選択条件だけを含める。

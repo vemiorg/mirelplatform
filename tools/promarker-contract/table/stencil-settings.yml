@@ -20,9 +20,51 @@
           "target": "/table/columns/*/name"
         }
       ],
-      "mappings": [
-        "table-and-indexes-v1"
-      ]
+      "mappings": {
+        "table-and-indexes-v1": {
+          "upload": true,
+          "managed": true,
+          "selector": [
+            "tableId"
+          ],
+          "outputs": [
+            {
+              "path": "table.name",
+              "from": "tableId"
+            },
+            {
+              "path": "table.columns",
+              "sheet": "Definitions",
+              "start": 2,
+              "where": {
+                "A": "tableId"
+              },
+              "columns": {
+                "name": "B",
+                "type": "C",
+                "nullable": "D",
+                "length": "E"
+              }
+            },
+            {
+              "path": "indexes",
+              "sheet": "Definitions",
+              "start": 2,
+              "where": {
+                "A": "tableId"
+              },
+              "present": "F",
+              "columns": {
+                "name": "F",
+                "keys": [
+                  "B"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "schemaSha256": "fd0bb6822b6cebd93d743782fd05700fe41dde13399977865163d6cdaf330e13"
     }
   }
 }

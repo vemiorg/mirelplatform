@@ -8,7 +8,8 @@
     "inputContract": {
       "schemaVersion": 1,
       "schema": "schema.json",
-      "rules": []
+      "rules": [],
+      "schemaSha256": "a71268c372489cc999e507cd9080a6455136fb082a3a98f1af52095ec3f4860f"
     }
   }
 }
