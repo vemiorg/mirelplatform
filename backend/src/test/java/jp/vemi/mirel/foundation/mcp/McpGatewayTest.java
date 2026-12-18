@@ -15,6 +15,21 @@ class McpGatewayTest {
     final McpGateway gateway = new McpGateway(ProMarkerReadTools.catalog(),
         (actor, tool) -> enabled.get() && "tenant-a".equals(actor.tenant()), events::add);
 
+    @Test void failedAuditPreventsDispatch() {
+        var invoked = new AtomicBoolean();
+        var tool = new Tool("test_read", "promarker:read", "test", Map.of(), (a, args) -> {
+            invoked.set(true);
+            return Map.of();
+        });
+        var sink = new Audit() {
+            public void begin(Event event) { throw new IllegalStateException("storage unavailable"); }
+            public void accept(Event event) { fail("Unexpected completion"); }
+        };
+        var guarded = new McpGateway(List.of(tool), (actor, item) -> true, sink);
+        assertThrows(IllegalStateException.class, () -> guarded.call(reader, "test_read", Map.of()));
+        assertFalse(invoked.get());
+    }
+
     @Test void catalogAndPinnedRevision() {
         assertEquals(2, gateway.list(reader).size());
         var rows = (List<?>) gateway.call(reader, "promarker_search", Map.of("query", "BOUNDARY")).get("stencils");

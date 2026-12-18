@@ -56,12 +56,16 @@ class McpBrowserTest {
         }
 
         @Bean ServletRegistrationBean<McpServlet> tools(McpResourceMetadata metadata, McpAuthorization profile,
-                RSAKey signingKey, McpIdentity identity, AuditLogRepository audit) throws Exception {
+                RSAKey signingKey, McpIdentity identity, AuditLogRepository audit,
+                org.springframework.data.redis.core.StringRedisTemplate redis) throws Exception {
             var decoder = NimbusJwtDecoder.withPublicKey(signingKey.toRSAPublicKey()).build();
             var verifier = new McpTokenVerifier(decoder, metadata.issuer(), metadata.resource(),
                 identity.memberships(), profile::active);
-            var gateway = new McpGateway(ProMarkerReadTools.catalog(), (actor, tool) -> true, new McpAuditSink(audit));
-            return new ServletRegistrationBean<>(new McpServlet(gateway, metadata, Set.of(), verifier, a -> true), "/mcp");
+            var sink = new McpAuditSink(audit);
+            var gateway = new McpGateway(ProMarkerReadTools.catalog(), (actor, tool) -> true, sink);
+            var limiter = new McpRateLimit(redis, "browser", 60, 30, 15, 10, 60);
+            return new ServletRegistrationBean<>(new McpServlet(gateway, metadata, Set.of(), verifier,
+                limiter, sink::authenticationFailed), "/mcp");
         }
 
         @Bean McpIdentity identity(JwtService jwt, SystemUserRepository accounts, UserRepository users,
@@ -89,6 +93,21 @@ class McpBrowserTest {
     @Autowired PasswordEncoder passwords;
     @Autowired RegisteredClientRepository clients;
     @Autowired McpResourceMetadata metadata;
+
+    @Test void limitsAreSharedAndTenantScoped(@Autowired org.springframework.data.redis.core.StringRedisTemplate redis) {
+        String ns = UUID.randomUUID().toString();
+        var a = new McpRateLimit(redis, ns, 1, 4, 2, 1, 60);
+        var b = new McpRateLimit(redis, ns, 1, 4, 2, 1, 60);
+        var user = new McpGateway.Actor("one", "t1", "client", Set.of());
+        assertEquals(0, a.retryAfter("127.0.0.1", null));
+        assertTrue(b.retryAfter("127.0.0.1", null) > 0);
+        assertEquals(0, a.retryAfter("127.0.0.1", user));
+        assertTrue(b.retryAfter("127.0.0.2", new McpGateway.Actor("two","t1","client",Set.of())) > 0);
+        assertEquals(0, b.retryAfter("127.0.0.2", new McpGateway.Actor("one","t1","other",Set.of())));
+        assertTrue(a.retryAfter("127.0.0.2", new McpGateway.Actor("one","t1","third",Set.of())) > 0);
+        assertTrue(a.retryAfter("127.0.0.2", new McpGateway.Actor("three","t1","fresh",Set.of())) > 0);
+        assertEquals(0, b.retryAfter("127.0.0.2", new McpGateway.Actor("one","t2","client",Set.of())));
+    }
 
     @Test void guestModeBrowser() throws Exception {
         try {
@@ -141,6 +160,10 @@ class McpBrowserTest {
                 assertTrue(process.waitFor(50, TimeUnit.SECONDS));
                 assertEquals(0, process.exitValue());
                 assertTrue(delivery.isDone());
+                assertTrue(db.queryForObject("""
+                    select count(*) from mir_audit_log where event_type = 'MCP_AUTH_FAILED'
+                    and user_id is null and tenant_id is null and metadata is null
+                    """, Integer.class) >= 2);
                 assertTrue(process.inputReader().lines().anyMatch("MCP_BROWSER_OK"::equals),
                     "Browser did not finish the OTP denial flow");
             } finally {

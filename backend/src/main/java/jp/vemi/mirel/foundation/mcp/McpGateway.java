@@ -55,9 +55,12 @@ public final class McpGateway {
 
     private final Map<String, Tool> catalog = new TreeMap<>();
     private final BiPredicate<Actor, Tool> policy;
-    private final Consumer<Event> audit;
+    public interface Audit extends Consumer<Event> {
+        default void begin(Event event) {}
+    }
+    private final Audit audit;
 
-    public McpGateway(List<Tool> tools, BiPredicate<Actor, Tool> policy, Consumer<Event> audit) {
+    public McpGateway(List<Tool> tools, BiPredicate<Actor, Tool> policy, Audit audit) {
         this.policy = Objects.requireNonNull(policy);
         this.audit = Objects.requireNonNull(audit);
         for (Tool tool : tools) {
@@ -84,6 +87,8 @@ public final class McpGateway {
 
     private <T> T audited(Actor actor, String operation, Supplier<T> action) {
         long start = System.nanoTime();
+        UUID requestId = UUID.randomUUID();
+        audit.begin(new Event(requestId, actor.subject(), actor.tenant(), actor.client(), operation, "started", 0));
         String previous = TenantContext.getTenantId();
         String outcome = "failed";
         try {
@@ -99,7 +104,7 @@ public final class McpGateway {
         } finally {
             if (previous == null) TenantContext.clear();
             else TenantContext.setTenantId(previous);
-            audit.accept(new Event(UUID.randomUUID(), actor.subject(), actor.tenant(), actor.client(),
+            audit.accept(new Event(requestId, actor.subject(), actor.tenant(), actor.client(),
                 operation, outcome, System.nanoTime() - start));
         }
     }

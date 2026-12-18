@@ -70,7 +70,7 @@ class McpOAuthHttpTest {
             return true;
         });
         var gateway = new McpGateway(ProMarkerReadTools.catalog(), (a,t) -> true, e -> {});
-        sc.addServlet("mcp", new McpServlet(gateway, metadata, Set.of(), verify, a -> true)).addMapping("/mcp");
+        sc.addServlet("mcp", new McpServlet(gateway, metadata, Set.of(), verify, (ip, actor) -> 0, () -> {})).addMapping("/mcp");
     }
 
     @Test void sdkDiscoversAuthorizesAndReadsBeforeRevocation(@TempDir Path dir) throws Exception {

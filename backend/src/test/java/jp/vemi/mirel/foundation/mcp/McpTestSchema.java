@@ -15,5 +15,7 @@ final class McpTestSchema {
             db.execute(sql.substring(sql.indexOf("CREATE TABLE")).replace(" blob ", " text ")
                 .replace(" timestamp ", " timestamptz "));
         }
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+            new ClassPathResource("mcp/postgresql.sql")).execute(db.getDataSource());
     }
 }

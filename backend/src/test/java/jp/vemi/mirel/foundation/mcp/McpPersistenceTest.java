@@ -47,7 +47,8 @@ class McpPersistenceTest {
         assertThrows(McpGateway.Rejected.class, () -> gateway.call(actor, "PRIVATE_TOOL", Map.of()));
         entityManager.clear();
         var rows = audit.findByTenantId(tenant, PageRequest.of(0, 10)).getContent();
-        assertEquals(2, rows.size());
+        assertEquals(4, rows.size());
+        assertEquals(2, rows.stream().filter(row -> row.getMetadata().contains("started")).count());
         assertTrue(rows.stream().allMatch(row -> row.getUserId().equals("subject")
             && !row.getMetadata().contains("PRIVATE") && !row.getResourceId().contains("PRIVATE")));
         assertTrue(rows.stream().anyMatch(row -> row.getMetadata().contains("denied")));

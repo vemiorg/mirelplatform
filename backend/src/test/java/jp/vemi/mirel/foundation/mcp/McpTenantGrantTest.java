@@ -120,7 +120,11 @@ class McpTenantGrantTest {
         var a = issue(first);
         var b = issue(second);
         var clients = new JdbcRegisteredClientRepository(db);
-        var grants = new JdbcOAuth2AuthorizationService(db, clients);
+        var grants = new McpJdbcGrants(db, clients, new TransactionTemplate(manager));
+        var persisted = db.queryForList("select row_to_json(a)::text from oauth2_authorization a", String.class);
+        assertTrue(persisted.stream().noneMatch(row -> row.contains(a) || row.contains(b)));
+        assertNotNull(grants.findByToken(a, OAuth2TokenType.ACCESS_TOKEN));
+        assertNotNull(grants.findByToken(b, null));
         var consents = new JdbcOAuth2AuthorizationConsentService(db, clients);
         var profile = new McpAuthorization(metadata, grants, consents, clients, identity::allowed,
             new TransactionTemplate(manager));

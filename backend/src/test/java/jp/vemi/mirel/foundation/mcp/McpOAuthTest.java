@@ -209,7 +209,7 @@ class McpOAuthTest {
         when(repository.findByUserIdAndTenantId("subject","tenant")).thenReturn(Optional.of(member));
         var verify = new McpTokenVerifier(decoder, ISSUER, RESOURCE, repository, profile::active);
         var servlet = new McpServlet(new McpGateway(ProMarkerReadTools.catalog(), (a,t) -> true, e -> {}),
-            metadata, Set.of(), verify, a -> true);
+            metadata, Set.of(), verify, (ip, actor) -> 0, () -> {});
         assertFalse(profile.revoke(owner("other@tenant"),jwt.getId()));
         assertFalse(profile.revoke(owner("subject@other"),jwt.getId()));
         assertEquals(200, list(servlet, token));
