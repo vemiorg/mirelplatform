@@ -111,7 +111,16 @@ async function probe() {
     assert.equal((await search()).status(), 401)
     const found = await search(token)
     assert.equal(found.status(), 200)
-    assert((await found.text()).includes('python-boundary'))
+    const results = await found.text()
+    assert(results.includes('Live Boundary') && !results.includes('python-boundary'))
+    const describe = await page.request.post(resource, {
+      headers: {Accept: 'application/json, text/event-stream', Authorization:'Bearer ' + token},
+      data: {jsonrpc:'2.0', id:2, method:'tools/call', params:{name:'promarker_describe',
+        arguments:{id:'/live/boundary', serial:'261218A'}}},
+    })
+    assert.equal(describe.status(), 200)
+    const detail = await describe.text()
+    assert(detail.includes('Title') && !detail.includes('private-default'))
     step = 'disconnect'
     await page.goto(issuer + '/mcp/connections')
     await page.getByText('接続を解除').click()

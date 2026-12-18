@@ -6,36 +6,26 @@ import jp.vemi.mirel.foundation.service.EmailService;
 import java.net.ServerSocket;
 import java.nio.file.*;
 import org.junit.jupiter.api.io.TempDir;
-import jp.vemi.mirel.apps.mste.mcp.ProMarkerReadTools;
-import org.springframework.boot.web.servlet.ServletRegistrationBean;
-import org.springframework.core.annotation.Order;
-import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.web.SecurityFilterChain;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import jp.vemi.mirel.MiplaApplication;
 import jp.vemi.mirel.foundation.abst.dao.entity.*;
-import jp.vemi.mirel.foundation.abst.dao.repository.*;
+import jp.vemi.mirel.apps.mste.mcp.PublishedStencils;
 import jp.vemi.mirel.foundation.feature.tenant.dto.TenantStatus;
-import jp.vemi.mirel.security.jwt.JwtService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.server.authorization.*;
-import org.springframework.security.oauth2.server.authorization.client.*;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.*;
-import org.springframework.transaction.support.TransactionTemplate;
 
-@SpringBootTest(classes = {MiplaApplication.class, McpOAuthTest.Config.class, McpBrowserTest.Bindings.class},
+@SpringBootTest(classes = MiplaApplication.class,
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-    "server.address=127.0.0.1", "spring.main.allow-bean-definition-overriding=true",
-    "mipla2.security.api.enabled=false", "spring.sql.init.mode=never"
+    "mirel.mcp.enabled=true", "server.address=127.0.0.1", "spring.main.allow-bean-definition-overriding=true",
+    "mipla2.security.api.enabled=${MCP_TEST_API_ENABLED:true}", "mirel.mcp.cleanup.seconds=1", "spring.sql.init.mode=never"
 })
 @ActiveProfiles("e2e")
 @DirtiesContext
@@ -43,50 +33,35 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EnabledIfEnvironmentVariable(named = "MCP_TEST_NODE", matches = ".+")
 class McpBrowserTest {
     private static final String LIMIT_NAMESPACE = UUID.randomUUID().toString();
-    // Explicitly registered only. The application component scan also includes test configurations.
-    static class Bindings {
-        @Bean McpTestSchema schema(JdbcTemplate db) throws Exception { return new McpTestSchema(db); }
-
-        // The servlet handles Bearer verification. Never run the Web JWT or guest fallback for this path.
-        @Bean @Order(2)
-        SecurityFilterChain resourceChain(HttpSecurity http) throws Exception {
-            org.springframework.security.web.util.matcher.RequestMatcher resource =
-                req -> (req.getContextPath() + "/mcp").equals(req.getRequestURI());
-            return http.securityMatcher(resource).csrf(c -> c.ignoringRequestMatchers(resource))
-                .authorizeHttpRequests(r -> r.anyRequest().permitAll()).build();
-        }
-
-        @Bean ServletRegistrationBean<McpResourceMetadata> discovery(McpResourceMetadata metadata) {
-            return new ServletRegistrationBean<>(metadata, metadata.path());
-        }
-
-        @Bean ServletRegistrationBean<McpServlet> tools(McpResourceMetadata metadata, McpAuthorization profile,
-                McpSigningKeys signingKeys, McpIdentity identity, AuditLogRepository audit,
-                org.springframework.data.redis.core.StringRedisTemplate redis) throws Exception {
-            var decoder = signingKeys.decoder();
-            var verifier = new McpTokenVerifier(decoder, metadata.issuer(), metadata.resource(),
-                identity.memberships(), profile::active);
-            var sink = new McpAuditSink(audit);
-            var gateway = new McpGateway(ProMarkerReadTools.catalog(), (actor, tool) -> true, sink);
-            redis.opsForValue().set("mcp:" + LIMIT_NAMESPACE + ":status", "enabled", java.time.Duration.ofMinutes(5));
-            var limiter = new McpRateLimit(redis, LIMIT_NAMESPACE, 60, 30, 15, 10, 60);
-            return new ServletRegistrationBean<>(new McpServlet(gateway, metadata, Set.of(), verifier,
-                limiter, sink::authenticationFailed), "/mcp");
-        }
-
-        @Bean McpIdentity identity(JwtService jwt, SystemUserRepository accounts, UserRepository users,
-                                   TenantRepository tenants, UserTenantRepository memberships) {
-            return new McpIdentity(jwt, accounts, users, tenants, memberships);
-        }
-        @Bean McpConnections connections(JdbcTemplate db, TransactionTemplate tx) {
-            return new McpConnections(db, tx);
-        }
-    }
+    @TempDir static Path storage;
+    @Autowired McpDatabase store;
+    @Autowired org.springframework.data.redis.core.StringRedisTemplate limits;
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) throws Exception {
         try (var socket = new ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
             String base = "https://127.0.0.1:" + socket.getLocalPort() + "/mipla2";
-            registry.add("test.mcp.base", () -> base);
+            String url = System.getenv("DATABASE_URL");
+            String user = System.getenv("DATABASE_USER");
+            String password = System.getenv("DATABASE_PASS");
+            try (var connection = java.sql.DriverManager.getConnection(url, user, password)) {
+                connection.setAutoCommit(false);
+                for (String script : List.of("bootstrap.sql", "postgresql.sql")) {
+                    org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+                        new org.springframework.core.io.ClassPathResource("mcp/" + script));
+                }
+                connection.commit();
+            }
+            var key = new com.nimbusds.jose.jwk.gen.RSAKeyGenerator(2048).keyID("browser").generate();
+            var file = Files.writeString(storage.resolve("keys.json"), new com.nimbusds.jose.jwk.JWKSet(key).toString(false));
+            registry.add("mirel.mcp.issuer", () -> base);
+            registry.add("mirel.mcp.db.url", () -> url);
+            registry.add("mirel.mcp.db.user", () -> user);
+            registry.add("mirel.mcp.db.password", () -> password);
+            registry.add("mirel.mcp.jwks", file::toString);
+            registry.add("mirel.mcp.namespace", () -> LIMIT_NAMESPACE);
+            registry.add("mirel.mcp.client.id", () -> McpOAuthTest.CLIENT);
+            registry.add("mirel.mcp.client.redirect", () -> McpOAuthTest.REDIRECT);
+            registry.add("mirel.promarker.stencil.user", storage::toString);
             registry.add("cors.allowed-origins", () -> base.replace("/mipla2", ""));
         }
     }
@@ -97,7 +72,6 @@ class McpBrowserTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean(name = "testEmailService")
     EmailService mailbox;
     @Autowired PasswordEncoder passwords;
-    @Autowired RegisteredClientRepository clients;
     @Autowired McpResourceMetadata metadata;
 
     @Test void limitsAreSharedAndTenantScoped(@Autowired org.springframework.data.redis.core.StringRedisTemplate redis) {
@@ -120,9 +94,65 @@ class McpBrowserTest {
         assertEquals(0, b.retryAfter("127.0.0.2", new McpGateway.Actor("one","t2","client",Set.of())));
     }
 
-    @Test void guestModeBrowser(@TempDir Path tls) throws Exception {
+    @Test void stableClientRegistrationAndCleanup(@Autowired org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository clients)
+            throws Exception {
+        var config = new McpConfiguration();
+        var env = new org.springframework.mock.env.MockEnvironment()
+            .withProperty("mirel.mcp.client.id", McpOAuthTest.CLIENT)
+            .withProperty("mirel.mcp.client.redirect", McpOAuthTest.REDIRECT);
+        var client = clients.findByClientId(McpOAuthTest.CLIENT);
+        assertEquals(client.getId(), config.mcpClients(store, env).findByClientId(McpOAuthTest.CLIENT).getId());
+        env.setProperty("mirel.mcp.client.redirect", "https://example.org/different");
+        assertThrows(IllegalStateException.class, () -> config.mcpClients(store, env));
+        store.db.update("""
+            insert into oauth2_authorization(id, registered_client_id, principal_name, authorization_grant_type, mcp_created_at)
+            values ('stale', ?, 'stale@org', 'authorization_code', now() - interval '6 minutes'),
+                   ('fresh', ?, 'fresh@org', 'authorization_code', now())
+            """, client.getId(), client.getId());
+        for (int i = 0; i < 20; i++) {
+            if (store.db.queryForList("select id from oauth2_authorization where id='stale'").isEmpty()) break;
+            Thread.sleep(200);
+        }
+        assertEquals(List.of("fresh"), store.db.queryForList(
+            "select id from oauth2_authorization where id in ('stale','fresh')", String.class));
+    }
+
+    @Test void publicationIsCheckedOnEachCall() throws Exception {
+        var dir = Files.createDirectories(storage.resolve("stencil/user/live/restricted/261218B"));
+        var settings = Files.writeString(dir.resolve("stencil-settings.yml"), """
+            stencil:
+              config: {id: /live/restricted, name: Restricted, serial: 261218B}
+              dataElement: [{id: field}]
+              dataDomain: [{id: field, name: Title, type: text}]
+            """);
+        var hash = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+            .digest(Files.readAllBytes(settings)));
+        store.db.update("insert into mcp_publication values ('org', 'owner', ?, '/live/restricted','261218B','Restricted',?)",
+            McpOAuthTest.CLIENT, hash);
+        var published = new PublishedStencils(store.db);
+        var gateway = new McpGateway(published.catalog(), published::permitted, ignored -> {});
+        var scope = Set.of(McpResourceMetadata.READ);
+        var owner = new McpGateway.Actor("owner", "org", McpOAuthTest.CLIENT, scope);
+        var args = Map.of("id", "/live/restricted", "serial", "261218B");
+        assertEquals(2, gateway.list(owner).size());
+        assertEquals("/live/restricted", gateway.call(owner, "promarker_describe", args).get("id"));
+        for (var other : List.of(new McpGateway.Actor("owner", "other", McpOAuthTest.CLIENT, scope),
+                new McpGateway.Actor("other", "org", McpOAuthTest.CLIENT, scope),
+                new McpGateway.Actor("owner", "org", "other", scope))) {
+            assertTrue(gateway.list(other).isEmpty());
+            assertThrows(McpGateway.Rejected.class, () -> gateway.call(other, "promarker_describe", args));
+        }
+        Files.writeString(settings, "# changed", StandardOpenOption.APPEND);
+        assertEquals(List.of(), gateway.call(owner, "promarker_search", Map.of()).get("stencils"));
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(owner, "promarker_describe", args));
+        store.db.update("delete from mcp_publication where tenant_id='org'");
+        assertTrue(gateway.list(owner).isEmpty());
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(owner, "promarker_search", Map.of()));
+    }
+
+    @Test void authorizedBrowser(@TempDir Path tls) throws Exception {
         try {
-            clients.save(McpAuthorization.publicClient(McpOAuthTest.CLIENT, McpOAuthTest.REDIRECT));
+            limits.opsForValue().set("mcp:" + LIMIT_NAMESPACE + ":status", "enabled", java.time.Duration.ofMinutes(5));
             String id = UUID.randomUUID().toString();
             String password = UUID.randomUUID().toString();
             var account = new SystemUser();
@@ -149,6 +179,17 @@ class McpBrowserTest {
             member.setTenantId(id);
             member.setRoleInTenant("MEMBER");
             identity.memberships().saveAndFlush(member);
+            var revision = Files.createDirectories(storage.resolve("stencil/user/live/boundary/261218A"));
+            var settings = Files.writeString(revision.resolve("stencil-settings.yml"), """
+                stencil:
+                  config: {id: /live/boundary, name: Live Boundary, serial: 261218A}
+                  dataElement: [{id: field}]
+                  dataDomain: [{id: field, name: Title, type: text, value: private-default}]
+                """);
+            var hash = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(Files.readAllBytes(settings)));
+            store.db.update("insert into mcp_publication values (?, ?, ?, '/live/boundary','261218A','Live Boundary',?)",
+                id, id, McpOAuthTest.CLIENT, hash);
             var config = Files.writeString(tls.resolve("openssl.cnf"), """
                 [req]
                 distinguished_name=dn
@@ -199,7 +240,7 @@ class McpBrowserTest {
                 if (process.isAlive()) process.destroyForcibly();
             }
         } finally {
-            db.execute("drop table oauth2_authorization_consent, oauth2_authorization, oauth2_registered_client");
+            limits.delete("mcp:" + LIMIT_NAMESPACE + ":status");
         }
     }
 }
