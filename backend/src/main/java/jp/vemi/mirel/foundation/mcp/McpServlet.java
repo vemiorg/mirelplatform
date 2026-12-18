@@ -35,7 +35,7 @@ public final class McpServlet extends HttpServlet {
         this.limiter = Objects.requireNonNull(limiter);
         this.authenticationFailure = Objects.requireNonNull(authenticationFailure);
         var mapper = new JacksonMcpJsonMapper(new ObjectMapper());
-        transport = HttpServletStatelessServerTransport.builder().messageEndpoint("/mcp")
+        transport = HttpServletStatelessServerTransport.builder().messageEndpoint("/mcp").maxRequestSize(65536)
             .jsonMapper(mapper)
             .contextExtractor(req -> McpTransportContext.create(Map.of("actor", req.getAttribute(ACTOR))))
             .build();

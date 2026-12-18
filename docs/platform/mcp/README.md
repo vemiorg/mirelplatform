@@ -43,7 +43,7 @@ flowchart LR
 
 ### 認可サーバーの実証範囲
 
-Spring Authorization Server をコンパイルと試験時だけ追加する。試験用の発行元は複数テナントで一つの MCP リソースを扱う。
+Spring Authorization Server は実行用 JAR に含める。MCP を有効にした発行元は複数テナントで一つの MCP リソースを扱う。
 
 1. 未認証の POST に 401 と `WWW-Authenticate` を返す。クライアントは [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) のメタデータ、認可サーバーのメタデータの順で取得する。リソースと発行元の URL は設定値に固定する。
 2. 管理側で登録した公開クライアントに Authorization Code と PKCE S256 を要求する。ログイン後に利用者が promarker:read に同意する。認可要求とコード交換の両方で resource が登録値と一致することを確認する。
@@ -62,7 +62,7 @@ Spring Authorization Server をコンパイルと試験時だけ追加する。�
 
 ### ブラウザーでの同意と解除
 
-[McpWeb](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpWeb.java) は認可サーバー専用の SecurityFilterChain を構成する。通常起動時は登録しない。結合試験では認可画面を優先順位 1、MCP サーブレットを 2 にして Web のゲスト設定と同時に起動する。フロントと発行元は同一オリジン、バックエンドのコンテキストパスは /mipla2 とする。MCP のツール呼び出し自体は引き続き Bearer のみを受け付ける。
+[McpWeb](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpWeb.java) は認可サーバー専用の SecurityFilterChain を構成する。既定では登録しない。結合試験では認可画面を優先順位 1、MCP サーブレットを 2 にして Web の API 認証を有効にして起動する。MCP_TEST_API_ENABLED=false でゲストモードも検証できる。フロントと発行元は同一オリジン、バックエンドのコンテキストパスは /mipla2 とする。MCP のツール呼び出し自体は引き続き Bearer のみを受け付ける。
 
 1. `GET /oauth2/authorize` で登録済みクライアント、コールバック、resource、読み取りスコープ、PKCE を確認し、所属と利用資格を満たすテナントを表示する。利用者が選択して POST する。同意済みならコード発行に進む。
 2. 初回は `GET /mcp/consent` で保存済み申請の state からクライアントとテナントを取得する。許可・拒否の POST では Cookie で再認証し、申請の主体・テナント・クライアントとの一致を確認する。拒否すると access_denied と元の state が返る。
@@ -78,11 +78,48 @@ MockMvc ではフォームの hidden 値とセッションを引き継ぎ、許�
 - Web のアクセス・更新 Cookie は発行と削除の両方で Secure、HttpOnly、SameSite=Lax、Path=/ に統一する。通常の HTTP ホストでは Cookie が送られないため開発環境も HTTPS を推奨する。cloud ではセッション Cookie にも Secure を設定する。
 - Spring の JDBC 保存処理は行が存在しない場合に新規作成する。[McpJdbcGrants](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpJdbcGrants.java) はトークン保存時に PostgreSQL の対象行をロックし、解除済みの行の再作成と使用済みコードでの二重発行を拒否する。競合試験は別スレッドでコードを読み、解除のコミット後に保存を再開して invalid_grant と行の不在を確認する。
 
+### 読み取り専用の起動設定
+
+[McpConfiguration](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpConfiguration.java) は `MIREL_MCP_ENABLED=true` のときだけ有効になる。既定では MCP 用の OAuth エンドポイント、サーブレット、接続プール、定期削除を作らない。設定を変更したときは再起動する。本番の有効化前に隔離環境で以下を検証する。
+
+1. 専用 PostgreSQL にスキーマ所有者で接続し、リポジトリルートから次を一度だけ実行する。空のスキーマを新設するための手順で、既存の同名スキーマがあれば失敗してロールバックする。既存スキーマを削除して再実行しない。
+
+```sh
+psql -X --single-transaction -v ON_ERROR_STOP=1 \
+  -f backend/src/main/resources/mcp/bootstrap.sql \
+  -f backend/src/main/resources/mcp/postgresql.sql
+```
+
+2. 実行ロールに mirel_mcp の USAGE、oauth2_registered_client の SELECT と INSERT、oauth2_authorization と oauth2_authorization_consent の SELECT、INSERT、UPDATE、DELETE、mcp_publication の SELECT を付与する。公開許可の編集には別の管理ロールを使う。
+3. 下表の環境変数を配備先で設定する。起動時にクライアントを登録し、再起動時には同じ登録 ID を使用する。同時に有効なクライアントは 1 件。リダイレクト先を変える場合は新しい ID を採番し、旧 ID の同意を引き継がない。
+4. 利用者とテナントの所属、対象資産の利用権、クライアントを管理者が確認し、明示的に許可した版のみ登録する。最後に Redis で受付を有効にする。停止時は Redis の受付を止め、全経路を閉じる場合は起動設定も無効にして再起動する。
+
+| 環境変数 | 値 |
+| --- | --- |
+| MIREL_MCP_ISSUER | 例 `https://mirel.example.org/mipla2`。パスはサーブレットコンテキストと一致させる |
+| MIREL_MCP_JWKS | 専用の秘密 JWK Set ファイルの絶対パス。秘密管理基盤から読み取り専用でマウントし、Web 公開領域に置かない。各ノードの再起動で再読込 |
+| MIREL_MCP_DB_URL、MIREL_MCP_DB_USER、MIREL_MCP_DB_PASSWORD | 専用の PostgreSQL JDBC URL、ロール、秘密管理基盤からのパスワード。別ホストへの接続では証明書を検証する |
+| MIREL_MCP_CLIENT_ID、MIREL_MCP_CLIENT_REDIRECT | 登録する公開クライアントの ID と完全一致の HTTPS コールバック。ローカル CLI はループバック IP への HTTP も可 |
+| MIREL_MCP_NAMESPACE | Redis 用の環境固有名。英数字、ハイフン、アンダースコアの 1〜64 文字 |
+| MIREL_MCP_LIMIT_PEER、MIREL_MCP_LIMIT_TENANT、MIREL_MCP_LIMIT_SUBJECT、MIREL_MCP_LIMIT_CLIENT | 任意。60 秒あたりの初期上限は順に 60、30、15、10 |
+
+#### ProMarker の公開許可
+
+既存の mste_stencil はテナントや所有者を持たない。[PublishedStencils](../../../backend/src/main/java/jp/vemi/mirel/apps/mste/mcp/PublishedStencils.java) は本人の所属確認に加えて専用テーブルを呼び出しごとに参照する。公開許可は Web 側の権限と自動同期しない。資産の利用権を変更する前に該当の許可を削除する。以下は psql 変数に確認済みの値を設定した場合の例。sha256 は承認した stencil-settings.yml のバイト列から求めた小文字の 16 進数。
+
+```sql
+insert into mirel_mcp.mcp_publication
+    (tenant_id, subject_id, client_id, stencil_id, serial, stencil_name, settings_sha256)
+values (:'tenant', :'subject', :'client', :'id', :'serial', :'name', :'sha256');
+```
+
+検索は許可された候補の先頭 50 件を ID と版の順に検証する。ProMarker の解決順で見つかった定義が 64 KiB 以内で、ハッシュ・ID・版・名称が一致したものだけを返す。詳細取得は入力 ID、名前、型、必須指定に限定する。初期値やファイルの内容は返さない。許可が 0 件の場合はツール一覧が空になる。生成・更新操作は提供しない。
+
 ### 公開前の運用手順
 
 **署名鍵**　[McpSigningKeys](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpSigningKeys.java) には専用の RSA 鍵セットを渡す。署名用秘密鍵は 1 本、検証には旧公開鍵も使える。鍵ごとに異なる kid を割り当て、RS256、2048 ビット以上に限定する。切替時は新公開鍵を全ノードへ先に配布し、新秘密鍵と旧公開鍵の組に replace する。旧鍵の最終発行から 5 分と時計差の余裕を置いて旧公開鍵を外す。漏えい時は即時に外す。更新前に鍵ペアの署名と検証を行い、失敗時は現行セットを保持する。運用鍵の調達、配布、複数ノードでの切替は配備環境で確認する。
 
-**認可情報**　専用 PostgreSQL スキーマに Spring Authorization Server の登録、委任、同意の各テーブルを作成する。blob は text、timestamp は timestamptz に変更し、[追加 DDL](../../../backend/src/main/resources/mcp/postgresql.sql) を適用する。既存の平文データは持ち込まず再認可する。認可コードとアクセストークンは SHA-256 の照合値を保存する。state、利用者、テナント、認可メタデータは残るため、DB とバックアップの暗号化・権限分離・ログ除外も行う。同意待ちの申請は 5 分で無効になる。定期処理から McpJdbcGrants.purgeExpired を 1 回 1〜1000 件で呼び、残件は次のバッチで削除する。継続中の同意は削除しない。定期実行はまだ未登録。
+**認可情報**　専用 PostgreSQL スキーマに Spring Authorization Server の登録、委任、同意の各テーブルを作成する。blob は text、timestamp は timestamptz に変更し、[追加 DDL](../../../backend/src/main/resources/mcp/postgresql.sql) を適用する。既存の平文データは持ち込まず再認可する。認可コードとアクセストークンは SHA-256 の照合値を保存する。state、利用者、テナント、認可メタデータは残るため、DB とバックアップの暗号化・権限分離・ログ除外も行う。同意待ちの申請は 5 分で無効になる。有効化した各ノードは起動から一定時間後に最大 500 件を削除し、処理終了後に同じ間隔で繰り返す。MIREL_MCP_CLEANUP_SECONDS の既定値は 60 秒で、1〜3600 秒を指定できる。継続中の同意は削除しない。
 
 **停止と制限**　[McpRateLimit](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpRateLimit.java) の Redis 名前空間は環境ごとに分ける。全インスタンスで共有する `mcp:<namespace>:status` が `enabled` の間だけ新規 POST を受け付ける。キーの削除または Redis 障害で 503 になる。実行中の操作は中断しない。接続元、テナント、テナント内の利用者とクライアントの順に固定時間窓で制限し、超過時は 429 と Retry-After を返す。各カウンターは独立して増加する。転送設定は信頼できるプロキシに限定し、接続元が全員同じにならないことを確認する。
 
@@ -121,12 +158,12 @@ MIREL#3485 の専用版は比較用に保持する。入力検査と互換テス
 
 ## 読み取り実証の再現手順
 
-通常の mirel 起動ではサーブレットを登録しない。HTTP 結合試験が 127.0.0.1 の空きポートに Tomcat を起動し、終了時に停止する。公開アプリや実運用の認可サーバーには接続しない。
+既定ではサーブレットを登録しない。HTTP 結合試験が 127.0.0.1 の空きポートに Tomcat を起動し、終了時に停止する。公開アプリや実運用の認可サーバーには接続しない。
 
 | 実装・試験 | 観測できること | まだ保証しないこと |
 | --- | --- | --- |
 | [McpGateway](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpGateway.java) | 重複登録拒否、権限剥奪、引数制限、スレッド上のテナントの復元、監査項目の限定 | 組織カタログ、非同期処理、権限キャッシュ |
-| [McpServlet](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpServlet.java) | Java SDK 0.18.3 のステートレス HTTP、Origin・版・認証・受付制限、固定長 64 KiB までの JSON | 通常起動時の公開、チャンク転送、SSE、本番負荷での制限値 |
+| [McpServlet](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpServlet.java) | Java SDK 1.1.5 のステートレス HTTP、Origin・版・認証・受付制限、固定長 64 KiB までの JSON | 実配備先での公開、チャンク転送、SSE、本番負荷での制限値 |
 | [McpTokenVerifier](../../../backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpTokenVerifier.java) | 署名付きテスト JWT、発行元、単一の対象 URI、期限、主体、クライアント、テナント所属、退会・ゲストの拒否 | 運用鍵の更新、実ユーザーの所属変更と同意の連動 |
 | [McpPersistenceTest](../../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpPersistenceTest.java) | PostgreSQL の所属を照会し、ツール成功・拒否を mir_audit_log に保存して再読込。試験後はロールバック | 独立トランザクション、ログ保管・削除の運用 |
 | [ProMarkerReadTools](../../../backend/src/main/java/jp/vemi/mirel/apps/mste/mcp/ProMarkerReadTools.java) | 同梱の Hello World、Python Domain Boundary、Spring Boot Service の ID・版・入力 | 上書きレイヤー、親設定、組織ごとの公開資産、生成 |
@@ -151,7 +188,7 @@ sh gradlew --max-workers=2 :backend:test --rerun --tests 'jp.vemi.mirel.foundati
 
 ### 実ブラウザー試験
 
-[ブラウザー試験](../../../tools/mcp/check_browser.cjs) は既存フロントの Vite、Playwright、Edge、OpenSSL を使う。ワークスペースの依存をインストールし、既存 e2e 起動時の mir_mira_vector_store テーブルを用意した上記の使い捨て PostgreSQL に加えて専用 Redis を起動する。REDIS_HOST と REDIS_PORT を設定し、MCP_TEST_NODE に Node の絶対パスを指定する。MCP_TEST_DATABASE=disposable と併用し、Gradle の対象を `jp.vemi.mirel.foundation.mcp.McpBrowserTest` にする。テスト専用のランダムな利用者を作り、コールバックをブラウザー内で捕捉する。パスワード経由で許可・検索・解除し、別のブラウザーコンテキストで OTP を検証して再同意を拒否する。メール配送はテスト用の代替実装で受け取り、外部に送信しない。ゲストモードでも Cookie だけの検索と解除後の検索は 401、正しいトークンでのみ同梱サンプルの検索が成功する。運用中の DB、Redis、認可サーバーには接続しない。
+[ブラウザー試験](../../../tools/mcp/check_browser.cjs) は既存フロントの Vite、Playwright、Edge、OpenSSL を使う。ワークスペースの依存をインストールし、既存 e2e 起動時の mir_mira_vector_store テーブルを用意した上記の使い捨て PostgreSQL に加えて専用 Redis を起動する。REDIS_HOST と REDIS_PORT を設定し、MCP_TEST_NODE に Node の絶対パスを指定する。MCP_TEST_DATABASE=disposable と併用し、Gradle の対象を `jp.vemi.mirel.foundation.mcp.McpBrowserTest` にする。テスト専用のランダムな利用者を作り、コールバックをブラウザー内で捕捉する。パスワード経由で許可・検索・解除し、別のブラウザーコンテキストで OTP を検証して再同意を拒否する。メール配送はテスト用の代替実装で受け取り、外部に送信しない。両モードで Cookie だけの検索と解除後の検索は 401、正しいトークンでのみ一時ストレージの許可済みステンシルの検索と詳細取得が成功する。試験ごとに mirel_mcp スキーマが存在しない新規 DB を使う。運用中の DB、Redis、認可サーバーには接続しない。
 
 ### CLI 契約
 

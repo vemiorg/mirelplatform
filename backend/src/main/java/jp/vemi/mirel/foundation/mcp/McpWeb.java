@@ -268,7 +268,7 @@ public final class McpWeb extends OncePerRequestFilter {
     }
 
     private static String description(String client) {
-        return "<h2>" + escape(client) + "</h2><p>ProMarker のサンプル検索と入力項目の参照を許可します。"
+        return "<h2>" + escape(client) + "</h2><p>ProMarker で公開を許可されたステンシルの検索と入力項目の参照を許可します。"
             + "コード生成や変更はできません。</p>";
     }
 
