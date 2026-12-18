@@ -23,6 +23,7 @@ export interface StencilFile {
 export interface StencilConfig {
   useCase?: string | null;
   icon?: string | null;
+  tags?: string[] | null;
   id: string;
   name: string;
   categoryId: string;
@@ -88,6 +89,7 @@ export interface VersionInfo {
 export interface StencilListItem {
   useCase?: string | null;
   icon?: string | null;
+  tags?: string[] | null;
   id: string;
   name: string;
   categoryId: string;
@@ -106,6 +108,7 @@ export interface StencilCategory {
 }
 
 export interface ListStencilsResponse {
+  mcp?: {enabled:false} | {enabled:true; resource:string; scopes:string[]};
   categories: StencilCategory[];
   stencils: StencilListItem[];
 }

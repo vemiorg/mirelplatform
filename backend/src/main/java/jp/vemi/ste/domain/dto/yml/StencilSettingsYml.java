@@ -60,6 +60,7 @@ public class StencilSettingsYml {
       /** Explorer path (slash separated) and optional icon key. */
       protected String useCase;
       protected String icon;
+      protected List<String> tags;
     }
 
     /**

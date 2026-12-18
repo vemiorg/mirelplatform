@@ -180,6 +180,8 @@ public class StencilEditorServiceImp implements StencilEditorService {
                 .description((String) configData.get("description"))
                 .useCase((String) configData.get("useCase"))
                 .icon((String) configData.get("icon"))
+                .tags(configData.get("tags") instanceof List<?> tags
+                        ? tags.stream().filter(String.class::isInstance).map(String.class::cast).toList() : null)
                 .build();
     }
 
@@ -375,6 +377,7 @@ public class StencilEditorServiceImp implements StencilEditorService {
                         stencil.put("description", latest.getDescription() != null ? latest.getDescription() : "");
                         stencil.put("useCase", latest.getUseCase());
                         stencil.put("icon", latest.getIcon());
+                        stencil.put("tags", latest.getTags());
                         stencil.put("versionCount", versions.stream().map(Config::getSerial).distinct().count());
                         return stencil;
                     })

@@ -41,4 +41,5 @@ public class StencilConfigDto {
     private String description;
     private String useCase;
     private String icon;
+    private java.util.List<String> tags;
 }

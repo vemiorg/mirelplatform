@@ -1,3 +1,4 @@
+import { tagOptions, tagsOf, uniqueTags, withTags } from './tags';
 import { describe, it, expect } from 'vitest';
 import { isBundledIcon } from './bundledIcon';
 import { browseLevel, browse, preferenceKey, getUseCasePath } from './catalog';
@@ -95,5 +96,28 @@ describe('catalog', () => {
       { path: 'b', text: null },
       { path: 'big', text: null },
     ]);
+  });
+});
+
+describe('stencil tags', () => {
+  const rows = [{ ...a, tags: ['Java', 'Spring Boot', 'ＪＡＶＡ'] }, { ...b, tags: ['java', 'API'] }, c];
+  it('deduplicates normalized tags and supports intersecting tags and scoped search', () => {
+    expect(uniqueTags([' Java ', 'java', '', 'Ｊａｖａ', 'C#', 'C++'])).toEqual(['Java', 'C#', 'C++']);
+    expect(tagOptions(rows)[0]).toEqual({ name: 'Java', count: 2 });
+    expect(withTags(rows, ['JAVA', 'api'])).toEqual([rows[1]]);
+    expect(browse(rows, ['開発'], 'spring boot').items).toEqual([rows[0]]);
+    expect(browseLevel(withTags(rows, ['Java']), [], '', true).folders).toEqual([]);
+  });
+  it('keeps explicitly removed defaults empty and writes tags to the revision', () => {
+    const id = '/samples/python-boundary';
+    expect(tagsOf({ id })).toContain('Python');
+    expect(tagsOf({ id, tags: [] })).toEqual([]);
+    const config = { ...a, serial: '260101A', tags: ['Go', 'API'] };
+    const source = makeRequest(config);
+    const settings = (files: typeof source.files) =>
+      parse(files.find((f) => f.path === 'stencil-settings.yml')!.content).stencil.config;
+    expect(settings(source.files).tags).toEqual(config.tags);
+    expect(settings(makeRequest({ ...config, tags: [] }, source.files).files).tags).toEqual([]);
+    expect(settings(source.files).tags).toEqual(config.tags);
   });
 });

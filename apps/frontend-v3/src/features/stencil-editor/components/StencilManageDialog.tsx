@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, toast } from '@mirel/ui';
 import { useAuthStore } from '@/stores/authStore';
-import { ImagePlus } from 'lucide-react';
+import { tagsOf, tagKey, uniqueTags } from '@/features/promarker/utils/tags';
+import { ImagePlus, X, Plus } from 'lucide-react';
 import { bundleIcon, isBundledIcon } from '@/features/promarker/utils/bundledIcon';
 import { icons } from '@/features/promarker/utils/icons';
 import { Glyph } from '@/features/promarker/components/Explorer';
@@ -15,10 +16,11 @@ interface Props {
   item?: StencilListItem;
   copy?: boolean;
   categories: StencilCategory[];
+  suggestions?: string[];
   onClose: () => void;
   onSaved: (id: string, serial: string) => void;
 }
-export function StencilManageDialog({ item, copy, categories, onClose, onSaved }: Props) {
+export function StencilManageDialog({ item, copy, categories, suggestions = [], onClose, onSaved }: Props) {
   const creating = !item || !!copy;
   const user = useAuthStore((s) => s.user?.username);
   const [name, setName] = useState((item?.name || '') + (copy ? ' のコピー' : ''));
@@ -27,6 +29,13 @@ export function StencilManageDialog({ item, copy, categories, onClose, onSaved }
   const [description, setDescription] = useState(item?.description || '');
   const [path, setPath] = useState(item ? getUseCasePath(item).join('/') : '');
   const [icon, setIcon] = useState(item ? iconKey(item) : 'code');
+  const [tags, setTags] = useState(item ? tagsOf(item) : []);
+  const [draft, setDraft] = useState('');
+  const combined = uniqueTags([...tags, ...draft.split(/[,、，]/)]);
+  const add = () => {
+    setTags(combined);
+    setDraft('');
+  };
   const upload = useRef<HTMLInputElement>(null);
   const [converting, convert] = useState(false);
   const [custom, setCustom] = useState(isBundledIcon(icon) ? icon : '');
@@ -54,6 +63,7 @@ export function StencilManageDialog({ item, copy, categories, onClose, onSaved }
         lastUpdateUser: user || '',
         description,
         icon,
+        tags: combined,
         useCase: path
           .split('/')
           .map((s) => s.trim())
@@ -136,6 +146,53 @@ export function StencilManageDialog({ item, copy, categories, onClose, onSaved }
               onChange={(e) => setPath(e.target.value)}
             />
           </label>
+          <fieldset disabled={busy}>
+            <legend>タグ</legend>
+            <div className="pm-edit-tags">
+              {tags.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className="pm-tag"
+                  aria-label={t + ' を削除'}
+                  onClick={() => setTags(tags.filter((v) => v !== t))}
+                >
+                  {t}
+                  <X size={13} />
+                </button>
+              ))}
+              <input
+                aria-label="タグを追加"
+                list="pm-known-tags"
+                placeholder="Java, Spring Boot"
+                maxLength={120}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    add();
+                  }
+                }}
+              />
+              <datalist id="pm-known-tags">
+                {suggestions
+                  .filter((name) => !tags.some((t) => tagKey(t) === tagKey(name)))
+                  .map((name) => (
+                    <option value={name} key={name} />
+                  ))}
+              </datalist>
+              <button
+                type="button"
+                className="pm-ico"
+                aria-label="タグを確定"
+                disabled={!draft.trim()}
+                onClick={add}
+              >
+                <Plus />
+              </button>
+            </div>
+          </fieldset>
           <fieldset disabled={busy || converting}>
             <legend>アイコン</legend>
             <div className="pm-icons">

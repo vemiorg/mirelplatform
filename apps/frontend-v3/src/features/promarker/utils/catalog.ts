@@ -1,3 +1,4 @@
+import { tagsOf } from './tags';
 import type { StencilListItem } from '@/features/stencil-editor/types';
 
 // Older bundled revisions must remain byte-identical for pinned MCP publications.
@@ -21,7 +22,15 @@ export function browse(all: StencilListItem[], path: string[], query: string) {
   const items = all.filter((item) => {
     const tags = getUseCasePath(item);
     if (path.some((segment, i) => tags[i] !== segment)) return false;
-    const haystack = [item.name, item.id, item.description, item.categoryName, item.latestSerial, ...tags]
+    const haystack = [
+      item.name,
+      item.id,
+      item.description,
+      item.categoryName,
+      item.latestSerial,
+      ...tags,
+      ...tagsOf(item),
+    ]
       .join(' ')
       .normalize('NFKC')
       .toLowerCase();
@@ -41,9 +50,9 @@ export const editorUrl = (id: string, serial: string, mode: 'view' | 'edit') =>
   '/promarker/editor' + id + '/' + serial + '?mode=' + mode;
 
 // null selects a flat list. A search includes every descendant of the active folder.
-export function browseLevel(source: StencilListItem[], path: string[] | null, query: string) {
+export function browseLevel(source: StencilListItem[], path: string[] | null, query: string, flat = false) {
   const { items, folders } = browse(source, path ?? [], query);
-  if (!path || query.trim()) return { items, folders: [] };
+  if (flat || !path || query.trim()) return { items, folders: [] };
   const children = new Map<string, Set<string>>();
   const direct = items.filter((item) => {
     const tags = getUseCasePath(item);

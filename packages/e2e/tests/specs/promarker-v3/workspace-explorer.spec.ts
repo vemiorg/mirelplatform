@@ -123,3 +123,61 @@ test('keeps bundled PNGs across a revision and falls back to a preset on the lat
   await page.locator('[role="option"][aria-selected="false"]').first().click();
   await expect(page.getByTestId('stencil-info').locator('img')).toHaveJSProperty('naturalWidth', 64);
 });
+
+test('saves custom tags and filters the catalog and management views by intersection', async ({ page }) => {
+  const slug = 'tags-' + Date.now();
+  await page.getByTestId('manage-stencils-btn').click();
+  await page.getByRole('button', { name: '新規作成' }).click();
+  await page.getByLabel('ステンシル名', { exact: true }).fill(slug);
+  await page.getByLabel('ステンシル ID', { exact: true }).fill(slug);
+  const input = page.getByLabel('タグを追加');
+  await input.fill('Python, ＰＹＴＨＯＮ');
+  await input.press('Enter');
+  await expect(page.getByRole('button', { name: 'Python を削除' })).toHaveCount(1);
+  await input.fill(slug);
+  await page.getByRole('button', { name: '作成して編集' }).click();
+  await page.getByTitle('一覧へ戻る').click();
+  const select = async (name: string) => {
+    await page.getByRole('button', { name: 'タグで絞り込み' }).click();
+    const popup = page.getByRole('dialog');
+    await popup.getByLabel('タグを検索').fill(name);
+    await popup.getByText(name, { exact: true }).click();
+    await page.keyboard.press('Escape');
+  };
+  await select(slug);
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await page.getByText('設定・改版', { exact: true }).click();
+  await expect(page.getByRole('button', { name: slug + ' を削除' })).toBeVisible();
+  await page.getByRole('button', { name: 'キャンセル' }).click();
+  await page.goto('/promarker');
+  await select('Python');
+  await expect(page.getByText('Python Domain Boundary', { exact: true })).toBeVisible();
+  await select(slug);
+  await expect(page.locator('.pm-entry')).toHaveCount(1);
+  await page.getByRole('button', { name: slug + ' を解除' }).click();
+  await expect(page.getByText('Python Domain Boundary', { exact: true })).toBeVisible();
+});
+test('MCP entry uses the selected revision and the configured resource', async ({ page }) => {
+  await page.route('**/apps/mste/editor/list', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.data.mcp = { enabled: true, resource: 'https://example.org/mipla2/mcp', scopes: ['promarker:read'] };
+    await route.fulfill({ response, json });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: '一覧', exact: true }).click();
+  await page.getByText('Python Domain Boundary', { exact: true }).click();
+  await page.getByRole('button', { name: 'MCP', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('promarker_describe');
+  await expect(dialog).toContainText('/samples/python-boundary');
+  await expect(dialog).toContainText('261218A');
+  await expect(dialog.getByRole('link', { name: '接続を管理' })).toHaveAttribute(
+    'href',
+    'https://example.org/mipla2/mcp/connections',
+  );
+  await page.keyboard.press('Escape');
+  await page.getByTestId('manage-stencils-btn').click();
+  await page.getByRole('button', { name: 'MCP', exact: true }).click();
+  await expect(dialog).toContainText('promarker_search');
+});

@@ -29,6 +29,7 @@ import jp.vemi.mirel.apps.mste.domain.dto.SaveStencilParameter;
 import jp.vemi.mirel.apps.mste.domain.dto.SaveStencilResult;
 import jp.vemi.mirel.apps.mste.domain.dto.StencilVersionDto;
 import jp.vemi.mirel.apps.mste.domain.service.StencilEditorService;
+import jp.vemi.mirel.foundation.mcp.McpResourceMetadata;
 import jp.vemi.mirel.foundation.web.api.dto.ApiRequest;
 import jp.vemi.mirel.foundation.web.api.dto.ApiResponse;
 
@@ -42,6 +43,9 @@ public class StencilEditorController {
 
     @Autowired
     private StencilEditorService stencilEditorService;
+
+    @Autowired(required = false)
+    private McpResourceMetadata mcp;
 
     @GetMapping("/list")
     @Operation(
@@ -62,6 +66,13 @@ public class StencilEditorController {
         @org.springframework.web.bind.annotation.RequestParam(required = false) String categoryId
     ) {
         ApiResponse<Map<String, Object>> response = stencilEditorService.listStencils(categoryId);
+        if (response.getData() != null) {
+            // Advertise configured public URLs only. Publication and grants remain per client.
+            var data = new java.util.LinkedHashMap<>(response.getData());
+            data.put("mcp", mcp == null ? Map.of("enabled", false)
+                    : Map.of("enabled", true, "resource", mcp.resource(), "scopes", mcp.scopes()));
+            response.setData(data);
+        }
         return new ResponseEntity<>(response, HttpStatus.OK);
     }
 

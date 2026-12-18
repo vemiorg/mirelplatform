@@ -14,6 +14,9 @@ import {
   GitCompareArrows,
 } from 'lucide-react';
 import { toast } from '@mirel/ui';
+import { McpAccess } from '@/features/promarker/components/McpAccess';
+import { TagFilter, TagList } from '@/features/promarker/components/Tags';
+import { tagOptions, tagsOf, withTags } from '@/features/promarker/utils/tags';
 import { useCatalog } from '@/features/promarker/hooks/useCatalog';
 import { browse, editorUrl, iconKey, getUseCasePath, workspaceUrl } from '@/features/promarker/utils/catalog';
 import { Glyph, Favorite } from '@/features/promarker/components/Explorer';
@@ -79,7 +82,9 @@ export function StencilListPage() {
   const [starred, star] = useState(false);
   const [order, sort] = useState('更新順');
   const [dialog, manage] = useState<{ item?: StencilListItem; copy?: boolean }>();
-  const rows = browse(catalog.stencils, [], q).items.filter(
+  const [tags, setTags] = useState<string[]>([]);
+  const options = tagOptions(catalog.stencils);
+  const rows = browse(withTags(catalog.stencils, tags), [], q).items.filter(
     (item) => (!category || item.categoryId === category) && (!starred || catalog.stars.includes(item.id)),
   );
   rows.sort((a, b) =>
@@ -97,6 +102,7 @@ export function StencilListPage() {
         </button>
         <h1>ステンシル管理</h1>
         <div className="pm-tools">
+          <McpAccess catalog={catalog} />
           <button className="pm-ico" title="一覧を更新" onClick={catalog.refresh}>
             <RefreshCw />
           </button>
@@ -137,6 +143,7 @@ export function StencilListPage() {
           お気に入り
         </button>
       </div>
+      <TagFilter options={tagOptions(rows)} tags={tags} setTags={setTags} />
       {catalog.status === 'loading' ? (
         <p>読み込み中…</p>
       ) : catalog.status === 'failed' ? (
@@ -151,6 +158,7 @@ export function StencilListPage() {
                 <div>
                   <small>{getUseCasePath(item).join(' / ')}</small>
                   <h2>{item.name}</h2>
+                  <TagList tags={tagsOf(item)} />
                 </div>
                 <Favorite catalog={catalog} item={item} />
                 <code>{item.latestSerial}</code>
@@ -197,6 +205,7 @@ export function StencilListPage() {
         <StencilManageDialog
           {...dialog}
           categories={catalog.categories}
+          suggestions={options.map((o) => o.name)}
           onClose={() => manage(undefined)}
           onSaved={(id, serial) => {
             manage(undefined);

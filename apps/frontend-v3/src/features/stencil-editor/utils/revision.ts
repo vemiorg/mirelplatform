@@ -52,6 +52,7 @@ export function makeRequest(
     ] as const) {
       doc.setIn(['stencil', 'config', key], config[key] ?? '');
     }
+    if (config.tags != null) doc.setIn(['stencil', 'config', 'tags'], config.tags);
     return { ...file, content: doc.toString({ lineWidth: 0 }) };
   });
   return { stencilId: config.id, serial: config.serial, files, config, createOnly };

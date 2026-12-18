@@ -208,18 +208,34 @@ class ProMarkerContractTest {
         try (var entries = Files.list(dir)) { assertEquals(1,entries.count()); }
     }
 
-    @Test void catalogExposesUseCaseAndIconForDiscovery() throws Exception {
+    @Test void catalogExposesTagsUseCaseAndIconForDiscovery() throws Exception {
         var service = new jp.vemi.mirel.apps.mste.domain.service.StencilEditorServiceImp();
         ReflectionTestUtils.setField(service, "storageService", mock(jp.vemi.framework.storage.StorageService.class));
         var folder = Files.createDirectories(root.resolve("user/apps/leaf/261218A"));
         Files.writeString(folder.resolve("stencil-settings.yml"),
                 "stencil: {config: {id: /apps/leaf, name: Leaf, categoryId: /apps, "
-                + "icon: leaf, useCase: アプリ開発/バックエンド/サービス層}}");
+                + "icon: leaf, tags: [Java, Spring Boot], useCase: アプリ開発/バックエンド/サービス層}}");
         var result = service.listStencils("/apps").getData();
         var catalog = (List<?>) result.get("stencils");
         var item = (Map<?, ?>) catalog.get(0);
         assertEquals("アプリ開発/バックエンド/サービス層", item.get("useCase"));
         assertEquals("leaf", item.get("icon"));
+        assertEquals(List.of("Java","Spring Boot"), item.get("tags"));
+    }
+
+    @Test void catalogAdvertisesOnlyConfiguredMcpResourceAndScopes() {
+        var controller = new StencilEditorController();
+        var service = mock(StencilEditorService.class);
+        ReflectionTestUtils.setField(controller, "stencilEditorService", service);
+        var response = new jp.vemi.mirel.foundation.web.api.dto.ApiResponse<Map<String,Object>>();
+        response.setData(Map.of("stencils", List.of()));
+        when(service.listStencils(null)).thenReturn(response);
+        assertEquals(Map.of("enabled", false), controller.listStencils(null).getBody().getData().get("mcp"));
+        var resource = "https://example.org/mipla2/mcp";
+        ReflectionTestUtils.setField(controller, "mcp", new jp.vemi.mirel.foundation.mcp.McpResourceMetadata(
+                resource, "https://example.org/mipla2"));
+        assertEquals(Map.of("enabled",true,"resource",resource,"scopes", List.of("promarker:read")),
+                controller.listStencils(null).getBody().getData().get("mcp"));
     }
 
     @Test void createOnlyRejectsAnExistingIdWithoutPublishingAnotherRevision() throws Exception {

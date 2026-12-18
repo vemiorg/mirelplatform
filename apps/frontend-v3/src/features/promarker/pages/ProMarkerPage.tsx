@@ -19,6 +19,9 @@ import { useReloadStencilMaster } from '../hooks/useReloadStencilMaster';
 import { useParameterForm } from '../hooks/useParameterForm';
 import { useExplorer } from '../hooks/useExplorer';
 import { useCatalog } from '../hooks/useCatalog';
+import { McpAccess } from '../components/McpAccess';
+import { tagsOf } from '../utils/tags';
+import { TagList } from '../components/Tags';
 import { RevisionPicker } from '../components/RevisionPicker';
 import { ParameterFields } from '../components/ParameterFields';
 import { JsonEditor } from '../components/JsonEditor';
@@ -216,6 +219,7 @@ export function ProMarkerPage() {
         </h1>
         <div className="pm-tools">
           {!serial && jsonButton}
+          <McpAccess catalog={catalog} id={id} serial={serial} />
           <button
             className="pm-ico"
             title="マスタをリロード"
@@ -264,6 +268,7 @@ export function ProMarkerPage() {
                     ))}
                 </div>
                 <h2>{config?.name || item?.name || id}</h2>
+                {current && <TagList tags={tagsOf(current)} />}
               </div>
               <RevisionPicker
                 serials={serials}

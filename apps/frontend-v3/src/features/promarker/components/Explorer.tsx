@@ -1,3 +1,5 @@
+import { TagFilter, TagList } from './Tags';
+import { tagsOf } from '../utils/tags';
 import { views, type useExplorer } from '../hooks/useExplorer';
 import {
   Star,
@@ -64,7 +66,7 @@ export function Explorer({
   onSelect: (item: StencilListItem) => void;
   disabled: boolean;
 }) {
-  const { path, setPath, q, search, tab, choose, items, folders } = filters;
+  const { path, setPath, q, search, tab, choose, items, folders, tags, setTags, options } = filters;
   const results = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const panel = results.current;
@@ -85,7 +87,8 @@ export function Explorer({
       <div className="pm-find">
         <h2>
           <Layers3 size={17} />
-          ステンシル<span className="pm-count">{catalog.stencils.length}</span>
+          ステンシル
+          <span className="pm-count">{filters.count}</span>
         </h2>
         <div className="pm-search">
           <Search size={16} />
@@ -115,6 +118,7 @@ export function Explorer({
           );
         })}
       </div>
+      <TagFilter options={options} tags={tags} setTags={setTags} />
       {catalog.status === 'loading' ? (
         <p>読み込み中…</p>
       ) : catalog.status === 'failed' ? (
@@ -166,6 +170,7 @@ export function Explorer({
                   <span>
                     <strong>{item.name}</strong>
                     <small>{getUseCasePath(item).join(' / ')}</small>
+                    <TagList tags={tagsOf(item)} />
                     <span className="pm-desc">{item.description}</span>
                   </span>
                 </button>
@@ -181,10 +186,11 @@ export function Explorer({
                 className="pm-btn"
                 onClick={() => {
                   search('');
-                  if (!q.trim()) choose('一覧');
+                  if (tags.length) setTags([]);
+                  else if (!q.trim()) choose('一覧');
                 }}
               >
-                {q.trim() ? '検索をクリア' : '一覧へ'}
+                {tags.length ? '絞り込みを解除' : q.trim() ? '検索をクリア' : '一覧へ'}
               </button>
             </div>
           )}
