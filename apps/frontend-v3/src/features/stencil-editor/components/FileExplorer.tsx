@@ -58,7 +58,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
       parts.forEach((part, index) => {
         const isLastPart = index === parts.length - 1;
-        const currentPath = '/' + parts.slice(0, index + 1).join('/');
+        const currentPath = parts.slice(0, index + 1).join('/');
 
         if (isLastPart) {
           // ファイルノード
@@ -231,7 +231,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
     }
 
     const parentPath = node.path.substring(0, node.path.lastIndexOf('/'));
-    const newPath = parentPath + '/' + newName;
+    const newPath = parentPath ? parentPath + '/' + newName : newName;
 
     onFileRename?.(node.path, newPath);
     setRenamingPath(null);

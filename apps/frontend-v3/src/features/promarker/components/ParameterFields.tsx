@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   Badge,
   Card,
@@ -47,7 +47,7 @@ export function ParameterFields({
     return null;
   }
 
-  const parameterCountLabel = useMemo(() => `${parameters.length} 項目`, [parameters.length]);
+  const parameterCountLabel = `${parameters.length} 項目`;
 
   return (
     <Card className="h-fit" data-testid="parameter-section">
@@ -115,6 +115,21 @@ export function ParameterFields({
                       </FormHelper>
                     )}
                   </div>
+                ) : param.valueType === 'select' && param.options?.length ? (
+                  <select
+                    id={`param-${param.id}`}
+                    data-testid={`param-${param.id}`}
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    disabled={disabled}
+                    aria-invalid={hasError}
+                    {...register(param.id)}
+                  >
+                    <option value="">選択してください</option>
+                    {param.options.map(option => {
+                      const { value, text } = typeof option === 'string' ? { value: option, text: option } : option;
+                      return <option key={value} value={value}>{text ?? value}</option>;
+                    })}
+                  </select>
                 ) : (
                   <Input
                     id={`param-${param.id}`}

@@ -37,25 +37,26 @@ export function FileUploadButton({
         return
       }
 
-      if (result.data) {
-        const { uuid, fileName } = result.data
-        onFileUploaded(parameterId, uuid, fileName)
-
-        toast({
-          ...toastMessages.fileUploadSuccess,
-          description: `ファイル "${fileName}" をアップロードしました`,
-        })
+      // Current API returns {uuid, fileName}. Older endpoints used [{fileId, name}].
+      const entry = Array.isArray(result.data) ? result.data[0] : result.data
+      const uuid = entry?.uuid ?? entry?.fileId
+      const fileName = entry?.fileName ?? entry?.name ?? file.name
+      if (typeof uuid !== 'string' || !uuid.trim()) {
+        throw new Error('ファイルIDを取得できませんでした')
       }
+      onFileUploaded(parameterId, uuid, fileName)
+
+      toast({
+        ...toastMessages.fileUploadSuccess,
+        description: `ファイル "${fileName}" をアップロードしました`,
+      })
     } catch (error) {
       toast({
         ...toastMessages.fileUploadError,
         description: error instanceof Error ? error.message : toastMessages.fileUploadError.description,
       })
-    }
-
-    // Reset file input
-    if (fileInputRef.current) {
-      fileInputRef.current.value = ''
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
 

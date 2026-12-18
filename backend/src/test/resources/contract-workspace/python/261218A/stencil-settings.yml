@@ -1,0 +1,17 @@
+stencil:
+  config:
+    id: /workspace/python
+    categoryId: /workspace
+    categoryName: Workspace
+    serial: 261218A
+    name: Python import boundary
+  dataElement:
+    - id: forbidden
+  dataDomain:
+    - id: forbidden
+      name: 禁止するトップレベルモジュール
+      type: text
+      value: sqlite3
+      validation:
+        required: true
+        pattern: '^[a-z][a-z0-9_]*$'

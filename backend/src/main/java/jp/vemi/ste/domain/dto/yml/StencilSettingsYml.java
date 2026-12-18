@@ -110,6 +110,14 @@ public class StencilSettingsYml {
     return mergeStencilDeAndDd(this.getStencil().getDataElement(), this.getStencil().getDataDomain());
   }
 
+  /** Parent domains provide defaults, not additional form fields. */
+  public List<Map<String, Object>> getInputs() {
+    var fields = stencil.getDataElement();
+    if (fields == null) return getStencilDeAndDd();
+    var ids = fields.stream().map(f -> f.get("id")).collect(java.util.stream.Collectors.toSet());
+    return getStencilDeAndDd().stream().filter(f -> ids.contains(f.get("id"))).toList();
+  }
+
   /**
    * appendDataElementSublist
    * @param dataDomains 追加するデータドメイン

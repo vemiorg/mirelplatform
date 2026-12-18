@@ -147,7 +147,7 @@ public class FileRegisterServiceImpl implements FileRegisterService {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (ZipOutputStream zos = new ZipOutputStream(baos)) {
             if (source.isDirectory()) {
-                addDirectoryToZip(zos, source, source.getName());
+                if (!addDirectoryToZip(zos, source, source.getName())) throw new IOException("ZIP対象のファイルがありません");
             } else {
                 addFileToZip(zos, source, source.getName());
             }
@@ -155,27 +155,27 @@ public class FileRegisterServiceImpl implements FileRegisterService {
         return baos.toByteArray();
     }
 
-    private void addDirectoryToZip(ZipOutputStream zos, File dir, String basePath) throws IOException {
+    private boolean addDirectoryToZip(ZipOutputStream zos, File dir, String basePath) throws IOException {
+        boolean added = false;
         File[] files = dir.listFiles();
-        if (files == null) {
-            // File.listFiles() はディレクトリでない場合、I/Oエラー、またはアクセス権限不足で null を返す
-            logger.debug("Unable to list files (not a directory, I/O error, or permission denied): {}",
-                    dir.getPath());
-            return;
-        }
-
+        if (files == null) throw new IOException("ZIP対象の一覧を取得できません");
+        java.util.Arrays.sort(files, java.util.Comparator.comparing(File::getName));
         for (File file : files) {
             String entryPath = basePath + "/" + file.getName();
             if (file.isDirectory()) {
-                addDirectoryToZip(zos, file, entryPath);
+                added |= addDirectoryToZip(zos, file, entryPath);
             } else {
                 addFileToZip(zos, file, entryPath);
+                added = true;
             }
         }
+        return added;
     }
 
     private void addFileToZip(ZipOutputStream zos, File file, String entryName) throws IOException {
-        zos.putNextEntry(new ZipEntry(entryName));
+        ZipEntry entry = new ZipEntry(entryName);
+        entry.setTimeLocal(java.time.LocalDateTime.of(1980, 1, 1, 0, 0));
+        zos.putNextEntry(entry);
         try (InputStream is = new FileInputStream(file)) {
             byte[] buffer = new byte[8192];
             int len;

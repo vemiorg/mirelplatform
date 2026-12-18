@@ -66,7 +66,7 @@ public class GenerateServiceImp implements GenerateService {
         parameter.getModel().params.stream().forEach(item -> {
 
             Map<String, Object> once = InstanceUtil.forceCast(item.get("content"));
-            List<String> errs = validate(once);
+            List<String> errs = validateIdentity(once);
             if (false == CollectionUtils.isEmpty(errs)) {
                 // has err
                 resp.addErrors(errs);
@@ -74,47 +74,32 @@ public class GenerateServiceImp implements GenerateService {
             }
 
             // prepare.
-            TemplateEngineProcessor engine = TemplateEngineProcessor.create(
-                    SteContext.newSteContext(once), resourcePatternResolver);
-            List<Map<String, Object>> delements = engine.getStencilSettings().getStencilDeAndDd();
-            for (Map<String, Object> delement : delements) {
-                Object typeObject = delement.get("type");
-                if (null == typeObject || false == typeObject instanceof String) {
-                    // タイプの宣言が不正なので処理しない
-                    continue;
-                }
-                String type = InstanceUtil.forceCast(typeObject);
-                if (false == "file".equals(type)) {
-                    // ファイルでないので処理しない
-                    continue;
-                }
-                Object valueObject = delement.get("value");
-                if (null == valueObject || false == valueObject instanceof String) {
-                    // バリューの宣言が不正なので処理しない
-                    continue;
-                }
-                String value = InstanceUtil.forceCast(valueObject);
-
-                try {
-                    engine.appendContext(file(value, resp));
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    resp.addError(e.getLocalizedMessage());
-                    return;
-                }
-            }
-
-            // create.
             String filePath;
             try {
+                var context = SteContext.newSteContext(once);
+                TemplateEngineProcessor engine = TemplateEngineProcessor.create(context, resourcePatternResolver);
+                var errors = engine.validateInputs();
+                if (!errors.isEmpty()) {
+                    resp.addErrors(errors);
+                    return;
+                }
+                for (var field : engine.getStencilSettings().getInputs()) {
+                    if (!"file".equals(field.get("type"))) continue;
+                    Object value = context.get(field.get("id"));
+                    if (!(value instanceof String id) || id.isBlank()) continue;
+                    var data = file(id, resp);
+                    if (!resp.getErrors().isEmpty()) return;
+                    if (data.keySet().stream().anyMatch(context::containsKey)) {
+                        resp.addError("Excelのモデル名が入力項目と重複しています");
+                        return;
+                    }
+                    engine.appendContext(data);
+                }
                 filePath = engine.execute();
-
             } catch (MessagingException e) {
-                e.printStackTrace();
                 resp.addErrors(e.messages);
                 return;
             } catch (Exception e) {
-                e.printStackTrace();
                 resp.addError(e.getLocalizedMessage());
                 return;
             }
@@ -139,7 +124,6 @@ public class GenerateServiceImp implements GenerateService {
         try {
             item = fileManagementRepository.findById(fileId).get();
         } catch (NoSuchElementException e) {
-            e.printStackTrace();
             resp.addError("ファイルが見つかりません。ファイル管理ID：" + fileId);
             return once;
         }
@@ -162,8 +146,7 @@ public class GenerateServiceImp implements GenerateService {
                 tac = sreader.read(item.getFilePath());
             }
         } catch (Exception e) {
-            e.printStackTrace();
-            resp.addError("ファイル読み込みエラー: " + item.getFilePath());
+            resp.addError("ファイル読み込みエラー: " + fileId);
             return once;
         }
         for (Map.Entry<String, List<Map<String, Object>>> entry : tac.entrySet()) {
@@ -182,6 +165,17 @@ public class GenerateServiceImp implements GenerateService {
      */
     public List<String> validate(Map<String, Object> param) {
 
+        List<String> errors = validateIdentity(param);
+        if (!errors.isEmpty()) return errors;
+        try {
+            return TemplateEngineProcessor.create(SteContext.newSteContext(param), resourcePatternResolver).validateInputs();
+        } catch (RuntimeException e) {
+            errors.add(e.getMessage());
+            return errors;
+        }
+    }
+
+    private List<String> validateIdentity(Map<String,Object> param) {
         List<String> valids = Lists.newArrayList();
 
         final Object stencilCanonicalNameObject = param.get("stencilCanonicalName");

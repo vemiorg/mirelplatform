@@ -21,6 +21,10 @@ public class StencilParameterPrototypeNode extends Node {
 
     public String value;
 
+    public java.util.Map<?, ?> validation;
+
+    public java.util.List<?> options;
+
     public String placeholder;
 
     public String note;

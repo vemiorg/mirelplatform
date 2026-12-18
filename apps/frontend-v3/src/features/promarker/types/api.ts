@@ -65,7 +65,8 @@ export interface StencilConfig {
 export interface DataElement {
   id: string;
   name: string;
-  valueType: 'text' | 'file';
+  valueType: 'text' | 'file' | 'select' | 'number' | 'string' | 'textarea';
+  options?: (ValueTextItem | string)[];
   value: string;
   placeholder: string;
   note: string;

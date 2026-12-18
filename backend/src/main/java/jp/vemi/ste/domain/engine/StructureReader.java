@@ -50,8 +50,7 @@ public class StructureReader {
     }
 
     public Map<String, List<Map<String, Object>>> read(String filePath) {
-        Workbook workbook = this.getWorkbook(filePath);
-        return readFromWorkbook(workbook);
+        return readAndClose(getWorkbook(filePath));
     }
 
     /**
@@ -62,8 +61,15 @@ public class StructureReader {
      * @return 構造化データ
      */
     public Map<String, List<Map<String, Object>>> read(InputStream inputStream) {
-        Workbook workbook = this.getWorkbook(inputStream);
-        return readFromWorkbook(workbook);
+        return readAndClose(getWorkbook(inputStream));
+    }
+
+    private Map<String, List<Map<String, Object>>> readAndClose(Workbook workbook) {
+        try (workbook) {
+            return readFromWorkbook(workbook);
+        } catch (IOException e) {
+            throw new MirelApplicationException("Excelの読込に失敗しました", e);
+        }
     }
 
     private Map<String, List<Map<String, Object>>> readFromWorkbook(Workbook workbook) {
@@ -95,7 +101,7 @@ public class StructureReader {
 
             Map<String, Object> detailKeyValue = Maps.newLinkedHashMap();
 
-            if (CellType.BLANK == item.getCell(0).getCellType()) {
+            if (item.getCell(0) == null || CellType.BLANK == item.getCell(0).getCellType()) {
                 continue;
             }
 
@@ -127,7 +133,7 @@ public class StructureReader {
             dataElementsItems.put(demodel, getSheetData(workbook, indicate));
         }
 
-        System.out.println(dataElementsItems);
+
 
         return dataElementsItems;
     }
@@ -170,6 +176,7 @@ public class StructureReader {
         for (int idx = startIdx; idx <= lastRowNum; idx++) {
             Row item = sheet.getRow(idx);
 
+            if (item == null) continue;
             boolean isSkipRecord = false;
             // data reference
             Map<String, Object> sheetDataRecord = Maps.newLinkedHashMap();

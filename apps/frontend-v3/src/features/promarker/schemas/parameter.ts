@@ -21,6 +21,8 @@ function createParameterSchema(param: DataElement): z.ZodTypeAny {
   
   // Apply type-specific validation
   switch (param.valueType?.toLowerCase()) {
+    case 'textarea':
+    case 'select':
     case 'text':
     case 'string': {
       let schema: z.ZodString = z.string();
@@ -41,21 +43,18 @@ function createParameterSchema(param: DataElement): z.ZodTypeAny {
         schema = schema.regex(new RegExp(validation.pattern), message);
       }
       
-      // Handle required flag
-      if (validation.required) {
-        // Required field - ensure at least 1 character (only if minLength not specified)
-        if (!validation.minLength || validation.minLength < 1) {
-          schema = schema.min(1, '必須項目です');
-        }
-        return schema;
-      } else {
-        // Optional field - allow empty string
-        return schema.optional().or(z.literal(''));
-      }
+      const checked = schema.refine(
+        value => !param.options?.length || param.options.some(option =>
+          String(typeof option === 'string' ? option : option.value) === value),
+        validation.errorMessage || '選択肢から選んでください',
+      );
+      return validation.required
+        ? checked.refine(value => value.trim().length > 0, '必須項目です')
+        : checked.optional().or(z.literal(''));
     }
-    
+
     case 'number': {
-      let schema = z.coerce.number();
+      let schema = z.coerce.number<string>();
       
       // Apply min/max if specified
       if (validation.minLength !== undefined) {
@@ -68,7 +67,8 @@ function createParameterSchema(param: DataElement): z.ZodTypeAny {
           `${validation.maxLength}以下の値を入力してください`);
       }
       
-      return validation.required ? schema : schema.optional();
+      const number = z.string().regex(/^[+-]?[0-9]+([.][0-9]+)?$/).pipe(schema);
+      return validation.required ? number : number.optional().or(z.literal(''));
     }
     
     case 'file': {

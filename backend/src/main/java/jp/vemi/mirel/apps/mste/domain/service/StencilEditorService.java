@@ -46,4 +46,5 @@ public interface StencilEditorService {
      * @return カテゴリとステンシルの一覧
      */
     ApiResponse<Map<String, Object>> listStencils(String categoryId);
+    ApiResponse<Void> saveCommonSettings(String categoryId, String text);
 }

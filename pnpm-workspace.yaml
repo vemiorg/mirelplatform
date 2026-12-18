@@ -54,8 +54,12 @@ minimumReleaseAgeExclude:
 # pnpm 11 以降は overrides / peerDependencyRules / onlyBuiltDependencies を
 # package.json の "pnpm" フィールドではなく本ファイルで読む。
 overrides:
+  # CodeMirror parsers must share one Tree and TreeBuffer implementation.
+  '@lezer/common': '1.5.4'
   brace-expansion: '^5.0.6' # GHSA-jxxr-4gwj-5jf2 (Medium)
   ws: '^8.20.1' # GHSA-58qx-3vcg-4xpx (Medium)
+  # jsdom 29 uses the v7 Dispatcher handlers removed in undici 8.
+  'jsdom@29.1.1>undici': '7.30.5'
   undici: '^8.5.0' # GHSA (undici < 7.28.0) High — メジャー更新で解消
   rollup: '^4.62.2'
   flatted: '^3.4.2'

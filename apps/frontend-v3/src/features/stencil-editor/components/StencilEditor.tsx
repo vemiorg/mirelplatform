@@ -62,6 +62,7 @@ export const StencilEditor: React.FC = () => {
   const [validationErrors, setValidationErrors] = useState<ValidationError[]>([]);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [structureChanged, setStructureChanged] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showHistoryDialog, setShowHistoryDialog] = useState(false);
   const [showManageDialog, setShowManageDialog] = useState(false);
@@ -140,9 +141,9 @@ export const StencilEditor: React.FC = () => {
         return templateContents[path] !== original;
       });
 
-      setHasUnsavedChanges(hasYamlChange || hasTemplateChange);
+      setHasUnsavedChanges(structureChanged || hasYamlChange || hasTemplateChange);
     }
-  }, [yamlContent, templateContents, mode, data]);
+  }, [yamlContent, templateContents, mode, data, structureChanged]);
 
   // キーボードショートカット
   useEffect(() => {
@@ -167,7 +168,7 @@ export const StencilEditor: React.FC = () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, saving, hasUnsavedChanges, navigate]);
+  }, [mode, saving, data, yamlContent, templateContents, validationErrors, serial, stencilId, navigate]);
 
   const loadData = async (id: string, ser: string) => {
     setLoading(true);
@@ -184,6 +185,10 @@ export const StencilEditor: React.FC = () => {
         throw new Error('ファイル一覧が取得できませんでした');
       }
       
+      setOpenTabs([]);
+      setActiveTabPath(null);
+      setValidationErrors([]);
+      setStructureChanged(false);
       setData(result);
       
       // テンプレートファイルを抽出
@@ -234,13 +239,13 @@ export const StencilEditor: React.FC = () => {
         if (f && f.name === 'stencil-settings.yml') {
           return { ...f, content: yamlContent };
         }
-        if (f.type === 'template' && templateContents[f.path]) {
+        if (f.type === 'template' && templateContents[f.path] !== undefined) {
           return { ...f, content: templateContents[f.path] || '' };
         }
         return f;
       });
 
-      await saveStencil({
+      const saved = await saveStencil({
         stencilId,
         serial,
         config: data.config,
@@ -248,23 +253,16 @@ export const StencilEditor: React.FC = () => {
         message: '編集保存',
       });
 
-      // 保存成功時の処理
+      if (!saved?.success || !saved.newSerial) throw new Error('保存した版を取得できません');
       setLastSaved(new Date());
       setHasUnsavedChanges(false);
-      
-      // データを更新（最新の内容でリフレッシュ）
-      setData({
-        ...data,
-        files: updatedFiles
-      });
-
+      setStructureChanged(false);
+      navigate(`/promarker/editor${stencilId}/${saved.newSerial}?mode=edit`, { replace: true });
       toast({
         title: '保存完了',
-        description: 'ステンシルを保存しました',
+        description: `バージョン ${saved.newSerial} を保存しました`,
         variant: 'success',
       });
-      // 一覧へ戻る
-      navigate('/promarker/stencils');
     } catch (error) {
       console.error('保存エラー:', error);
       toast({
@@ -364,8 +362,17 @@ export const StencilEditor: React.FC = () => {
 
   // ファイル名変更ハンドラー
   const handleFileRename = (oldPath: string, newPath: string) => {
-    if (!data) return;
-    
+    if (!data || oldPath === newPath || data.files.some(f => f.path === newPath)) return;
+    setTemplateContents(prev => {
+      const next = { ...prev };
+      if (oldPath in next) {
+        next[newPath] = next[oldPath]!;
+        delete next[oldPath];
+      }
+      return next;
+    });
+    setOpenTabs(prev => prev.map(t => t.path === oldPath ? { ...t, path: newPath, name: newPath.split('/').pop() || t.name } : t));
+    if (activeTabPath === oldPath) setActiveTabPath(newPath);
     setData({
       ...data,
       files: data.files.map(f => 
@@ -373,7 +380,7 @@ export const StencilEditor: React.FC = () => {
       )
     });
     
-    setHasUnsavedChanges(true);
+    setStructureChanged(true);
     
     toast({
       title: 'ファイル名変更',
@@ -386,7 +393,7 @@ export const StencilEditor: React.FC = () => {
   const handleFileCreate = (parentPath: string, fileName: string) => {
     if (!data) return;
     
-    const newPath = parentPath === '/' ? `/${fileName}` : `${parentPath}/${fileName}`;
+    const newPath = [parentPath.replace(/^\/+|\/+$/g, ''), fileName].filter(Boolean).join('/');
     
     // 既存ファイルチェック
     if (data.files.some(f => f.path === newPath)) {
@@ -411,7 +418,7 @@ export const StencilEditor: React.FC = () => {
       files: [...data.files, newFile]
     });
     
-    setHasUnsavedChanges(true);
+    setStructureChanged(true);
     
     toast({
       title: 'ファイル作成',
@@ -424,12 +431,19 @@ export const StencilEditor: React.FC = () => {
   const handleFileDelete = (path: string) => {
     if (!data) return;
     
+    setTemplateContents(prev => {
+      const next = { ...prev };
+      delete next[path];
+      return next;
+    });
+    setOpenTabs(prev => prev.filter(t => t.path !== path));
+    if (activeTabPath === path) setActiveTabPath(null);
     setData({
       ...data,
       files: data.files.filter(f => f.path !== path)
     });
     
-    setHasUnsavedChanges(true);
+    setStructureChanged(true);
     
     toast({
       title: 'ファイル削除',
@@ -449,6 +463,9 @@ export const StencilEditor: React.FC = () => {
       const restoredData = await loadStencil(stencilId, serial);
       
       // 現在のデータとして設定
+      setStructureChanged(true);
+      setValidationErrors([]);
+      setOpenTabs([]);
       setData(restoredData);
       
       // YAML内容を更新
@@ -457,20 +474,7 @@ export const StencilEditor: React.FC = () => {
         setYamlContent(settingsFile.content);
         
         // YAMLファイルのタブを開く
-        const existingYamlTab = openTabs.find(t => t.path === settingsFile.path);
-        if (!existingYamlTab) {
-          setOpenTabs(prev => [...prev, {
-            path: settingsFile.path,
-            name: settingsFile.name,
-            type: settingsFile.type,
-            isDirty: true  // 復元後は未保存状態
-          }]);
-        } else {
-          // 既存タブをdirtyに
-          setOpenTabs(prev => prev.map(t => 
-            t.path === settingsFile.path ? { ...t, isDirty: true } : t
-          ));
-        }
+        setOpenTabs([{ path: settingsFile.path, name: settingsFile.name, type: settingsFile.type, isDirty: true }]);
         setActiveTabPath(settingsFile.path);
       }
       
@@ -486,18 +490,6 @@ export const StencilEditor: React.FC = () => {
       // 編集モードに切り替え
       setMode('edit');
       
-      toast({
-        title: 'バージョン復元',
-        description: `バージョン ${serial} を復元しました。編集後に保存してください。`,
-        variant: 'success',
-      });
-    } catch (error) {
-      console.error('バージョン復元エラー:', error);
-      toast({
-        title: '復元エラー',
-        description: 'バージョンの復元に失敗しました',
-        variant: 'destructive',
-      });
     } finally {
       setLoading(false);
     }
@@ -546,7 +538,7 @@ export const StencilEditor: React.FC = () => {
             ref={el => {
               if (el) templateEditorRefs.current[activeFile.path] = el;
             }}
-            value={templateContents[activeFile.path] || activeFile.content}
+            value={templateContents[activeFile.path] ?? activeFile.content}
             onChange={(content) => handleContentChange(activeFile.path, content)}
             fileName={activeFile.name}
             onValidationChange={(errors) => {
@@ -845,7 +837,7 @@ export const StencilEditor: React.FC = () => {
       {showHistoryDialog && data && (
         <HistoryDialog
           stencilId={stencilId}
-          currentSerial={data.config.serial}
+          currentSerial={serial!}
           versions={data.versions}
           onRestore={handleRestore}
           onClose={() => setShowHistoryDialog(false)}
@@ -858,7 +850,7 @@ export const StencilEditor: React.FC = () => {
           stencilId={stencilId}
           stencilName={data.config.name}
           categoryId={data.config.categoryId}
-          currentSerial={data.config.serial}
+          currentSerial={serial!}
           availableCategories={['/springboot', '/react', '/vue', '/samples']}
           availableSerials={data.versions.map(v => v.serial)}
           onSave={async (saveData) => {

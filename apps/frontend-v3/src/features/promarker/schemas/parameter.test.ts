@@ -396,3 +396,17 @@ describe('Parameter Validation Schema - Dynamic from API', () => {
     });
   });
 });
+
+it('選択肢・必須・数値範囲を入力定義から検証する', () => {
+  const base = { name: 'test', value: '', placeholder: '', note: '', nodeType: 'ELEMENT' as const };
+  const schema = createParameterValidationSchema([
+    { ...base, id: 'lang', valueType: 'select', validation: { required: true },
+      options: [{ value: 'ja', text: '日本語' }, 'en'] },
+    { ...base, id: 'size', valueType: 'number', validation: { required: true, minLength: 2, maxLength: 10 } },
+  ]);
+  expect(schema.safeParse({ lang: 'ja', size: '10' }).success).toBe(true);
+  expect(schema.safeParse({ lang: 'en', size: '2' }).success).toBe(true);
+  expect(schema.safeParse({ lang: 'fr', size: '2' }).success).toBe(false);
+  expect(schema.safeParse({ lang: 'ja', size: '11' }).success).toBe(false);
+  expect(schema.safeParse({ lang: 'ja', size: '' }).success).toBe(false);
+});

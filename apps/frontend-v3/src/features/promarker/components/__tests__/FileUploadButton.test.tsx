@@ -26,9 +26,12 @@ describe('FileUploadButton toast handling', () => {
     vi.mocked(toast).mockClear();
   });
 
-  it('calls success toast when upload succeeds', async () => {
+  it.each([
+    { data: [{ fileId: 'file-1', name: 'config.yaml' }] },
+    { data: { uuid: 'file-1', fileName: 'config.yaml' } },
+  ])('calls success toast when upload succeeds ($data)', async ({data}) => {
     mutateAsync.mockResolvedValue({
-      data: [{ fileId: 'file-1', name: 'config.yaml' }],
+      data,
       errors: [],
     });
     const onFileUploaded = vi.fn();

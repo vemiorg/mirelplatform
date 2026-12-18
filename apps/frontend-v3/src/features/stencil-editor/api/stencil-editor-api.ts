@@ -1,7 +1,7 @@
 /**
  * ステンシルエディタAPI
  */
-import axios from 'axios';
+import { apiClient } from '@/lib/api/client';
 import type {
   LoadStencilResponse,
   SaveStencilRequest,
@@ -10,7 +10,7 @@ import type {
   ListStencilsResponse,
 } from '../types';
 
-const API_BASE = '/mapi/apps/mste/editor';
+const API_BASE = '/apps/mste/editor';
 
 /**
  * ステンシル情報を取得
@@ -28,7 +28,7 @@ export const loadStencil = async (
     url,
   });
   
-  const response = await axios.get(url);
+  const response = await apiClient.get(url);
   
   if (response.data.errors && response.data.errors.length > 0) {
     throw new Error(response.data.errors.join(', '));
@@ -43,7 +43,7 @@ export const loadStencil = async (
 export const saveStencil = async (
   request: SaveStencilRequest
 ): Promise<SaveStencilResponse> => {
-  const response = await axios.post(`${API_BASE}/save`, {
+  const response = await apiClient.post(`${API_BASE}/save`, {
     content: request,
   });
 
@@ -63,7 +63,7 @@ export const saveCommonSettings = async (
 ): Promise<void> => {
   // categoryIdは既に/で始まっている可能性がある
   const normalizedCategoryId = categoryId.startsWith('/') ? categoryId.slice(1) : categoryId;
-  const response = await axios.post(`${API_BASE}/common/${normalizedCategoryId}`, {
+  const response = await apiClient.post(`${API_BASE}/common/${normalizedCategoryId}`, {
     content: { yamlContent: content },
   });
 
@@ -79,7 +79,7 @@ export const getVersionHistory = async (
   stencilId: string
 ): Promise<VersionInfo[]> => {
   // stencilIdは既に/で始まっている（例: /springboot/service）
-  const response = await axios.get(`${API_BASE}${stencilId}/versions`);
+  const response = await apiClient.get(`${API_BASE}${stencilId}/versions`);
 
   if (response.data.errors && response.data.errors.length > 0) {
     throw new Error(response.data.errors.join(', '));
@@ -95,7 +95,7 @@ export const listStencils = async (
   categoryId?: string
 ): Promise<ListStencilsResponse> => {
   const params = categoryId ? { categoryId } : {};
-  const response = await axios.get(`${API_BASE}/list`, { params });
+  const response = await apiClient.get(`${API_BASE}/list`, { params });
 
   if (response.data.errors && response.data.errors.length > 0) {
     throw new Error(response.data.errors.join(', '));

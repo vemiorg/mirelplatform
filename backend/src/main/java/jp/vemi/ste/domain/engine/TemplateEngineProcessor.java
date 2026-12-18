@@ -6,51 +6,35 @@ package jp.vemi.ste.domain.engine;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Collections;
 import java.util.Date;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
-import java.util.Set;
 import java.util.ArrayList;
-import java.util.HashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.io.FileSystemResource;
-import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.util.Assert;
-import org.springframework.util.CollectionUtils;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.ConstructorException;
 
-import freemarker.cache.ClassTemplateLoader;
-import freemarker.cache.FileTemplateLoader;
-import jp.vemi.framework.util.FileUtil;
-import freemarker.cache.MultiTemplateLoader;
-import freemarker.cache.TemplateLoader;
-import freemarker.core.ParseException;
 import freemarker.template.Configuration;
 import freemarker.template.TemplateException;
 import freemarker.template.TemplateExceptionHandler;
-import freemarker.template.TemplateNotFoundException;
 import groovy.lang.Tuple3;
 import jp.vemi.framework.exeption.MirelApplicationException;
 import jp.vemi.framework.exeption.MirelSystemException;
@@ -97,8 +81,8 @@ public class TemplateEngineProcessor {
     protected static final String REGEX = "[0-9]{6}[A-Z]+";
     protected boolean isLegacy = true;
 
-    /** 一時ファイルと元のファイル名のマッピング */
-    protected Map<String, String> tempFileToOriginalMap = new HashMap<>();
+    private StencilSource source;
+    private StencilSettingsYml resolvedSettings;
 
     private static final Logger logger = LoggerFactory.getLogger(TemplateEngineProcessor.class);
 
@@ -129,13 +113,10 @@ public class TemplateEngineProcessor {
         // context.
         instance.context = context;
 
-        // resourcePatternResolver with null check
-        instance.resourcePatternResolver = resourcePatternResolver;
-
-        if (resourcePatternResolver == null) {
-            logger.warn("WARNING: ResourcePatternResolver is null in TemplateEngineProcessor.create()");
-            logger.warn("This may cause classpath resource search to fail");
-            // nullの場合でもインスタンス生成は継続（フォールバック処理で対応）
+        instance.resourcePatternResolver = resourcePatternResolver != null ? resourcePatternResolver
+                : new org.springframework.core.io.support.PathMatchingResourcePatternResolver();
+        if (StringUtils.isNotEmpty(context.getStencilCanonicalName()) && !"*".equals(context.getStencilCanonicalName())) {
+            context.put("stencilCanonicalName", StencilSource.canonical(context.getStencilCanonicalName()));
         }
 
         // decide serialNo (only stencil selected)
@@ -143,7 +124,7 @@ public class TemplateEngineProcessor {
                 && StringUtils.isEmpty(instance.context.getSerialNo())) {
             List<String> nya = instance.getSerialNos();
             Assert.notEmpty(nya, "使用可能なシリアルがありません。ステンシルを登録してください。");
-            String serialNo = nya.get(nya.size() - 1);
+            String serialNo = nya.get(0);
             context.put("serialNo", serialNo);
         }
 
@@ -170,162 +151,69 @@ public class TemplateEngineProcessor {
      * @return 生成結果Path
      */
     public String execute(final String generateId) {
-        // デバッグログ
-
-        // validate stencil-settings.yml
+        // Validate before creating output.
         final Tuple3<List<String>, List<String>, List<String>> validRets = validate();
         if (false == validRets.getV3().isEmpty()) {
             throw new MirelApplicationException(validRets.getV3());
         }
 
-        validRets.getV2().forEach(logger::warn);
-        validRets.getV2().forEach(logger::info);
 
-        // output dir
-        final String outputDir = createOutputFileDir(StringUtils.isEmpty(generateId) ? createGenerateId() : generateId);
-
-        // ディレクトリ作成
-        try {
-            Files.createDirectories(Paths.get(outputDir));
-        } catch (IOException e) {
-            throw new MirelSystemException("出力ディレクトリの作成に失敗しました: " + outputDir, e);
-        }
-
-        // デバッグログ
-
-        // parse content.
-        if (isLegacy) {
-            parseTypes();
-        }
-
-        // binding.
+        if (isLegacy) parseTypes();
         prepareBind();
-
-        // get file items.
-        final List<String> stencilFileNames = getStencilTemplateFiles();
-
-        // デバッグログ
-
-        // ignore settings file.
-        if (stencilFileNames.isEmpty()) {
-            throw new MirelSystemException("ステンシル定義が行方不明です。。", null);
-        }
-
-        // initialize configuration object.
-        createConfiguration();
-
-        // generate.
-        for (final String stencilFileName : stencilFileNames) {
-
-            // ファイルシステムとクラスパスの両方に対応したファイル名抽出
-            final String name = extractRelativeFileName(stencilFileName);
-            final String cname = extractTemplateFileName(stencilFileName);
-
-            // デバッグログ
-
-            if (cname.startsWith("\\.")) {
-                //
-                logger.info("folder starts with '.': {}", SanitizeUtil.forLog(cname));
-                continue;
-            }
-            final freemarker.template.Template template = newTemplateFileSpec3(cname);
-
-            if (null == template) {
-                // テンプレートのインスタンスがNullの場合、生成対象外と判断されたもの。
-                logger.info("template is null.");
-                continue;
-            }
-
-            final File outputFile = bindFileName(cname, new File(outputDir));
-
-            // デバッグログ
-
-            File parentDir = outputFile.getParentFile();
+        List<String> names = getStencilTemplateFiles();
+        if (names.isEmpty()) throw new MirelApplicationException(List.of("生成対象がありません"));
+        String key = StringUtils.isEmpty(generateId) ? createGenerateId() : generateId;
+        Path dir = StencilSource.safeResolve(Path.of(getOutputBaseStorageDir()), key);
+        try {
+            Files.createDirectories(dir.getParent());
+            Files.createDirectory(dir);
             try {
-                Files.createDirectories(parentDir.toPath());
-            } catch (IOException e) {
-                throw new MirelSystemException(e);
+                for (String name : names) {
+                    File target = bindFileName(name, dir.toFile());
+                    Files.createDirectories(target.toPath().getParent());
+                    try (var writer = Files.newBufferedWriter(target.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW)) {
+                        newTemplateFileSpec3(name).process(commonBinds, writer);
+                    }
+                }
+            } catch (Exception e) {
+                org.springframework.util.FileSystemUtils.deleteRecursively(dir);
+                throw e;
             }
-
-            try {
-                template.process(commonBinds, new FileWriter(outputFile));
-                // デバッグログ
-            } catch (final TemplateException e) {
-                final String secondCouse = " 原因：" + e.getLocalizedMessage();
-                throw new MirelSystemException(
-                        "ステンシルに埋め込まれたプロパティのバインドに失敗しました。ステンシルファイル：" + name + secondCouse, e);
-            } catch (final IOException e) {
-                throw new MirelSystemException("文書生成に失敗しました。ステンシルファイル：" + name, e);
-            }
-
+            return dir.toString();
+        } catch (IOException | TemplateException e) {
+            throw new MirelSystemException("生成に失敗しました: " + e.getMessage(), e);
         }
-
-        return outputDir;
     }
 
-    @SuppressWarnings("lgtm[java/path-injection]")
-    private void createConfiguration() {
-        // configuration.
-        cfg = new Configuration(Configuration.VERSION_2_3_29);
-
+    private List<String> getStencilTemplateFiles() {
+        getStencilSettings();
         try {
-            // FreeMarkerのMultiTemplateLoaderを使用してファイルシステムとクラスパスの両方をサポート
-            List<TemplateLoader> loaders = new ArrayList<>();
-
-            // Layer 1: ファイルシステムローダー（serialNoディレクトリ全体を基準）
-            // NOTE: Path is validated through constructSecurePath to prevent path traversal
-            String stencilStorageBase = getStencilMasterStorageDir();
-            String stencilPath = context.getStencilCanonicalName();
-            if (!StringUtils.isEmpty(context.getSerialNo()) && !"*".equals(context.getSerialNo())) {
-                stencilPath = stencilPath + "/" + context.getSerialNo();
+            var files = source.files();
+            boolean nested = files.keySet().stream().anyMatch(n -> n.startsWith("files/"));
+            var loader = new freemarker.cache.StringTemplateLoader();
+            List<String> names = new ArrayList<>();
+            for (var entry : files.entrySet()) {
+                String path = entry.getKey();
+                if (path.equals(StencilSource.SETTINGS) || nested && !path.startsWith("files/")) continue;
+                String name = nested ? path.substring("files/".length()) : path;
+                if (name.endsWith(".gitkeep")) continue;
+                try (var input = entry.getValue().getInputStream()) {
+                    var text = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                            .decode(java.nio.ByteBuffer.wrap(input.readAllBytes())).toString();
+                    loader.putTemplate(name, text);
+                }
+                names.add(name);
             }
-            File serialDir = constructSecurePath(stencilStorageBase, stencilPath);
-            if (serialDir.exists() && serialDir.isDirectory()) {
-                FileTemplateLoader fileLoader = new FileTemplateLoader(serialDir);
-                loaders.add(fileLoader);
-                logger.debug("Added filesystem template loader: {}", SanitizeUtil.forLog(serialDir.getAbsolutePath()));
-            } else {
-                logger.debug("Filesystem serial directory not found: {}",
-                        SanitizeUtil.forLog(serialDir.getAbsolutePath()));
-            }
-
-            // Layer 2: クラスパスローダー（serialNoディレクトリ全体を基準）
-            if (resourcePatternResolver != null) {
-                // serialNoディレクトリを基準パスとする
-                String classpathStencilPath = "promarker/stencil/samples" + context.getStencilCanonicalName() + "/"
-                        + context.getSerialNo();
-                ClassTemplateLoader classpathLoader = new ClassTemplateLoader(getClass().getClassLoader(),
-                        classpathStencilPath);
-                loaders.add(classpathLoader);
-                logger.debug("Added classpath template loader: {}", SanitizeUtil.forLog(classpathStencilPath));
-            }
-
-            // Layer 3: 一時ファイル用テンプレートローダー
-            if (!tempFileToOriginalMap.isEmpty()) {
-                File tempDir = new File(System.getProperty("java.io.tmpdir"));
-                FileTemplateLoader tempFileLoader = new FileTemplateLoader(tempDir);
-                loaders.add(tempFileLoader);
-                logger.debug("Added temp file template loader: {}", tempDir.getAbsolutePath());
-            }
-
-            if (!loaders.isEmpty()) {
-                TemplateLoader multiLoader = new MultiTemplateLoader(loaders.toArray(new TemplateLoader[0]));
-                cfg.setTemplateLoader(multiLoader);
-                logger.info("FreeMarker configured with {} template loaders", loaders.size());
-            } else {
-                throw new IOException("No template loaders available");
-            }
-
-        } catch (IOException e1) {
-            e1.printStackTrace();
-            throw new MirelSystemException("システムエラー: ", e1);
+            cfg = new Configuration(Configuration.VERSION_2_3_29);
+            cfg.setTemplateLoader(loader);
+            cfg.setDefaultEncoding("UTF-8");
+            cfg.setLocalizedLookup(false);
+            cfg.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);
+            cfg.setFallbackOnNullLoopVariable(false);
+            return names;
+        } catch (IOException e) {
+            throw new MirelSystemException("テンプレート読込エラー", e);
         }
-
-        cfg.setDefaultEncoding("UTF-8");
-        cfg.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);
-        cfg.setLogTemplateExceptions(true);
-        cfg.setWrapUncheckedExceptions(true);
-        cfg.setFallbackOnNullLoopVariable(false);
     }
 
     protected static Map<String, String> getReferences(final List<Map<String, Object>> deadbs) {
@@ -351,80 +239,13 @@ public class TemplateEngineProcessor {
      */
     protected Tuple3<List<String>, List<String>, List<String>> validate() {
 
-        final StencilSettingsYml settings = getStencilSettings();
-        logger.info("validate with settings: {}", settings);
-
-        final List<String> infos = Lists.newArrayList();
-        final List<String> warns = Lists.newArrayList();
-        final List<String> errs = Lists.newArrayList();
-
-        final List<Map<String, Object>> deadbs = settings.getStencilDeAndDd();
-        for (final Map<String, Object> deadb : deadbs) {
-            // empty element and domain :ignore
-            // maybe... miss in settings
-            if (CollectionUtils.isEmpty(deadb)) {
-                warns.add("empty block in stencil settings.");
-                continue;
-            }
-
-            // key:id not found :ignore
-            // maybe... miss in settings
-            if (false == deadb.containsKey("id")) {
-                warns.add("id not found item :" + deadb.toString());
-                continue;
-            }
-
-            if (false == valueEmptyValidate(deadb)) {
-                errs.add("Required value: " + deadb.get("name"));
-            }
-
-        }
-
-        return new Tuple3<>(infos, warns, errs);
+        return new Tuple3<>(List.of(), List.of(), validateInputs());
     }
 
-    /**
-     * valueEmptyValidate.<br/>
-     * 
-     * @param item
-     * @return
-     */
-    protected boolean valueEmptyValidate(final Map<String, Object> item) {
-
-        // validate.
-        Assert.notEmpty(item, "map must not be null or empty");
-
-        // when nullable ? ok or pass
-        if (item.containsKey("nullable")) {
-            final Object value = item.get("nullable");
-            if (value instanceof Boolean) {
-                if (true == (Boolean) value) {
-                    // allright ok.
-                    return true;
-                }
-            }
-        }
-
-        // when reference item ? allok or pass
-        if (item.containsKey("reference")) {
-            // allright ok.
-            return true;
-        }
-
-        // no contains -> ERR.
-        if (ObjectUtils.isEmpty(context.get(item.get(("id"))))) {
-            return false;
-        }
-
-        // ok.
-        return true;
+    public List<String> validateInputs() {
+        return StencilInputs.validate(getStencilSettings(), context);
     }
 
-    /**
-     * Append context.
-     * 
-     * @param bind
-     */
     public void appendContext(Map<String, Object> bind) {
         this.context.putAll(bind);
     }
@@ -479,14 +300,7 @@ public class TemplateEngineProcessor {
         final Iterator<Entry<String, Object>> keys = binds.entrySet().iterator();
         while (keys.hasNext()) {
             final Entry<String, Object> entry = keys.next();
-            while (true) {
-                final String after = replaceFileName(entry, fileName);
-                if (fileName.equals(after)) {
-                    break;
-                } else {
-                    fileName = after;
-                }
-            }
+            fileName = replaceFileName(entry, fileName);
         }
 
         // remove converted .stencil file
@@ -494,7 +308,7 @@ public class TemplateEngineProcessor {
             fileName = fileName.substring(0, fileName.length() - STENCIL_EXTENSION.length());
         }
 
-        final File file = new File(outputDir, fileName);
+        final File file = StencilSource.safeResolve(outputDir.toPath(), fileName).toFile();
         return file;
     }
 
@@ -540,42 +354,13 @@ public class TemplateEngineProcessor {
         // Validate.
         Assert.notNull(stencilName, "stencil name must not be null");
 
-        // 元のファイル名(hello.ftl)が渡されている場合、対応する一時ファイル名を逆引き
-        String actualTemplateName = stencilName;
-        for (Map.Entry<String, String> entry : tempFileToOriginalMap.entrySet()) {
-            if (entry.getValue().equals(stencilName)) {
-                // hello.ftl → template-hello-ftl*.tmp の逆引き成功
-                actualTemplateName = entry.getKey();
-                logger.info("Reverse mapping original '" + SanitizeUtil.forLog(stencilName) + "' to temp file '"
-                        + SanitizeUtil.forLog(actualTemplateName) + "'");
-                break;
-            }
-        }
-
-        // FreeMarkerのConfigurationからテンプレートを取得
-        // MultiTemplateLoaderが自動的にファイルシステムとクラスパスを検索する
         try {
-            freemarker.template.Template template = cfg.getTemplate(actualTemplateName);
-            logger.debug("Successfully loaded template via MultiTemplateLoader: {}",
-                    SanitizeUtil.forLog(actualTemplateName));
-            return template;
-        } catch (TemplateNotFoundException e) {
-            logger.debug("Template not found: {}", SanitizeUtil.forLog(actualTemplateName));
-            // デバッグログ
-            return null; // テンプレートが見つからない場合はnullを返す（スキップ対象）
-        } catch (ParseException e) {
-            String message = e.getLocalizedMessage();
-            throw new MirelSystemException("テンプレートの解析に失敗しました。" + actualTemplateName + " Cause: " + message, e);
+            return cfg.getTemplate(stencilName);
         } catch (IOException e) {
-            throw new MirelSystemException("IOException in " + actualTemplateName, e);
+            throw new MirelSystemException("テンプレートを読み込めません: " + stencilName, e);
         }
     }
 
-    /**
-     *
-     * @param stencilFilePath
-     * @return
-     */
     public String getResourceWithParseLine(final String stencilFilePath) {
         final BufferedReader reader = new BufferedReader(ResourceUtil.newFileReader(stencilFilePath));
         String resource = reader.toString();
@@ -728,379 +513,22 @@ public class TemplateEngineProcessor {
     }
 
     public StencilSettingsYml getStencilSettings() {
-        logger.debug("[GET_SETTINGS] Called with stencilCanonicalName={}, serialNo={}",
-                SanitizeUtil.forLog(context.getStencilCanonicalName()), SanitizeUtil.forLog(context.getSerialNo()));
-
-        // レイヤード検索: ユーザー → 標準 → サンプル の順で検索
-        StencilSettingsYml settings = findStencilSettingsInLayers();
-        if (settings == null) {
-            throw new MirelSystemException(
-                    "ステンシル定義が見つかりません。ステンシル：" + context.getStencilCanonicalName(), null);
-        }
-
-        logger.debug("[GET_SETTINGS] Found settings, dataDomain size (before merge): {}",
-                settings.getStencil() != null && settings.getStencil().getDataDomain() != null
-                        ? settings.getStencil().getDataDomain().size()
-                        : 0);
-
-        // ✅ Phase 2-1: 親設定を統一的にマージ（filesystem/classpath両対応）
-        mergeParentStencilSettingsUnified(settings);
-
-        logger.debug("[GET_SETTINGS] dataDomain size (after merge): {}",
-                settings.getStencil() != null && settings.getStencil().getDataDomain() != null
-                        ? settings.getStencil().getDataDomain().size()
-                        : 0);
-
-        return settings;
-    }
-
-    /**
-     * レイヤード検索でstencil-settings.ymlを検索する
-     * 
-     * @return 見つかったStencilSettingsYml、または null
-     */
-    private StencilSettingsYml findStencilSettingsInLayers() {
-        logger.debug("=== DEBUG findStencilSettingsInLayers ===");
-        logger.debug("context.getStencilCanonicalName(): {}", SanitizeUtil.forLog(context.getStencilCanonicalName()));
-        logger.debug("resourcePatternResolver: {}", resourcePatternResolver);
-
-        // 優先度順にレイヤーを検索: ユーザー → 標準 → サンプル
-        String[] searchLayers = {
-                StorageConfig.getUserStencilDir(),
-                StorageConfig.getStandardStencilDir(),
-                StorageConfig.getSamplesStencilDir()
-        };
-
-        for (String layerDir : searchLayers) {
-            StencilSettingsYml settings = findStencilSettingsInLayer(layerDir);
-            if (settings != null) {
-                logger.debug("Found stencil settings in layer: {}", layerDir);
+        if (resolvedSettings != null) return resolvedSettings;
+        try {
+            source = StencilSource.resolve(context.getStencilCanonicalName(), context.getSerialNo(), resourcePatternResolver);
+            try (InputStream input = source.settings().getInputStream()) {
+                var settings = new Yaml(new LoaderOptions()).loadAs(input, StencilSettingsYml.class);
+                Assert.notNull(settings.getStencil().getConfig(), "stencil.config is required");
+                settings.getStencil().getConfig().setSerial(context.getSerialNo());
+                mergeParentStencilSettingsUnified(settings);
+                resolvedSettings = settings;
                 return settings;
             }
-        }
-
-        logger.warn("No stencil settings found in any layer");
-        return null;
-    }
-
-    /**
-     * 指定されたレイヤーディレクトリでstencil-settings.ymlを検索する
-     * 
-     * @param layerDir
-     *            レイヤーディレクトリ
-     * @return 見つかったStencilSettingsYml、または null
-     */
-    private StencilSettingsYml findStencilSettingsInLayer(String layerDir) {
-        if (StringUtils.isEmpty(layerDir)) {
-            return null;
-        }
-
-        logger.debug("[FIND_LAYER] Searching in layerDir: {}", layerDir);
-        logger.debug("[FIND_LAYER] Is classpath resource: {}", layerDir.startsWith("classpath:"));
-
-        // classpath: プレフィックスの場合はclasspath検索
-        if (layerDir.startsWith("classpath:")) {
-            logger.debug("[FIND_LAYER] Using classpath search");
-            return findStencilSettingsInClasspath(layerDir);
-        }
-
-        // ファイルシステム検索
-        logger.debug("[FIND_LAYER] Using filesystem search");
-        return findStencilSettingsInFileSystem(layerDir);
-    }
-
-    /**
-     * classpathからstencil-settings.ymlを検索する
-     * ResourcePatternResolverを使用して動的検索を行う
-     * 
-     * @param classpathLocation
-     *            classpath:で始まるパス
-     * @return 見つかったStencilSettingsYml、または null
-     */
-    private StencilSettingsYml findStencilSettingsInClasspath(String classpathLocation) {
-        try {
-            logger.debug("=== DEBUG findStencilSettingsInClasspath ===");
-            logger.debug("classpathLocation: {}", classpathLocation);
-            logger.debug("resourcePatternResolver is null: {}", (resourcePatternResolver == null));
-
-            // ResourcePatternResolverが利用可能な場合は動的検索を使用
-            if (resourcePatternResolver != null) {
-                logger.debug("Using ResourcePatternResolver for dynamic search");
-                return findStencilSettingsWithResourcePatternResolver(classpathLocation);
-            }
-
-            // フォールバック: 従来の固定パス検索
-            logger.debug("Fallback to fixed path search");
-            return findStencilSettingsWithFixedPath(classpathLocation);
-
-        } catch (Exception e) {
-            logger.debug("Error finding stencil settings in classpath: {}", e.getMessage());
-            logger.trace("Stack trace:", e);
-            return null;
+        } catch (IOException e) {
+            throw new MirelSystemException(e.getMessage(), e);
         }
     }
 
-    /**
-     * ResourcePatternResolverを使用してstencil-settings.ymlを動的検索
-     * 
-     * @param classpathLocation
-     *            classpath:で始まるパス
-     * @return 見つかったStencilSettingsYml、または null
-     */
-    private StencilSettingsYml findStencilSettingsWithResourcePatternResolver(String classpathLocation) {
-        try {
-            // 指定されたstencilCanonicalNameに対応するstencil-settings.ymlを検索
-            String searchPattern = classpathLocation + context.getStencilCanonicalName() + "/**/stencil-settings.yml";
-            logger.debug("Searching for stencil settings with pattern: {}", SanitizeUtil.forLog(searchPattern));
-
-            Resource[] resources = resourcePatternResolver.getResources(searchPattern);
-            logger.debug("Found {} stencil-settings.yml resources for {}", resources.length,
-                    SanitizeUtil.forLog(context.getStencilCanonicalName()));
-
-            // 見つかったリソースから最初の有効なものを使用
-            for (Resource resource : resources) {
-                try {
-                    StencilSettingsYml settings = loadStencilSettingsFromResource(resource);
-                    if (settings != null && settings.getStencil() != null
-                            && settings.getStencil().getConfig() != null) {
-                        // serialNoが指定されている場合はマッチするかチェック
-                        if (!StringUtils.isEmpty(context.getSerialNo()) && !"*".equals(context.getSerialNo())) {
-                            // serial の識別子検証（"*" 以外）
-                            SanitizeUtil.sanitizeIdentifierAllowWildcard(context.getSerialNo());
-                            String configSerial = settings.getStencil().getConfig().getSerial();
-                            if (!context.getSerialNo().equals(configSerial)) {
-                                continue; // serialNoが一致しない場合はスキップ
-                            }
-                        }
-                        logger.info("Found matching stencil settings: " + resource.getURI());
-                        return settings;
-                    }
-                } catch (Exception resourceException) {
-                    logger.info("Could not load stencil settings from resource " + resource.getURI() + ": "
-                            + resourceException.getMessage());
-                }
-            }
-
-            return null;
-        } catch (Exception e) {
-            logger.debug("Error in ResourcePatternResolver search: {}", e.getMessage());
-            logger.trace("Stack trace:", e);
-            return null;
-        }
-    }
-
-    /**
-     * 従来の固定パス検索（フォールバック）
-     * 
-     * @param classpathLocation
-     *            classpath:で始まるパス
-     * @return 見つかったStencilSettingsYml、または null
-     */
-    private StencilSettingsYml findStencilSettingsWithFixedPath(String classpathLocation) {
-        try {
-            // ステンシル名のサニタイズと正規化
-            String rawStencilName = context.getStencilCanonicalName();
-            String safeStencilName = sanitizeStencilCanonicalName(rawStencilName);
-            if (StringUtils.isEmpty(safeStencilName)) {
-                logger.warn("Invalid or empty stencilCanonicalName: {}", SanitizeUtil.forLog(rawStencilName));
-                return null;
-            }
-
-            // シリアル番号が指定されている場合は直接検索
-            if (!StringUtils.isEmpty(context.getSerialNo()) && !"*".equals(context.getSerialNo())) {
-                SanitizeUtil.sanitizeIdentifierAllowWildcard(context.getSerialNo());
-                String resourcePath = classpathLocation.substring("classpath:".length())
-                        + safeStencilName + "/" + context.getSerialNo() + "/stencil-settings.yml";
-
-                // classpathリソースは先頭スラッシュを含まないため除去
-                if (resourcePath.startsWith("/")) {
-                    resourcePath = resourcePath.substring(1);
-                }
-
-                StencilSettingsYml result = loadStencilSettingsFromClasspath(resourcePath);
-                if (result != null) {
-                    return result;
-                }
-            }
-
-            // シリアル番号が未指定の場合は利用可能なシリアル番号を動的検索
-            List<String> availableSerials = findAvailableSerialsInClasspath(classpathLocation, safeStencilName);
-            for (String serial : availableSerials) {
-                String resourcePath = classpathLocation.substring("classpath:".length())
-                        + safeStencilName + "/" + serial + "/stencil-settings.yml";
-
-                // classpathリソースは先頭スラッシュを含まないため除去
-                if (resourcePath.startsWith("/")) {
-                    resourcePath = resourcePath.substring(1);
-                }
-
-                StencilSettingsYml result = loadStencilSettingsFromClasspath(resourcePath);
-                if (result != null) {
-                    return result;
-                }
-            }
-
-        } catch (Exception e) {
-            logger.warn("classpath検索でエラーが発生: {}", SanitizeUtil.forLog(classpathLocation), e);
-        }
-
-        return null;
-    }
-
-    /**
-     * ユーザー入力から渡される可能性があるステンシル名をサニタイズします。
-     * 
-     * - 先頭のスラッシュは削除
-     * - 「..」やバックスラッシュを含む場合は例外
-     * 
-     * @param rawStencilName
-     *            生のステンシル名
-     * @return サニタイズ済みのステンシル名
-     */
-    private String sanitizeStencilCanonicalName(String rawStencilName) {
-        if (StringUtils.isEmpty(rawStencilName)) {
-            return "";
-        }
-
-        String trimmed = rawStencilName.trim();
-        // 先頭のスラッシュを除去（classpathパスは先頭にスラッシュを含まない）
-        while (trimmed.startsWith("/")) {
-            trimmed = trimmed.substring(1);
-        }
-
-        // ディレクトリトラバーサルや不正な区切り文字を禁止
-        if (trimmed.contains("..") || trimmed.contains("\\")) {
-            logger.warn("Detected invalid stencilCanonicalName: {}", SanitizeUtil.forLog(rawStencilName));
-            throw new MirelApplicationException(Collections.singletonList("Invalid stencilCanonicalName"));
-        }
-
-        return trimmed;
-    }
-
-    /**
-     * classpathリソースからStencilSettingsYmlを読み込む
-     * 
-     * @param resourcePath
-     *            リソースパス
-     * @return 読み込まれたStencilSettingsYml、または null
-     */
-    private StencilSettingsYml loadStencilSettingsFromClasspath(String resourcePath) {
-        // パストラバーサル攻撃を防ぐための検証
-        if (resourcePath == null || resourcePath.contains("..") || resourcePath.contains("\\")) {
-            logger.warn("Invalid resourcePath detected: {}", SanitizeUtil.forLog(resourcePath));
-            return null;
-        }
-
-        try {
-            InputStream inputStream = this.getClass().getClassLoader()
-                    .getResourceAsStream(resourcePath);
-
-            if (inputStream != null) {
-                LoaderOptions options = new LoaderOptions();
-                Yaml yaml = new Yaml(options);
-                try {
-                    return yaml.loadAs(inputStream, StencilSettingsYml.class);
-                } finally {
-                    CloseableUtil.close(inputStream);
-                }
-            }
-        } catch (Exception e) {
-            logger.debug("classpathリソース読み込み失敗: {}", SanitizeUtil.forLog(resourcePath), e);
-        }
-        return null;
-    }
-
-    /**
-     * classpathから利用可能なシリアル番号一覧を検索する
-     * 
-     * @param classpathLocation
-     *            classpath:で始まるパス
-     * @param stencilCanonicalName
-     *            ステンシル正規名
-     * @return 利用可能なシリアル番号一覧（降順ソート）
-     */
-    private List<String> findAvailableSerialsInClasspath(String classpathLocation, String stencilCanonicalName) {
-        List<String> serials = Lists.newArrayList();
-
-        try {
-            String baseResourcePath = classpathLocation.substring("classpath:".length()) + stencilCanonicalName;
-            if (baseResourcePath.startsWith("/")) {
-                baseResourcePath = baseResourcePath.substring(1);
-            }
-
-            // classpathからディレクトリ一覧を取得（簡易実装）
-            // 実際のclasspath検索は制限があるため、既知のシリアル番号パターンで試行
-            String[] commonSerials = { "250913A", "191207A", "201019A" }; // よく使われるシリアル番号パターン
-
-            for (String serial : commonSerials) {
-                String testPath = baseResourcePath + "/" + serial + "/stencil-settings.yml";
-                InputStream testStream = this.getClass().getClassLoader().getResourceAsStream(testPath);
-                if (testStream != null) {
-                    serials.add(serial);
-                    CloseableUtil.close(testStream);
-                }
-            }
-
-            // 降順ソート（新しいシリアル番号が先頭に）
-            serials.sort(Collections.reverseOrder());
-
-        } catch (Exception e) {
-            logger.debug("シリアル番号検索でエラー: {}", SanitizeUtil.forLog(classpathLocation), e);
-        }
-
-        return serials;
-    }
-
-    /**
-     * ファイルシステムからstencil-settings.ymlを検索する
-     * 
-     * @param layerDir
-     *            レイヤーディレクトリ
-     * @return 見つかったStencilSettingsYml、または null
-     */
-    private StencilSettingsYml findStencilSettingsInFileSystem(String layerDir) {
-        try {
-            logger.debug("=== DEBUG findStencilSettingsInFileSystem ===");
-            logger.debug("layerDir: {}", SanitizeUtil.forLog(layerDir));
-            logger.debug("stencilCanonicalName: {}", SanitizeUtil.forLog(context.getStencilCanonicalName()));
-
-            // パス構築の改善 - constructSecurePath()でパストラバーサル攻撃を防ぐ
-            String relativePath = context.getStencilCanonicalName().replaceFirst("^/", "");
-
-            // serialNoが指定されている場合はそれも含める
-            if (!StringUtils.isEmpty(context.getSerialNo()) && !"*".equals(context.getSerialNo())) {
-                SanitizeUtil.sanitizeIdentifierAllowWildcard(context.getSerialNo());
-                relativePath = relativePath + "/" + context.getSerialNo();
-            }
-
-            relativePath = relativePath + "/stencil-settings.yml";
-
-            // constructSecurePath()でパス検証を実施
-            File settingsFile = constructSecurePath(layerDir, relativePath);
-            logger.debug("Searching settings file: {}", SanitizeUtil.forLog(settingsFile.getAbsolutePath()));
-
-            if (settingsFile.exists() && settingsFile.isFile()) {
-                logger.debug("Found stencil-settings.yml: {}", SanitizeUtil.forLog(settingsFile.getAbsolutePath()));
-
-                return getSsYmlRecurive(settingsFile);
-            } else {
-                logger.debug("Settings file not found: {}", SanitizeUtil.forLog(settingsFile.getAbsolutePath()));
-            }
-        } catch (Exception e) {
-            logger.debug("Error in filesystem search: {}", e.getMessage());
-            logger.warn("ファイルシステム検索でエラーが発生: {}", layerDir, e);
-        }
-
-        return null;
-    }
-
-    /**
-     * 統一された親ステンシル設定マージロジック（Phase 2-1）
-     * filesystem/classpath両対応
-     * 
-     * @param childSettings
-     *            マージ対象の子ステンシル設定
-     */
     private void mergeParentStencilSettingsUnified(StencilSettingsYml childSettings) {
         if (childSettings == null || childSettings.getStencil() == null) {
             logger.debug("[MERGE_UNIFIED] childSettings is null or has no stencil config");
@@ -1204,6 +632,7 @@ public class TemplateEngineProcessor {
 
             if (parentSettingsFiles != null && parentSettingsFiles.length > 0) {
                 // 最初に見つかった親設定を使用
+                java.util.Arrays.sort(parentSettingsFiles);
                 File parentSettingsFile = parentSettingsFiles[0];
                 logger.debug("[FIND_PARENT] Found parent settings file: {}",
                         parentSettingsFile.getName());
@@ -1231,7 +660,7 @@ public class TemplateEngineProcessor {
     }
 
     protected static String createGenerateId() {
-        return DateUtil.toString(new Date(), "yyMMddHHmmssSSS");
+        return DateUtil.toString(new Date(), "yyMMddHHmmssSSS") + "-" + java.util.UUID.randomUUID();
     }
 
     protected static String createOutputFileDir(final String generateId) {
@@ -1259,118 +688,11 @@ public class TemplateEngineProcessor {
     }
 
     public List<String> getSerialNos() {
-        final List<String> serialNos = Lists.newArrayList();
-        final Set<String> foundSerials = new HashSet<>(); // 重複排除
-
-        // レイヤー検索: user → standard → samples の順
-        String[] layerDirs = {
-                StorageConfig.getUserStencilDir(),
-                StorageConfig.getStandardStencilDir(),
-                StorageConfig.getSamplesStencilDir()
-        };
-
-        // Sanitize canonical name first
-        String sanitizedCanonicalName = SanitizeUtil.sanitizeCanonicalPath(context.getStencilCanonicalName());
-
-        for (String layerDir : layerDirs) {
-            // classpath: プレフィックスの場合はclasspath検索
-            if (layerDir != null && layerDir.startsWith("classpath:")) {
-                List<String> classpathSerials = findSerialNosInClasspath(layerDir, sanitizedCanonicalName);
-                for (String serial : classpathSerials) {
-                    if (!foundSerials.contains(serial)) {
-                        serialNos.add(serial);
-                        foundSerials.add(serial);
-                    }
-                }
-            } else {
-                // ファイルシステム検索 - Use secure path construction
-                File stencilDir = constructSecurePath(layerDir, sanitizedCanonicalName);
-
-                if (!stencilDir.exists() || !stencilDir.isDirectory()) {
-                    continue;
-                }
-
-                File[] serialDirs = stencilDir.listFiles();
-                if (serialDirs == null) {
-                    continue;
-                }
-
-                for (File serialDir : serialDirs) {
-                    if (isSerialNoDir(serialDir) && !foundSerials.contains(serialDir.getName())) {
-                        serialNos.add(serialDir.getName());
-                        foundSerials.add(serialDir.getName());
-                    }
-                }
-            }
-
-            // 見つかったら早期終了（上位レイヤー優先）
-            if (!serialNos.isEmpty()) {
-                break;
-            }
-        }
-
-        return serialNos;
-    }
-
-    /**
-     * classpathから指定されたstencilのシリアル番号を検索
-     * 
-     * @param classpathLocation
-     *            classpath:で始まるパス
-     * @param stencilCanonicalName
-     *            ステンシルの正規名
-     * @return 見つかったシリアル番号のリスト
-     */
-    private List<String> findSerialNosInClasspath(String classpathLocation, String stencilCanonicalName) {
-        List<String> serialNos = new ArrayList<>();
-        Set<String> foundSerials = new HashSet<>();
-
         try {
-            if (resourcePatternResolver == null) {
-                logger.debug("findSerialNosInClasspath: resourcePatternResolver is null");
-                return serialNos;
-            }
-
-            // stencil-settings.ymlファイルを検索してシリアル番号を抽出
-            // パターン:
-            // classpath:/promarker/stencil/samples/samples/hello-world/*/stencil-settings.yml
-            String searchPattern = classpathLocation + stencilCanonicalName + "/*/stencil-settings.yml";
-            logger.debug("findSerialNosInClasspath: searching with pattern: {}", SanitizeUtil.forLog(searchPattern));
-
-            Resource[] resources = resourcePatternResolver.getResources(searchPattern);
-            logger.debug("findSerialNosInClasspath: found {} resources", resources.length);
-
-            for (Resource resource : resources) {
-                try {
-                    // URLからパスを取得
-                    String urlPath = resource.getURL().getPath();
-                    logger.info("findSerialNosInClasspath: processing resource: " + urlPath);
-
-                    // パスからシリアル番号を抽出
-                    // 例: /path/to/samples/hello-world/250913A/stencil-settings.yml -> 250913A
-                    String[] pathSegments = urlPath.split("/");
-                    for (int i = pathSegments.length - 1; i >= 0; i--) {
-                        String segment = pathSegments[i];
-                        if (isSerialNoVal(segment) && !foundSerials.contains(segment)) {
-                            serialNos.add(segment);
-                            foundSerials.add(segment);
-                            logger.info("findSerialNosInClasspath: found serial: " + segment);
-                            break; // 見つかったら次のリソースへ
-                        }
-                    }
-                } catch (IOException e) {
-                    logger.debug("findSerialNosInClasspath: IOException for resource: {}", e.getMessage());
-                    // リソース処理エラーは無視して続行
-                }
-            }
-
-        } catch (Exception e) {
-            logger.debug("Error finding serial numbers in classpath: {}", e.getMessage());
-            logger.trace("Stack trace:", e);
+            return StencilSource.versions(context.getStencilCanonicalName(), resourcePatternResolver);
+        } catch (IOException e) {
+            throw new MirelSystemException("版一覧を取得できません", e);
         }
-
-        logger.debug("findSerialNosInClasspath: returning serials: {}", serialNos);
-        return serialNos;
     }
 
     protected static boolean isSerialNoDir(File file) {
@@ -1402,328 +724,5 @@ public class TemplateEngineProcessor {
 
     public String getSerialNo() {
         return context.getSerialNo();
-    }
-
-    /**
-     * Resource からStencilSettingsYmlを読み込む
-     * 
-     * @param resource
-     *            Spring Resource
-     * @return StencilSettingsYml、または null
-     */
-    private StencilSettingsYml loadStencilSettingsFromResource(Resource resource) {
-
-        try (InputStream inputStream = resource.getInputStream()) {
-            LoaderOptions loaderOptions = new LoaderOptions();
-            Yaml yaml = new Yaml(loaderOptions);
-            StencilSettingsYml settings = yaml.loadAs(inputStream, StencilSettingsYml.class);
-
-            // NOTE:
-            // 親設定のマージはgetStencilSettings()のmergeParentStencilSettingsUnified()で統一的に処理されます
-
-            return settings;
-        } catch (Exception e) {
-            logger.info("Error loading stencil settings from resource " + resource.getDescription() + ": "
-                    + e.getMessage());
-            return null;
-        }
-    }
-
-    /**
-     * Resourceを一時ファイルに展開
-     * 
-     * @param resource
-     *            Spring Resource
-     * @param templateFileName
-     *            テンプレートファイル名
-     * @return 一時ファイル
-     */
-    private File extractResourceToTempFile(Resource resource, String templateFileName) throws Exception {
-        // セキュリティ強化: Files.createTempFile を使用して適切なパーミッション設定
-        java.nio.file.Path tempPath;
-        try {
-            // POSIX対応環境では厳格なパーミッションを設定
-            tempPath = java.nio.file.Files.createTempFile(
-                    "template-" + templateFileName.replace(".", "-"), ".tmp",
-                    java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
-        } catch (UnsupportedOperationException e) {
-            // Windows等のPOSIX非対応環境ではパーミッション指定なしで作成
-            logger.debug("POSIX file permissions not supported, falling back to default permissions");
-            tempPath = java.nio.file.Files.createTempFile(
-                    "template-" + templateFileName.replace(".", "-"), ".tmp");
-        }
-        File tempFile = tempPath.toFile();
-        tempFile.deleteOnExit();
-
-        try (InputStream inputStream = resource.getInputStream();
-                FileOutputStream outputStream = new FileOutputStream(tempFile)) {
-            inputStream.transferTo(outputStream);
-        }
-
-        // 一時ファイル名と元のテンプレートファイル名のマッピングを保存
-        tempFileToOriginalMap.put(tempFile.getName(), templateFileName);
-
-        logger.info("Extracted template to temp file: " + tempFile.getAbsolutePath());
-        return tempFile;
-    }
-
-    /**
-     * ResourcePatternResolverを使用してステンシルテンプレートファイルリストを取得
-     * 
-     * @return テンプレートファイル名のリスト（stencil-settings.ymlは除外）
-     */
-    private List<String> getStencilTemplateFiles() {
-        List<String> templateFiles = new ArrayList<>();
-        Set<String> foundFileNames = new HashSet<>(); // 重複排除のため
-
-        try {
-            String stencilCanonicalName = context.getStencilCanonicalName();
-            // 正規名パス検証
-            SanitizeUtil.sanitizeCanonicalPath(stencilCanonicalName);
-            String serialNo = context.getSerialNo();
-            if (!StringUtils.isEmpty(serialNo) && !"*".equals(serialNo)) {
-                SanitizeUtil.sanitizeIdentifierAllowWildcard(serialNo);
-            }
-
-            // デバッグ用ファイル出力
-            try {
-                java.io.FileWriter fw = new java.io.FileWriter("logs/template-debug.log", true);
-                fw.write("\n=== Layered template search for stencil: " + stencilCanonicalName + " serial: " + serialNo
-                        + " ===\n");
-                fw.close();
-            } catch (Exception e) {
-                /* ignore */ }
-
-            logger.debug("=== Layered template search for stencil: {} serial: {} ===",
-                    SanitizeUtil.forLog(stencilCanonicalName), SanitizeUtil.forLog(serialNo));
-
-            // Layer 1: Filesystem stencils (既存の/apps/mste/stencil)
-            searchFilesystemTemplates(templateFiles, foundFileNames, stencilCanonicalName, serialNo);
-
-            // Layer 2: Classpath stencils (旧stencil-samples)
-            searchClasspathTemplates(templateFiles, foundFileNames, stencilCanonicalName, serialNo);
-
-            logger.debug("=== Total template files found (after duplicate check): {} ===", templateFiles.size());
-            for (String file : templateFiles) {
-                logger.info("Template file: {}", SanitizeUtil.forLog(file));
-            }
-
-        } catch (Exception e) {
-            logger.error("Error in getStencilTemplateFiles: {}", e.getMessage(), e);
-        }
-
-        return templateFiles;
-    }
-
-    @SuppressWarnings("lgtm[java/path-injection]")
-    private void searchFilesystemTemplates(List<String> templateFiles, Set<String> foundFileNames,
-            String stencilCanonicalName, String serialNo) {
-        // NOTE: Paths are validated through constructSecurePath to prevent path
-        // traversal
-        // レイヤード検索: user → standard の順（findStencilSettingsInLayer()と同じロジック）
-        String[] layerDirs = {
-                StorageConfig.getUserStencilDir(),
-                StorageConfig.getStandardStencilDir()
-        };
-
-        for (String layerDir : layerDirs) {
-            if (StringUtils.isEmpty(layerDir) || layerDir.startsWith("classpath:")) {
-                continue;
-            }
-
-            try {
-                String stencilPath = stencilCanonicalName;
-                if (!StringUtils.isEmpty(serialNo) && !"*".equals(serialNo)) {
-                    stencilPath = stencilPath + "/" + serialNo;
-                }
-                File serialDir = constructSecurePath(layerDir, stencilPath);
-                logger.debug("Searching filesystem layer: {}", SanitizeUtil.forLog(serialDir.getAbsolutePath()));
-
-                if (serialDir.exists() && serialDir.isDirectory()) {
-                    // serialNoディレクトリ配下の全ファイルを再帰的に取得（絶対パスで）
-                    List<File> files = FileUtil.getFiles(serialDir);
-                    logger.debug("Found {} total files in filesystem layer: {}", files.size(), layerDir);
-
-                    for (File file : files) {
-                        String fileName = file.getName();
-
-                        // stencil-settings.ymlは除外
-                        if (fileName.equals("stencil-settings.yml")) {
-                            continue;
-                        }
-
-                        try {
-                            // 相対パスを計算（serialNoディレクトリからの相対パス）
-                            String relativePath = serialDir.toPath().relativize(file.toPath()).toString();
-                            // Windows パス区切りをUnix形式に統一
-                            relativePath = relativePath.replace('\\', '/');
-
-                            // 重複チェックは相対パスで行う（同名ファイルが異なるディレクトリにある場合を考慮）
-                            if (!foundFileNames.contains(relativePath)) {
-                                templateFiles.add(file.getCanonicalPath());
-                                foundFileNames.add(relativePath);
-                                logger.debug("FILESYSTEM found: {}", SanitizeUtil.forLog(relativePath));
-                            }
-                        } catch (IOException e) {
-                            logger.warn("Error processing file {}: {}", SanitizeUtil.forLog(file.getAbsolutePath()),
-                                    SanitizeUtil.forLog(e.getMessage()));
-                        }
-                    }
-
-                    // ファイルが見つかったらこのレイヤーで終了（上位レイヤーが優先）
-                    if (!templateFiles.isEmpty()) {
-                        logger.debug("Found templates in layer: {}, stopping search", layerDir);
-                        return;
-                    }
-                } else {
-                    logger.debug("FILESYSTEM serial directory not found: {}",
-                            SanitizeUtil.forLog(serialDir.getAbsolutePath()));
-                }
-            } catch (Exception e) {
-                logger.error("Error searching filesystem layer {}: {}", layerDir, e.getMessage(), e);
-            }
-        }
-    }
-
-    private void searchClasspathTemplates(List<String> templateFiles, Set<String> foundFileNames,
-            String stencilCanonicalName, String serialNo) {
-        try {
-            if (resourcePatternResolver == null) {
-                logger.info("ResourcePatternResolver not available for classpath search");
-                return;
-            }
-
-            // serialNoディレクトリ配下の全ファイルを検索（**で再帰検索）
-            String searchPattern = "classpath*:promarker/stencil/samples/" + stencilCanonicalName + "/" + serialNo
-                    + "/**";
-            logger.info("Searching CLASSPATH layer: {}", SanitizeUtil.forLog(searchPattern));
-
-            Resource[] resources = resourcePatternResolver.getResources(searchPattern);
-            logger.info("Found " + resources.length + " classpath resources");
-
-            for (Resource resource : resources) {
-                try {
-                    String filename = resource.getFilename();
-                    if (filename == null ||
-                            filename.equals("stencil-settings.yml") ||
-                            resource.getURI().toString().endsWith("/")) {
-                        continue;
-                    }
-
-                    // リソースURIから相対パスを抽出
-                    String uri = resource.getURI().toString();
-                    String basePath = "promarker/stencil/samples/" + stencilCanonicalName + "/" + serialNo + "/";
-                    int baseIndex = uri.indexOf(basePath);
-                    String relativePath = filename; // デフォルトはファイル名のみ
-
-                    if (baseIndex >= 0) {
-                        relativePath = uri.substring(baseIndex + basePath.length());
-                        // URLエンコードされている場合はデコード
-                        relativePath = java.net.URLDecoder.decode(relativePath, "UTF-8");
-                    }
-
-                    // 重複チェックは相対パスで行う
-                    if (!foundFileNames.contains(relativePath)) {
-                        // classpath resourceを一時ファイルに展開
-                        File tempFile = extractResourceToTempFile(resource, relativePath);
-                        if (tempFile != null) {
-                            templateFiles.add(tempFile.getAbsolutePath());
-                            foundFileNames.add(relativePath);
-                            logger.info("CLASSPATH found: " + relativePath + " -> " + tempFile.getAbsolutePath());
-                        }
-                    }
-                } catch (Exception e) {
-                    logger.info("Error processing classpath resource: " + e.getMessage());
-                    e.printStackTrace();
-                }
-            }
-        } catch (Exception e) {
-            logger.info("Error searching classpath layer: " + e.getMessage());
-            e.printStackTrace();
-        }
-    }
-
-    /**
-     * ファイルパスから相対ファイル名を抽出（name用）
-     * 
-     * @param fullPath
-     *            完全なファイルパス
-     * @return 相対ファイル名
-     */
-    private String extractRelativeFileName(String fullPath) {
-        if (StringUtils.isEmpty(fullPath)) {
-            return "";
-        }
-
-        String baseDirPath = StorageUtil.getBaseDir();
-        String stencilMasterDir = getStencilMasterStorageDir();
-
-        // ファイルシステムパスの場合
-        if (fullPath.startsWith(baseDirPath)) {
-            try {
-                return fullPath.substring(baseDirPath.length() + stencilMasterDir.length());
-            } catch (StringIndexOutOfBoundsException e) {
-                // fallback: ファイル名のみ
-                return new File(fullPath).getName();
-            }
-        }
-
-        // クラスパスから展開された一時ファイルの場合
-        return new File(fullPath).getName();
-    }
-
-    /**
-     * ファイルパスからテンプレートファイル名を抽出（cname用）
-     * 
-     * @param fullPath
-     *            完全なファイルパス
-     * @return テンプレートファイル名（serialNoディレクトリからの相対パス）
-     */
-    private String extractTemplateFileName(String fullPath) {
-        if (StringUtils.isEmpty(fullPath)) {
-            return "";
-        }
-
-        File file = new File(fullPath);
-        String fileName = file.getName();
-
-        // 一時ファイル名から元のテンプレートファイル名を取得
-        if (tempFileToOriginalMap.containsKey(fileName)) {
-            String originalFileName = tempFileToOriginalMap.get(fileName);
-            logger.debug("Mapped temp file: {} -> {}", SanitizeUtil.forLog(fileName),
-                    SanitizeUtil.forLog(originalFileName));
-            return originalFileName;
-        }
-
-        // 一時ファイルの完全パスがマップにある場合（相対パス付き）
-        if (tempFileToOriginalMap.containsKey(fullPath)) {
-            String originalPath = tempFileToOriginalMap.get(fullPath);
-            logger.debug("Mapped temp file path: {} -> {}", SanitizeUtil.forLog(fullPath),
-                    SanitizeUtil.forLog(originalPath));
-            return originalPath;
-        }
-
-        String serialDirPath = getStencilAndSerialStorageDir();
-        File serialDir = new File(serialDirPath);
-
-        // ファイルシステムパスの場合：serialNoディレクトリからの相対パスを計算
-        if (fullPath.startsWith(serialDirPath)) {
-            try {
-                String relativePath = serialDir.toPath().relativize(file.toPath()).toString();
-                // Windowsパス区切りをUnix形式に統一
-                relativePath = relativePath.replace('\\', '/');
-                logger.info("Extracted relative path: {} from {}", SanitizeUtil.forLog(relativePath),
-                        SanitizeUtil.forLog(fullPath));
-                return relativePath;
-            } catch (Exception e) {
-                logger.info("Error extracting relative path: {}", SanitizeUtil.forLog(e.getMessage()));
-                return fileName;
-            }
-        }
-
-        // クラスパスから展開された一時ファイルの場合（マッピングが見つからない場合）
-        logger.debug("Using filename only for: {}", SanitizeUtil.forLog(fullPath));
-        return fileName;
     }
 }

@@ -19,7 +19,7 @@ interface HistoryDialogProps {
   stencilId: string;
   currentSerial: string;
   versions: StencilVersion[];
-  onRestore: (serial: string) => void;
+  onRestore: (serial: string) => Promise<void>;
   onDelete?: (serial: string) => void;
   onShowDiff?: (oldSerial: string, newSerial: string) => void;
   onClose: () => void;
@@ -52,7 +52,7 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
       
       toast({
         title: '復元完了',
-        description: `バージョン ${selectedVersion} を復元しました`,
+        description: `バージョン ${selectedVersion} を読み込みました。保存すると新しい版になります。`,
         variant: 'default',
       });
     } catch (error) {

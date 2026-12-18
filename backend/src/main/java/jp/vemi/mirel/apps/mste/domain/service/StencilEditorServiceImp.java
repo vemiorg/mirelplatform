@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,10 +29,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.yaml.snakeyaml.Yaml;
 
 import jp.vemi.framework.config.StorageConfig;
+import jp.vemi.ste.domain.engine.StencilSource;
 import jp.vemi.framework.storage.StorageService;
 import jp.vemi.framework.util.FileUtil;
-import jp.vemi.mirel.apps.mste.domain.dao.entity.MsteStencil;
-import jp.vemi.mirel.apps.mste.domain.dao.repository.MsteStencilRepository;
 import jp.vemi.mirel.apps.mste.domain.dto.LoadStencilParameter;
 import jp.vemi.mirel.apps.mste.domain.dto.LoadStencilResult;
 import jp.vemi.mirel.apps.mste.domain.dto.SaveStencilParameter;
@@ -56,7 +54,8 @@ public class StencilEditorServiceImp implements StencilEditorService {
     private static final Logger logger = LoggerFactory.getLogger(StencilEditorServiceImp.class);
 
     @Autowired
-    private MsteStencilRepository stencilRepository;
+    private StencilRevisionStore store;
+    private final ResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
 
     @Autowired
     private StorageService storageService;
@@ -73,68 +72,23 @@ public class StencilEditorServiceImp implements StencilEditorService {
             String stencilId = param.getStencilId();
             String serial = param.getSerial();
 
-            // レイヤー検索: user → standard → samples
-            // フォルダ名を正とする（ディレクトリ名完全一致のみ）
-            // レイヤー検索: user → standard → samples
-            // フォルダ名を正とする（ディレクトリ名完全一致のみ）
-            String[] layers = {
-                    StorageConfig.getUserStencilDir(),
-                    StorageConfig.getStandardStencilDir()
-            };
-
-            Path stencilPath = null;
-            for (String layer : layers) {
-                try {
-                    Path baseLayerPath = Paths.get(layer).toAbsolutePath().normalize();
-                    Path candidatePath = baseLayerPath.resolve(stencilId).resolve(serial).toAbsolutePath().normalize();
-
-                    // Path injection対策: ベースパス配下にあるかチェック
-                    if (!candidatePath.startsWith(baseLayerPath)) {
-                        logger.warn("Invalid path traversal attempt skipped: layer={}, stencilId={}, serial={}", layer,
-                                SanitizeUtil.forLog(stencilId), SanitizeUtil.forLog(serial));
-                        continue;
-                    }
-
-                    if (Files.exists(candidatePath)) {
-                        stencilPath = candidatePath;
-                        break;
-                    }
-                } catch (Exception e) {
-                    logger.warn("Path resolution failed", e);
+            var source = StencilSource.resolve(stencilId, serial, resolver);
+            List<StencilFileDto> files = new ArrayList<>();
+            for (var entry : source.files().entrySet()) {
+                String path = entry.getKey();
+                String name = Path.of(path).getFileName().toString();
+                try (InputStream input = entry.getValue().getInputStream()) {
+                    String content = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                            .decode(java.nio.ByteBuffer.wrap(input.readAllBytes())).toString();
+                    if (content.indexOf(0) >= 0) throw new IOException("UTF-8 テキストのみ編集できます: " + path);
+                    files.add(StencilFileDto.builder().path(path).name(name).content(content)
+                            .type(classifyFileType(name)).language(getLanguageMode(name))
+                            .isEditable(isEditable(name)).build());
                 }
             }
-
-            if (stencilPath == null) {
-                response.addError("ステンシルが見つかりません: " + stencilId + "/" + serial);
-                return response;
-            }
-
-            // stencil-settings.yml読み込み
-            Path settingsPath = stencilPath.resolve("stencil-settings.yml").normalize();
-            if (!settingsPath.startsWith(stencilPath)) {
-                response.addError("不正なファイルパス");
-                return response;
-            }
-
-            // StorageService経由またはローカルでファイル存在確認
-            boolean fileExists = storageService.exists(settingsPath.toString()) || Files.exists(settingsPath);
-            if (!fileExists) {
-                response.addError("stencil-settings.ymlが見つかりません");
-                return response;
-            }
-
-            String yamlContent;
-            if (storageService.exists(settingsPath.toString())) {
-                yamlContent = storageService.readString(settingsPath.toString());
-            } else {
-                yamlContent = Files.readString(settingsPath);
-            }
-            // フォルダ名を正として、YAML内serialを上書き
+            String yamlContent = files.stream().filter(f -> f.getPath().equals(StencilSource.SETTINGS))
+                    .findFirst().orElseThrow().getContent();
             StencilConfigDto config = parseStencilConfig(yamlContent, stencilId, serial);
-            config.setSerial(serial); // ディレクトリ名で上書き
-
-            // ファイル一覧読み込み
-            List<StencilFileDto> files = loadFiles(stencilPath);
 
             // バージョン履歴取得
             List<StencilVersionDto> versions = loadVersionHistory(stencilId);
@@ -159,60 +113,14 @@ public class StencilEditorServiceImp implements StencilEditorService {
      * {@inheritDoc}
      */
     @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ApiResponse<SaveStencilResult> saveStencil(ApiRequest<SaveStencilParameter> parameter) {
         ApiResponse<SaveStencilResult> response = ApiResponse.<SaveStencilResult>builder().build();
 
         try {
             SaveStencilParameter param = parameter.getModel();
 
-            // 新しいシリアル番号を生成 (YYMMDDx形式)
-            String newSerial = generateNewSerial(param.getStencilId());
-
-            // userレイヤーに保存
-            String userDir = StorageConfig.getUserStencilDir();
-            Path baseUserPath = Paths.get(userDir).toAbsolutePath().normalize();
-            Path stencilPath = baseUserPath.resolve(param.getStencilId()).resolve(newSerial).toAbsolutePath()
-                    .normalize();
-
-            // Path injection対策
-            if (!stencilPath.startsWith(baseUserPath)) {
-                throw new SecurityException("Invalid path traversal detected: " + stencilPath);
-            }
-
-            Files.createDirectories(stencilPath);
-
-            // ファイル保存
-            for (StencilFileDto file : param.getFiles()) {
-                Path filePath = stencilPath.resolve(file.getPath()).toAbsolutePath().normalize();
-
-                // Path injection対策: stencilPath配下にあるかチェック
-                if (!filePath.startsWith(stencilPath)) {
-                    throw new SecurityException("Invalid file path detected: " + file.getPath());
-                }
-
-                Files.createDirectories(filePath.getParent());
-                // StorageService経由でもローカルでも保存
-                try {
-                    storageService.writeString(filePath.toString(), file.getContent());
-                } catch (Exception e) {
-                    logger.warn(
-                            "Failed to write stencil file via StorageService. Fallback to local file write. path={}",
-                            SanitizeUtil.forLog(filePath.toString()), e);
-                    // フォールバック: ローカルファイル書き込み
-                    try {
-                        Files.writeString(filePath, file.getContent());
-                    } catch (IOException ioException) {
-                        logger.error(
-                                "Failed to write stencil file via both StorageService and local file system. path={}",
-                                SanitizeUtil.forLog(filePath.toString()), ioException);
-                        throw ioException;
-                    }
-                }
-            }
-
-            // DB更新
-            updateDatabase(param.getStencilId(), newSerial, param.getConfig());
-
+            String newSerial = store.save(param);
             SaveStencilResult result = SaveStencilResult.builder()
                     .newSerial(newSerial)
                     .success(true)
@@ -223,7 +131,8 @@ public class StencilEditorServiceImp implements StencilEditorService {
 
         } catch (Exception e) {
             logger.error("ステンシル保存エラー", e);
-            response.addError("保存エラー: " + e.getMessage());
+            response.addError(e instanceof IllegalArgumentException ? "保存エラー: " + e.getMessage()
+                    : "ステンシルを保存できません。定義とファイルを確認してください。");
         }
 
         return response;
@@ -272,147 +181,27 @@ public class StencilEditorServiceImp implements StencilEditorService {
                 .build();
     }
 
-    /**
-     * ディレクトリ内のファイル一覧を読み込む
-     */
-    private List<StencilFileDto> loadFiles(Path stencilPath) throws IOException {
-        List<StencilFileDto> files = new ArrayList<>();
-
-        Files.walk(stencilPath)
-                .filter(Files::isRegularFile)
-                .forEach(path -> {
-                    try {
-                        String relativePath = stencilPath.relativize(path).toString();
-                        String content;
-                        // StorageService経由 or ローカル
-                        if (storageService.exists(path.toString())) {
-                            content = storageService.readString(path.toString());
-                        } else {
-                            content = Files.readString(path);
-                        }
-                        String fileName = path.getFileName().toString();
-
-                        StencilFileDto file = StencilFileDto.builder()
-                                .path(relativePath)
-                                .name(fileName)
-                                .content(content)
-                                .type(classifyFileType(fileName))
-                                .language(getLanguageMode(fileName))
-                                .isEditable(isEditable(fileName))
-                                .build();
-
-                        files.add(file);
-                    } catch (IOException e) {
-                        logger.error("ファイル読込エラー: {}", SanitizeUtil.forLog(path), e);
-                    }
-                });
-
-        return files;
-    }
-
-    /**
-     * バージョン履歴を読み込む
-     * 
-     * ディレクトリ名とYAML内serialの両方をチェックし、
-     * YAML内serialが存在する場合はそれを優先して使用
-     */
-    private List<StencilVersionDto> loadVersionHistory(String stencilId) {
+    private List<StencilVersionDto> loadVersionHistory(String stencilId) throws IOException {
         List<StencilVersionDto> versions = new ArrayList<>();
-        Yaml yaml = new Yaml();
-
-        // userレイヤーから履歴を取得
-        // userレイヤーから履歴を取得
-        String userDir = StorageConfig.getUserStencilDir();
-        Path baseUserPath = Paths.get(userDir).toAbsolutePath().normalize();
-        Path categoryPath = baseUserPath.resolve(stencilId).toAbsolutePath().normalize();
-
-        // Path injection対策
-        if (!categoryPath.startsWith(baseUserPath)) {
-            logger.warn("Invalid path traversal attempt in loadVersionHistory: stencilId={}",
-                    SanitizeUtil.forLog(stencilId));
-            return new ArrayList<>();
+        for (String serial : StencilSource.versions(stencilId, resolver)) {
+            Resource settings = StencilSource.resolve(stencilId, serial, resolver).settings();
+            versions.add(StencilVersionDto.builder().serial(serial)
+                    .createdAt(java.time.Instant.ofEpochMilli(settings.lastModified()).toString())
+                    .isActive(versions.isEmpty()).build());
         }
-
-        if (Files.exists(categoryPath)) {
-            try {
-                Files.list(categoryPath)
-                        .filter(Files::isDirectory)
-                        .forEach(path -> {
-                            String dirName = path.getFileName().toString();
-                            String displaySerial = dirName; // デフォルトはディレクトリ名
-
-                            // YAML内serialを読み込んで優先使用
-                            Path settingsPath = path.resolve("stencil-settings.yml");
-                            if (Files.exists(settingsPath)) {
-                                try {
-                                    String yamlContent;
-                                    if (storageService.exists(settingsPath.toString())) {
-                                        yamlContent = storageService.readString(settingsPath.toString());
-                                    } else {
-                                        yamlContent = Files.readString(settingsPath);
-                                    }
-                                    @SuppressWarnings("unchecked")
-                                    var data = (java.util.Map<String, Object>) yaml.load(yamlContent);
-                                    @SuppressWarnings("unchecked")
-                                    var stencilData = (java.util.Map<String, Object>) data.get("stencil");
-                                    @SuppressWarnings("unchecked")
-                                    var configData = (java.util.Map<String, Object>) stencilData.get("config");
-
-                                    String yamlSerial = (String) configData.get("serial");
-                                    if (yamlSerial != null && !yamlSerial.isEmpty()) {
-                                        displaySerial = yamlSerial;
-                                        logger.debug("Version history: dir={}, yaml serial={}", SanitizeUtil.forLog(dirName), SanitizeUtil.forLog(yamlSerial));
-                                    }
-                                } catch (Exception e) {
-                                    logger.warn("Failed to read serial from YAML: {}", SanitizeUtil.forLog(settingsPath), e);
-                                }
-                            }
-
-                            versions.add(StencilVersionDto.builder()
-                                    .serial(displaySerial)
-                                    .createdAt(getCreatedDate(path))
-                                    .createdBy("system")
-                                    .isActive(true)
-                                    .build());
-                        });
-            } catch (IOException e) {
-                logger.error("バージョン履歴読込エラー", e);
-            }
-        }
-
-        return versions.stream()
-                .sorted((a, b) -> b.getSerial().compareTo(a.getSerial()))
-                .collect(Collectors.toList());
+        return versions;
     }
 
-    /**
-     * 新しいシリアル番号を生成 (YYMMDDx形式)
-     */
-    private String generateNewSerial(String stencilId) {
-        String datePrefix = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyMMdd"));
-
-        List<StencilVersionDto> versions = loadVersionHistory(stencilId);
-
-        // 同日のバージョンをカウント
-        long count = versions.stream()
-                .filter(v -> v.getSerial().startsWith(datePrefix))
-                .count();
-
-        char suffix = (char) ('A' + count);
-        return datePrefix + suffix;
-    }
-
-    /**
-     * データベースを更新
-     */
-    private void updateDatabase(String stencilId, String serial, StencilConfigDto config) {
-        MsteStencil entity = new MsteStencil();
-        entity.setStencilCd(stencilId + "/" + serial);
-        entity.setStencilName(config.getName());
-        entity.setItemKind("1"); // 1: ステンシル
-        entity.setSort(0);
-
-        stencilRepository.save(entity);
+    @Override
+    public ApiResponse<Void> saveCommonSettings(String categoryId, String text) {
+        var response = new ApiResponse<Void>();
+        try {
+            store.saveCommon(categoryId, text);
+            response.addMessage("カテゴリ共通設定を保存しました");
+        } catch (Exception e) {
+            response.addError("共通設定の保存に失敗しました: " + e.getMessage());
+        }
+        return response;
     }
 
     /**
@@ -634,12 +423,14 @@ public class StencilEditorServiceImp implements StencilEditorService {
             if (categoryDir == null)
                 return null;
 
-            // categoryとstencilNameを結合してstencilIdを作成
-            String category = categoryDir.getFileName().toString();
-            String stencilName = stencilDir.getFileName().toString();
-
-            return "/" + category + "/" + stencilName;
-
+            if (!filePath.startsWith("classpath:")) {
+                for (String layer : List.of(StorageConfig.getUserStencilDir(), StorageConfig.getStandardStencilDir())) {
+                    Path base = Path.of(layer).toAbsolutePath().normalize();
+                    if (stencilDir.toAbsolutePath().startsWith(base))
+                        return "/" + base.relativize(stencilDir.toAbsolutePath()).toString().replace('\\','/');
+                }
+            }
+            return null; // classpath samples declare their logical ID in YAML
         } catch (Exception e) {
             logger.warn("Failed to extract stencilId from path: {}", SanitizeUtil.forLog(filePath), e);
         }
@@ -747,13 +538,7 @@ public class StencilEditorServiceImp implements StencilEditorService {
             if (filePath.startsWith("classpath:")) {
                 // classpathリソースの処理
                 String resourcePath = filePath.substring("classpath:".length());
-                if (resourcePath.startsWith("file:")) {
-                    resourcePath = resourcePath.substring("file:".length());
-                }
-
-                ResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
-                Resource resource = resolver.getResource("classpath:" + resourcePath);
-
+                Resource resource = resolver.getResource(resourcePath);
                 if (resource.exists()) {
                     try (InputStream is = resource.getInputStream()) {
                         return yaml.loadAs(is, StencilSettingsYml.class);

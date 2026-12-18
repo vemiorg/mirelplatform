@@ -145,21 +145,16 @@ public class SuggestServiceImp implements SuggestService {
                         SteContext.standard(resultModel.fltStrStencilCd.selected,
                                 isWildcard(requestedSerial) ? "" : requestedSerial),
                         resourcePatternResolver);
-            } catch (Throwable e) {
-                logger.error("ERROR in TemplateEngineProcessor.create: {}", e.getMessage(), e);
-                return createFallbackResponse(resultModel.fltStrStencilCd.selected, requestedSerial, resultModel);
+            } catch (RuntimeException e) {
+                var failure = wrap(resultModel);
+                failure.addError("ステンシルの版を解決できません");
+                return failure;
             }
-
             List<String> serials = engine.getSerialNos();
-            logger.debug("[SUGGEST] engine.getSerialNos() returned: size={}, values={}", serials.size(), serials);
-            if (serials.isEmpty()) {
-                StencilSettingsYml tempSettings = engine.getStencilSettings();
-                if (tempSettings != null && tempSettings.getStencil() != null
-                        && tempSettings.getStencil().getConfig() != null
-                        && tempSettings.getStencil().getConfig().getSerial() != null) {
-                    serials = Arrays.asList(tempSettings.getStencil().getConfig().getSerial());
-                    logger.debug("[SUGGEST] Fallback serial from settings: {}", serials);
-                }
+            if (serials.isEmpty() || serialSpecified && !serials.contains(requestedSerial)) {
+                var failure = wrap(resultModel);
+                failure.addError("指定されたステンシルの版が見つかりません");
+                return failure;
             }
             if (needAutoSelectSerial) {
                 effectiveSerial = serials.isEmpty() ? "" : serials.get(0);
@@ -183,11 +178,6 @@ public class SuggestServiceImp implements SuggestService {
             logger.debug("[SUGGEST] Fetching final stencil settings and params...");
             StencilSettingsYml settingsYaml = engine.getStencilSettings();
             logger.debug("[SUGGEST] Got settingsYaml: {}", settingsYaml != null ? "not null" : "NULL");
-
-            if (settingsYaml == null) {
-                logger.error("[SUGGEST] settingsYaml is null, cannot proceed");
-                return createFallbackResponse(resultModel.fltStrStencilCd.selected, effectiveSerial, resultModel);
-            }
 
             resultModel.stencil = settingsYaml.getStencil();
             logger.debug("[SUGGEST] Set stencil: {}", resultModel.stencil != null ? "not null" : "NULL");
@@ -386,9 +376,7 @@ public class SuggestServiceImp implements SuggestService {
         logger.debug("[ITEMS_TO_NODE]   dataDomain size: {}",
                 settings.getStencil().getDataDomain() != null ? settings.getStencil().getDataDomain().size() : 0);
 
-        // ✅ Phase 2-0 FIX: dataDomainを直接使用（マージ不要）
-        // dataDomainには親から継承された定義と子の値が含まれている
-        List<Map<String, Object>> elems = settings.getStencil().getDataDomain();
+        List<Map<String, Object>> elems = settings.getInputs();
 
         logger.debug("[ITEMS_TO_NODE]   final elems size: {}", elems != null ? elems.size() : 0);
 
@@ -486,6 +474,9 @@ public class SuggestServiceImp implements SuggestService {
                 .name(getAsString(att, "name"))
                 .valueType(getAsString(att, "type"))
                 .value(getAsString(att, "value"))
+                .validation(att.get("validation") instanceof Map<?, ?> rules ? rules
+                        : Map.of("required", !Boolean.TRUE.equals(att.get("nullable")) && !att.containsKey("reference")))
+                .options(att.get("options") instanceof List<?> options ? options : List.of())
                 .placeholder(StringUtils.defaultIfEmpty(
                         getAsString(att, "placeholder"), "please input " + getAsString(att, "id")))
                 .note(getAsString(att, "note"))
@@ -513,7 +504,7 @@ public class SuggestServiceImp implements SuggestService {
      * 
      */
     protected static String getAsString(Map<String, Object> map, String key) {
-        return (String) map.get(key);
+        return java.util.Objects.toString(map.get(key), null);
     }
 
     /**
@@ -559,93 +550,5 @@ public class SuggestServiceImp implements SuggestService {
         });
 
         return valueTexts;
-    }
-
-    /**
-     * TemplateEngineProcessor失敗時のフォールバック処理
-     * データベース情報を活用してレスポンスを構築
-     */
-    private ApiResponse<SuggestResult> createFallbackResponse(String stencilCd, String serialNo,
-            SuggestResult resultModel) {
-        try {
-            logger.info("=== FALLBACK: Creating response using database information ===");
-            logger.debug("stencilCd: {}", SanitizeUtil.forLog(stencilCd));
-            logger.debug("serialNo: {}", SanitizeUtil.forLog(serialNo));
-
-            // 基本情報：既存のresultModelを使用（カテゴリ・ステンシル選択肢は既に設定済み）
-
-            // シリアル情報の設定（フォールバック）
-            List<String> fallbackSerials = new ArrayList<>();
-            if (!StringUtils.isEmpty(serialNo) && !"*".equals(serialNo)) {
-                fallbackSerials.add(serialNo);
-            } else {
-                // デフォルトシリアル（データベースから取得可能な場合は取得）
-                fallbackSerials.add("DEFAULT");
-            }
-
-            resultModel.fltStrSerialNo = new ValueTextItems(
-                    convertSerialNosToValueTexts(fallbackSerials),
-                    fallbackSerials.get(0));
-
-            // パラメータ情報：最小限の構造を設定
-            RootNode rootNode = new RootNode();
-            rootNode.childs = new ArrayList<>();
-
-            // 基本的なパラメータを追加（一般的なステンシルパラメータ）
-            StencilParameterPrototypeNode messageParam = StencilParameterPrototypeNode.builder()
-                    .id("message")
-                    .name("メッセージ")
-                    .valueType("text")
-                    .value("フォールバックモード")
-                    .placeholder("メッセージを入力してください")
-                    .note("TemplateEngineProcessor使用不可のためフォールバックモード")
-                    .sort(0)
-                    .noSend(false)
-                    .build();
-            rootNode.childs.add(messageParam);
-
-            resultModel.params = rootNode;
-
-            // ステンシル設定情報（最小限でも構造体を返す - フロントのStencilInfo表示用）
-            StencilSettingsYml.Stencil stencilInfo = new StencilSettingsYml.Stencil();
-            StencilSettingsYml.Stencil.Config minimalConfig = new StencilSettingsYml.Stencil.Config();
-            // resultModelに既にセット済みのカテゴリ・ステンシル情報を使用
-            minimalConfig.setCategoryId(
-                    resultModel.fltStrStencilCategory != null ? resultModel.fltStrStencilCategory.selected : "");
-            minimalConfig.setCategoryName("フォールバックカテゴリ");
-            minimalConfig.setId(stencilCd);
-            minimalConfig.setName("フォールバックステンシル");
-            minimalConfig.setSerial(fallbackSerials.get(0));
-            minimalConfig.setLastUpdate("N/A");
-            minimalConfig.setLastUpdateUser("system");
-            minimalConfig.setDescription("TemplateEngineProcessor使用不可のためフォールバックモード");
-            stencilInfo.setConfig(minimalConfig);
-            resultModel.stencil = stencilInfo;
-
-            // ModelWrapper適用（既存のパターンに合わせる）
-            class FallbackModelWrapper {
-                @SuppressWarnings("unused")
-                public SuggestResult model;
-            }
-
-            FallbackModelWrapper wrapper = new FallbackModelWrapper();
-            wrapper.model = resultModel;
-
-            @SuppressWarnings("unchecked")
-            ApiResponse<SuggestResult> response = (ApiResponse<SuggestResult>) (ApiResponse<?>) ApiResponse.builder()
-                    .data(wrapper).build();
-
-            logger.info("Fallback response created successfully");
-            return response;
-
-        } catch (Exception fallbackError) {
-            logger.error("ERROR: Fallback also failed: {}", fallbackError.getMessage(), fallbackError);
-            fallbackError.printStackTrace();
-
-            // 最終的なフォールバック：エラーレスポンス
-            ApiResponse<SuggestResult> errorResponse = ApiResponse.<SuggestResult>builder().build();
-            errorResponse.addError("ステンシル定義の読み込みに失敗しました。TemplateEngineProcessorとフォールバック処理の両方でエラーが発生しました。");
-            return errorResponse;
-        }
     }
 }

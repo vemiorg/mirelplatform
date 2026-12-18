@@ -163,7 +163,7 @@ public class StencilEditorController {
         return new ResponseEntity<>(response, HttpStatus.OK);
     }
 
-    @PostMapping("/common/{categoryId}")
+    @PostMapping("/common/{*categoryId}")
     @Operation(
         summary = "カテゴリ共通設定保存",
         description = "カテゴリ共通のstencil-settings.ymlを保存します"
@@ -172,21 +172,21 @@ public class StencilEditorController {
         @PathVariable String categoryId,
         @RequestBody Map<String, Object> request
     ) {
-        // TODO: 実装
-        ApiResponse<Void> response = ApiResponse.<Void>builder().build();
-        response.addMessage("カテゴリ共通設定を保存しました");
-        return new ResponseEntity<>(response, HttpStatus.OK);
+        if (!(request.get("content") instanceof Map<?,?> content)
+                || !(content.get("yamlContent") instanceof String text)) {
+            var error = new ApiResponse<Void>();
+            error.addError("yamlContent が必要です");
+            return ResponseEntity.badRequest().body(error);
+        }
+        return ResponseEntity.ok(stencilEditorService.saveCommonSettings(categoryId, text));
     }
 
     /**
      * リクエストからSaveStencilParameterを構築
      */
     private SaveStencilParameter buildSaveParameter(Map<String, Object> content) {
-        // TODO: 完全な実装
-        SaveStencilParameter param = new SaveStencilParameter();
-        param.setStencilId((String) content.get("stencilId"));
-        param.setSerial((String) content.get("serial"));
-        param.setMessage((String) content.get("message"));
-        return param;
+        return new com.fasterxml.jackson.databind.ObjectMapper()
+                .disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .convertValue(content, SaveStencilParameter.class);
     }
 }
