@@ -62,7 +62,7 @@ public class AuthenticationController {
 
             // Set access token in HttpOnly cookie
             if (response.getTokens() != null) {
-                setTokenCookies(httpRequest, httpResponse, response.getTokens());
+                setTokenCookies(httpResponse, response.getTokens());
             }
 
             return ResponseEntity.ok(response);
@@ -86,7 +86,7 @@ public class AuthenticationController {
 
             // Set access token in HttpOnly cookie
             if (response.getTokens() != null) {
-                setTokenCookies(httpRequest, httpResponse, response.getTokens());
+                setTokenCookies(httpResponse, response.getTokens());
             }
 
             return ResponseEntity.ok(response);
@@ -118,7 +118,7 @@ public class AuthenticationController {
 
             // Set access token in HttpOnly cookie
             if (response.getTokens() != null) {
-                setTokenCookies(httpRequest, httpResponse, response.getTokens());
+                setTokenCookies(httpResponse, response.getTokens());
             }
 
             return ResponseEntity.ok(response);
@@ -149,7 +149,7 @@ public class AuthenticationController {
 
             // Set access token in HttpOnly cookie
             if (response.getTokens() != null) {
-                setTokenCookies(httpRequest, httpResponse, response.getTokens());
+                setTokenCookies(httpResponse, response.getTokens());
             }
 
             return ResponseEntity.ok(response);
@@ -200,7 +200,7 @@ public class AuthenticationController {
 
             // Set tokens in HttpOnly cookies (access + new refresh after rotation)
             if (response.getTokens() != null) {
-                setTokenCookies(httpRequest, httpResponse, response.getTokens());
+                setTokenCookies(httpResponse, response.getTokens());
             }
 
             return ResponseEntity.ok(response);
@@ -238,14 +238,14 @@ public class AuthenticationController {
             authenticationService.logout(refreshToken);
 
             // Clear cookies
-            clearTokenCookies(httpRequest, httpResponse);
+            clearTokenCookies(httpResponse);
 
             return ResponseEntity.ok().build();
         } catch (Exception e) {
             logger.error("Logout failed: {}", e.getMessage());
 
             // Clear cookies even on error
-            clearTokenCookies(httpRequest, httpResponse);
+            clearTokenCookies(httpResponse);
 
             return ResponseEntity.ok().build(); // Always return 200 for logout
         }
@@ -460,19 +460,19 @@ public class AuthenticationController {
      * Set JWT tokens as HttpOnly cookies.
      * Cookie maxAge は AuthProperties の値と一致させる。
      */
-    private void setTokenCookies(HttpServletRequest request, HttpServletResponse response, TokenDto tokens) {
-        response.addCookie(LoginCookies.create(request, "accessToken", tokens.getAccessToken(),
+    private void setTokenCookies(HttpServletResponse response, TokenDto tokens) {
+        response.addCookie(LoginCookies.create("accessToken", tokens.getAccessToken(),
                 (int) authProperties.getJwt().getExpiration()));
-        response.addCookie(LoginCookies.create(request, "refreshToken", tokens.getRefreshToken(),
+        response.addCookie(LoginCookies.create("refreshToken", tokens.getRefreshToken(),
                 (int) authProperties.getJwt().getRefreshExpiration()));
     }
 
     /**
      * Clear JWT token cookies
      */
-    private void clearTokenCookies(HttpServletRequest request, HttpServletResponse response) {
-        response.addCookie(LoginCookies.create(request, "accessToken", "", 0));
-        response.addCookie(LoginCookies.create(request, "refreshToken", "", 0));
+    private void clearTokenCookies(HttpServletResponse response) {
+        response.addCookie(LoginCookies.create("accessToken", "", 0));
+        response.addCookie(LoginCookies.create("refreshToken", "", 0));
     }
 
     /**

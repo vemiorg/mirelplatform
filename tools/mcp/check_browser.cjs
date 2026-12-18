@@ -60,7 +60,7 @@ async function probe() {
     await page.locator('select[name=tenant]').waitFor()
     for (const name of ['accessToken','refreshToken']) {
       const cookie = (await page.context().cookies()).find(c => c.name === name)
-      assert(cookie?.httpOnly && cookie.sameSite === 'Lax')
+      assert(cookie?.secure && cookie.httpOnly && cookie.sameSite === 'Lax')
     }
     assert.equal((await page.request.get(resume, {maxRedirects:0})).status(), 410)
     step = 'consent'

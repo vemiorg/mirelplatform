@@ -138,8 +138,8 @@ public final class McpWeb extends OncePerRequestFilter {
             return;
         }
         if (req.getQueryString() != null) throw new IllegalArgumentException();
-        var principal = identity.authorize(token, one(req, "tenant"));
         if (CONNECTIONS.equals(path(req))) {
+            var principal = identity.authorize(token, one(req, "tenant"));
             if (!connections.disconnect(Owner.parse(principal.getName()), one(req, "client_id"))) {
                 res.setStatus(404);
                 return;
@@ -148,6 +148,13 @@ public final class McpWeb extends OncePerRequestFilter {
             res.setHeader("Location", req.getContextPath() + CONNECTIONS);
             return;
         }
+        if (!AUTHORIZE.equals(path(req))) throw new AccessDeniedException("Unknown operation");
+        authorize(req, res, chain, token);
+    }
+
+    private void authorize(HttpServletRequest req, HttpServletResponse res, FilterChain chain, String token)
+            throws ServletException, IOException {
+        var principal = identity.authorize(token, one(req, "tenant"));
         boolean initial = req.getParameter("response_type") != null;
         if (initial) {
             validate(req);
