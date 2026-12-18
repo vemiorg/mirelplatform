@@ -1,0 +1,28 @@
+{
+  "stencil": {
+    "config": {
+      "id": "/example/table",
+      "serial": "261219C",
+      "name": "table"
+    },
+    "inputContract": {
+      "schemaVersion": 1,
+      "schema": "schema.json",
+      "rules": [
+        {
+          "unique": "/table/columns/*/name"
+        },
+        {
+          "unique": "/indexes/*/name"
+        },
+        {
+          "source": "/indexes/*/keys/*",
+          "target": "/table/columns/*/name"
+        }
+      ],
+      "mappings": [
+        "table-and-indexes-v1"
+      ]
+    }
+  }
+}

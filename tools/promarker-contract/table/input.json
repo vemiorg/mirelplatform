@@ -1,0 +1,16 @@
+{
+  "id": "/example/table",
+  "serial": "261219C",
+  "inputs": {
+    "module": "sales",
+    "table": {
+      "name": "product",
+      "columns": [
+        {"name":"code","type":"string","nullable":false,"length":12},
+        {"name":"price","type":"integer","nullable":true}
+      ]
+    },
+    "indexes": [{"name":"by_code","keys":["code"]}],
+    "options": {"audit":false,"tags":["01","02"],"note":null}
+  }
+}

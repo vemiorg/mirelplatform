@@ -1,0 +1,14 @@
+{
+  "stencil": {
+    "config": {
+      "id": "/example/menu",
+      "serial": "261219C",
+      "name": "menu"
+    },
+    "inputContract": {
+      "schemaVersion": 1,
+      "schema": "schema.json",
+      "rules": []
+    }
+  }
+}
