@@ -138,6 +138,23 @@ class ProMarkerContractTest {
             new PathMatchingResourcePatternResolver());
         assertThrows(jp.vemi.framework.exeption.MirelApplicationException.class,() -> engine.execute());
     }
+    @Test void bundledBoundaryIncludesTrustedPolicyAndParameterizedRule() throws Exception {
+        var output = generate(Map.of("stencilCanonicalName", "/samples/python-boundary",
+            "serialNo", "261218A", "forbidden", "requests"));
+        assertEquals(Set.of("AGENTS.md", ".agents/skills/check-boundary/SKILL.md",
+            ".github/workflows/boundary.yml", "tools/check_boundary.py"), output.keySet());
+        assertTrue(output.values().stream().allMatch(text -> text.contains("requests")));
+        String workflow = output.get(".github/workflows/boundary.yml");
+        assertTrue(workflow.contains("${{ github.event.pull_request.base.sha }}"));
+        assertTrue(workflow.contains("policy/tools/check_boundary.py"));
+    }
+
+    @Test void bundledBoundaryRejectsInvalidModule() {
+        assertThrows(jp.vemi.framework.exeption.MirelApplicationException.class, () ->
+            generate(Map.of("stencilCanonicalName", "/samples/python-boundary",
+                "serialNo", "261218A", "forbidden", "a-b")));
+    }
+
     @Test void workspacePaths() throws Exception { workspace("/workspace/python"); }
     @Test void workspaceNoSlash() throws Exception { workspace("workspace/python"); }
     @Test void sameBasename() throws Exception {

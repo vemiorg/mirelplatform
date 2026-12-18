@@ -11,6 +11,8 @@
 
 - [生成ZIPの差分確認と安全な適用](../../tools/promarker-workspace/README.md)
 
+- [Python Domain Boundary の導入と例外承認](03_PYTHON_BOUNDARY.md)
+
 ## 関連ドキュメント
 
 - [フロントエンド移行戦略](../architecture/frontend-v3-migration-strategy.md)
