@@ -1,10 +1,23 @@
 """Loopback-only interoperability probe. Launched by McpHttpTest."""
 import asyncio
+import json
 import os
+from pathlib import Path
+import subprocess
 import sys
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+
+
+def cli(url, operation, args, expected=0):
+    env = dict(os.environ, MIREL_MCP_URL=url, MIREL_MCP_TOKEN=os.environ["MIREL_MCP_TEST_TOKEN"])
+    result = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("mirel.py")), operation],
+                            input=json.dumps(args), text=True, env=env, timeout=12, capture_output=True)
+    assert result.returncode == expected, result.stderr
+    output = json.loads(result.stdout)
+    assert output["exitCode"] == expected
+    return output
 
 
 async def main(url):
@@ -26,7 +39,10 @@ async def main(url):
                 assert result.structuredContent["inputs"][0]["id"] == "forbidden"
                 missing = await session.call_tool("promarker_describe", dict(args, serial="991231Z"))
                 assert missing.isError
-                print("MCP SDK read probe passed")
+                assert cli(url, "search", {"query": "boundary"})["data"] == found.structuredContent
+                assert cli(url, "describe", args)["data"] == result.structuredContent
+                assert not cli(url, "describe", dict(args, serial="991231Z"), 1)["ok"]
+                print("MCP SDK and CLI read probe passed")
 
 
 if __name__ == "__main__":
