@@ -17,17 +17,23 @@ public final class McpServlet extends HttpServlet {
     private final Set<String> origins;
     private final McpResourceMetadata metadata;
     private final Function<String, Optional<McpGateway.Actor>> authenticate;
-    private final Predicate<McpGateway.Actor> admit;
+    public interface Limiter {
+        /** Actor is null before authentication. Do not derive remote from untrusted forwarded headers. */
+        long retryAfter(String remote, McpGateway.Actor actor);
+    }
+    private final Limiter limiter;
+    private final Runnable authenticationFailure;
     private static final String ACTOR = McpServlet.class.getName() + ".actor";
 
     /** authenticate must verify issuer, audience, expiration, revocation and current tenant membership. */
     public McpServlet(McpGateway gateway, McpResourceMetadata metadata, Set<String> origins,
                       Function<String, Optional<McpGateway.Actor>> authenticate,
-                      Predicate<McpGateway.Actor> admit) {
+                      Limiter limiter, Runnable authenticationFailure) {
         this.metadata = Objects.requireNonNull(metadata);
         this.origins = Set.copyOf(origins);
         this.authenticate = Objects.requireNonNull(authenticate);
-        this.admit = Objects.requireNonNull(admit);
+        this.limiter = Objects.requireNonNull(limiter);
+        this.authenticationFailure = Objects.requireNonNull(authenticationFailure);
         var mapper = new JacksonMcpJsonMapper(new ObjectMapper());
         transport = HttpServletStatelessServerTransport.builder().messageEndpoint("/mcp")
             .jsonMapper(mapper)
@@ -52,18 +58,17 @@ public final class McpServlet extends HttpServlet {
         var auth = Collections.list(req.getHeaders("Authorization"));
         Optional<McpGateway.Actor> actor = Optional.empty();
         try {
+            if (throttled(req, res, null)) return;
             if (auth.size() == 1 && auth.getFirst().matches("(?i)Bearer [^\\s,]+")) {
                 actor = authenticate.apply(auth.getFirst().substring(7));
             }
             if (actor.isEmpty()) {
+                authenticationFailure.run();
                 res.setHeader("WWW-Authenticate", metadata.challenge());
                 res.setStatus(401);
                 return;
             }
-            if (!admit.test(actor.get())) {
-                res.setStatus(429);
-                return;
-            }
+            if (throttled(req, res, actor.get())) return;
         } catch (RuntimeException unavailable) {
             res.setStatus(503);
             return;
@@ -90,6 +95,15 @@ public final class McpServlet extends HttpServlet {
         } finally {
             req.removeAttribute(ACTOR);
         }
+    }
+
+    private boolean throttled(HttpServletRequest req, HttpServletResponse res, McpGateway.Actor actor) {
+        long wait = limiter.retryAfter(req.getRemoteAddr(), actor);
+        if (wait < 0) throw new IllegalStateException("Invalid rate limit");
+        if (wait == 0) return false;
+        res.setHeader("Retry-After", Long.toString(wait));
+        res.setStatus(429);
+        return true;
     }
 
     @Override public void destroy() {

@@ -13,6 +13,8 @@ import org.springframework.security.oauth2.server.authorization.*;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.csrf.*;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.HtmlUtils;
@@ -25,6 +27,10 @@ public final class McpWeb extends OncePerRequestFilter {
     private static final String RESUME = "/mcp/resume";
     private static final String PENDING = McpWeb.class.getName() + ".pending";
     private static final Set<String> PAGES = Set.of(AUTHORIZE, CONSENT, CONNECTIONS, RESUME);
+    private static final RequestMatcher POST_AUTH = PathPatternRequestMatcher.withDefaults()
+        .matcher(org.springframework.http.HttpMethod.POST, AUTHORIZE);
+    private static final RequestMatcher POST_DISCONNECT = PathPatternRequestMatcher.withDefaults()
+        .matcher(org.springframework.http.HttpMethod.POST, CONNECTIONS);
     private static final List<String> FIELDS = List.of("client_id", "redirect_uri", "response_type",
         "code_challenge", "code_challenge_method", "scope", "state", "resource");
     private final McpIdentity identity;
@@ -133,13 +139,13 @@ public final class McpWeb extends OncePerRequestFilter {
             }
             return;
         }
-        if (!"POST".equals(req.getMethod()) || CONSENT.equals(path(req))) {
+        if (!POST_AUTH.matches(req) && !POST_DISCONNECT.matches(req)) {
             res.setStatus(405);
             return;
         }
         if (req.getQueryString() != null) throw new IllegalArgumentException();
         var principal = identity.authorize(token, one(req, "tenant"));
-        if (CONNECTIONS.equals(path(req))) {
+        if (POST_DISCONNECT.matches(req)) {
             if (!connections.disconnect(Owner.parse(principal.getName()), one(req, "client_id"))) {
                 res.setStatus(404);
                 return;
@@ -148,6 +154,7 @@ public final class McpWeb extends OncePerRequestFilter {
             res.setHeader("Location", req.getContextPath() + CONNECTIONS);
             return;
         }
+
         boolean initial = req.getParameter("response_type") != null;
         if (initial) {
             validate(req);

@@ -33,6 +33,13 @@ class McpGrantRaceTest {
             var grant = OAuth2Authorization.withRegisteredClient(client).principalName(owner.name())
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).token(code).build();
             grants.save(grant);
+            var stored = db.queryForObject("select row_to_json(a)::text from oauth2_authorization a where id = ?",
+                String.class, grant.getId());
+            assertFalse(stored.contains(code.getTokenValue()));
+            var hash = grants.findById(grant.getId()).getToken(OAuth2AuthorizationCode.class).getToken().getTokenValue();
+            assertNull(grants.findByToken(hash, new OAuth2TokenType("code")));
+            assertNotNull(grants.findByToken(code.getTokenValue(), new OAuth2TokenType("code")));
+            assertEquals(0, grants.purgeExpired(10));
             var read = new CountDownLatch(1);
             var resume = new CountDownLatch(1);
             var exchange = executor.submit(() -> {
@@ -52,6 +59,22 @@ class McpGrantRaceTest {
             }
             assertEquals("invalid_grant", exchange.get(10, TimeUnit.SECONDS));
             assertNull(grants.findById(grant.getId()));
+            for (int i = 0; i < 2; i++) {
+                grants.save(OAuth2Authorization.withRegisteredClient(client).principalName(owner.name())
+                    .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                    .attribute("state", "pending-" + i).build());
+            }
+            var state = new OAuth2TokenType("state");
+            assertNotNull(grants.findByToken("pending-0", state));
+            db.update("update oauth2_authorization set mcp_created_at = now() - interval '6 minutes'");
+            assertNull(grants.findByToken("pending-0", state));
+            assertEquals(1, grants.purgeExpired(1));
+            assertEquals(1, grants.purgeExpired(100));
+            assertEquals(0, grants.purgeExpired(100));
+            var expired = new OAuth2AuthorizationCode("expired", now.minusSeconds(60), now.minusSeconds(30));
+            grants.save(OAuth2Authorization.withRegisteredClient(client).principalName(owner.name())
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).token(expired).build());
+            assertEquals(1, grants.purgeExpired(10));
         } finally {
             db.execute("drop table oauth2_authorization_consent, oauth2_authorization, oauth2_registered_client");
         }

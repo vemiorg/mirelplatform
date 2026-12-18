@@ -203,7 +203,7 @@ public class OtpController {
                             SanitizeUtil.forLog(applicationUser.getUserId()), SanitizeUtil.forLog(dto.getEmail()));
 
                     if (authResponse.getTokens() != null) {
-                        setTokenCookies(httpRequest, httpResponse, authResponse.getTokens());
+                        setTokenCookies(httpResponse, authResponse.getTokens());
                     }
 
                     return ResponseEntity.ok(ApiResponse.<Object>builder()
@@ -287,7 +287,7 @@ public class OtpController {
                 log.info("マジックリンクログイン成功: JWTトークン発行 - userId={}", applicationUser.getUserId());
 
                 if (authResponse.getTokens() != null) {
-                    setTokenCookies(httpRequest, httpResponse, authResponse.getTokens());
+                    setTokenCookies(httpResponse, authResponse.getTokens());
                 }
 
                 java.util.Map<String, Object> responseData = new java.util.HashMap<>();
@@ -464,7 +464,7 @@ public class OtpController {
             AuthenticationResponse authResponse = authenticationService.signupWithOtp(signupRequest);
 
             if (authResponse.getTokens() != null) {
-                setTokenCookies(httpRequest, httpResponse, authResponse.getTokens());
+                setTokenCookies(httpResponse, authResponse.getTokens());
             }
 
             log.info("OTPサインアップ成功: userId={}, email={}",
@@ -505,10 +505,10 @@ public class OtpController {
     /**
      * Set JWT tokens as HttpOnly cookies
      */
-    private void setTokenCookies(HttpServletRequest request, HttpServletResponse response, TokenDto tokens) {
-        response.addCookie(LoginCookies.create(request, "accessToken", tokens.getAccessToken(),
+    private void setTokenCookies(HttpServletResponse response, TokenDto tokens) {
+        response.addCookie(LoginCookies.create("accessToken", tokens.getAccessToken(),
                 3600));
-        response.addCookie(LoginCookies.create(request, "refreshToken", tokens.getRefreshToken(),
+        response.addCookie(LoginCookies.create("refreshToken", tokens.getRefreshToken(),
                 604800));
     }
 

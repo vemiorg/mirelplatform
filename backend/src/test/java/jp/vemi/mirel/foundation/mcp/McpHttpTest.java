@@ -20,6 +20,8 @@ class McpHttpTest {
     private String token;
     private TestIssuer issuer;
     private final AtomicBoolean member = new AtomicBoolean(true);
+    private final AtomicBoolean unavailable = new AtomicBoolean();
+    private final AtomicBoolean auditDown = new AtomicBoolean();
     private final AtomicBoolean limited = new AtomicBoolean();
     private final List<McpGateway.Event> events = new CopyOnWriteArrayList<>();
     private final HttpClient client = HttpClient.newHttpClient();
@@ -37,7 +39,10 @@ class McpHttpTest {
         Tomcat.addServlet(app, "metadata", metadata);
         app.addServletMappingDecoded(metadata.path(), "metadata");
         var servlet = new McpServlet(gateway, metadata, Set.of("https://client.example"), issuer.verifier,
-            actor -> !limited.get());
+            (ip, actor) -> {
+                if (unavailable.get()) throw new IllegalStateException();
+                return actor != null && limited.get() ? 12 : 0;
+            }, () -> { if (auditDown.get()) throw new IllegalStateException(); });
         Tomcat.addServlet(app, "mcp", servlet);
         app.addServletMappingDecoded("/mcp", "mcp");
         server.start();
@@ -79,7 +84,15 @@ class McpHttpTest {
         assertEquals(400, post(token, list, "MCP-Protocol-Version", "unknown").statusCode());
         assertEquals(413, post(token, "x".repeat(65537)).statusCode());
         limited.set(true);
-        assertEquals(429, post(token, list).statusCode());
+        var throttled = post(token, list);
+        assertEquals(429, throttled.statusCode());
+        assertEquals("12", throttled.headers().firstValue("Retry-After").orElseThrow());
+        unavailable.set(true);
+        assertEquals(503, post(token, list).statusCode());
+        unavailable.set(false);
+        auditDown.set(true);
+        assertEquals(503, post(null, list).statusCode());
+        auditDown.set(false);
         assertTrue(events.isEmpty());
         limited.set(false);
         assertTrue(post(token, list, "Origin", "https://client.example").body().contains("promarker_search"));

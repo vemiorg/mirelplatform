@@ -13,7 +13,6 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static jp.vemi.mirel.foundation.mcp.McpOAuthTest.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nimbusds.jose.jwk.RSAKey;
 import java.util.*;
 import jp.vemi.mirel.MiplaApplication;
 import jp.vemi.mirel.foundation.abst.dao.entity.*;
@@ -28,7 +27,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.authorization.*;
 import org.springframework.security.oauth2.server.authorization.client.*;
 import org.springframework.test.context.ActiveProfiles;
@@ -120,11 +118,15 @@ class McpTenantGrantTest {
         var a = issue(first);
         var b = issue(second);
         var clients = new JdbcRegisteredClientRepository(db);
-        var grants = new JdbcOAuth2AuthorizationService(db, clients);
+        var grants = new McpJdbcGrants(db, clients, new TransactionTemplate(manager));
+        var persisted = db.queryForList("select row_to_json(a)::text from oauth2_authorization a", String.class);
+        assertTrue(persisted.stream().noneMatch(row -> row.contains(a) || row.contains(b)));
+        assertNotNull(grants.findByToken(a, OAuth2TokenType.ACCESS_TOKEN));
+        assertNotNull(grants.findByToken(b, null));
         var consents = new JdbcOAuth2AuthorizationConsentService(db, clients);
         var profile = new McpAuthorization(metadata, grants, consents, clients, identity::allowed,
             new TransactionTemplate(manager));
-        var decoder = NimbusJwtDecoder.withPublicKey(web.getBean(RSAKey.class).toRSAPublicKey()).build();
+        var decoder = web.getBean(McpSigningKeys.class).decoder();
         var verifier = new McpTokenVerifier(decoder, ISSUER, RESOURCE, memberships, profile::active);
         assertEquals(first, verifier.apply(a).orElseThrow().tenant());
         assertEquals(second, verifier.apply(b).orElseThrow().tenant());
@@ -218,7 +220,7 @@ class McpTenantGrantTest {
         var reply = flow.exchange(params.getFirst("code"), flow.verifier, RESOURCE);
         assertEquals(200, reply.getStatus());
         var access = new ObjectMapper().readTree(reply.getContentAsByteArray()).get("access_token").asText();
-        var decoder = NimbusJwtDecoder.withPublicKey(web.getBean(RSAKey.class).toRSAPublicKey()).build();
+        var decoder = web.getBean(McpSigningKeys.class).decoder();
         var verifier = new McpTokenVerifier(decoder, ISSUER, RESOURCE, memberships, web.getBean(McpAuthorization.class)::active);
         assertEquals(id, verifier.apply(access).orElseThrow().tenant());
         String path = "/mcp/connections";
