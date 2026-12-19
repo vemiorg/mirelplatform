@@ -46,8 +46,14 @@ const errors: Record<number, string> = {
 
 // Keep source text and confirmation codes out of the generic API client's debug logs.
 export async function review<T>(tenant: string, path: string, body?: unknown): Promise<T> {
+  const session = useAuthStore.getState();
+  if (tenant !== session.currentTenant?.tenantId || !session.user?.roles?.includes('ADMIN'))
+    throw new Error(errors[403]);
+  // A new tab can restore the profile via HttpOnly cookies without a bearer token.
+  if (!session.tokens?.accessToken && !(await session.refreshAccessToken())) throw new Error(errors[401]);
   const { tokens, currentTenant, user } = useAuthStore.getState();
-  if (!tokens?.accessToken || tenant !== currentTenant?.tenantId || !user?.roles.includes('ADMIN'))
+  if (!tokens?.accessToken) throw new Error(errors[401]);
+  if (tenant !== currentTenant?.tenantId || user?.userId !== session.user.userId || !user?.roles?.includes('ADMIN'))
     throw new Error(errors[403]);
   const response = await fetch('/mapi/apps/mste/authoring/reviews' + path, {
     method: body ? 'POST' : 'GET',
