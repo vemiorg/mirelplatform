@@ -21,6 +21,16 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,12 +49,17 @@ jobs:
             python -IB -m unittest discover -s "tools/$suite"
           done
       - name: Compare draft, MCP preview and ZIP and compile generated Java
+        env:
+          MCP_TEST_DATABASE: disposable
+          DATABASE_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+          DATABASE_USER: postgres
+          DATABASE_PASS: disposable
         run: |
           MCP_TEST_PYTHON="$(command -v python)"
           export MCP_TEST_PYTHON
           ./gradlew --max-workers=2 :backend:draftWorker :backend:test \
             --tests '*DraftWorkerTest' --tests '*DraftPreviewControllerTest' \
-            --tests '*DraftParityTest' --tests '*StencilArchiveTest' \
+            --tests '*DraftRegistryTest' --tests '*DraftParityTest' --tests '*StencilArchiveTest' \
             --tests '*PublishedInputTest' --tests '*StructuredHttpTest'
       - name: Test the isolated server image with synthetic data only
         run: |

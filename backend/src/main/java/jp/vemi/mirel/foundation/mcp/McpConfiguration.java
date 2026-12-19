@@ -146,7 +146,8 @@ class McpConfiguration {
         var verifier = new McpTokenVerifier(keys.decoder(), metadata.issuer(), metadata.resource(),
             identity.memberships(), profile::active);
         var sink = new McpAuditSink(audit);
-        var stencils = new PublishedStencils(store.db, metadata.scopes().contains(McpResourceMetadata.GENERATE));
+        var stencils = new PublishedStencils(store.db, metadata.scopes().contains(McpResourceMetadata.GENERATE),
+            env.getProperty("promarker.authoring.catalog", Boolean.class, false));
         var gateway = new McpGateway(stencils.catalog(), stencils::permitted, sink);
         var limiter = new McpRateLimit(redis, env.getRequiredProperty("mirel.mcp.namespace"),
             env.getProperty("mirel.mcp.limit.peer", Integer.class, 60),

@@ -47,3 +47,26 @@ python3 -IB tools/promarker-authoring/test_preview.py
 MCP 用 PostgreSQL の所有者が [drafts.sql](../../backend/src/main/resources/mcp/drafts.sql) を一度適用する。アプリ用の非所有者ロールには mirel_mcp.promarker_draft の SELECT・INSERT だけを許可する。MIREL_MCP_ENABLED と PROMARKER_AUTHORING_ENABLED に加え PROMARKER_AUTHORING_REGISTRATION=true のときだけ登録可能。管理者ロールと、X-Tenant-ID の有効な OWNER または MANAGER 所属をサーバーで確認する。
 
 POST /mipla2/apps/mste/authoring/drafts に試行と同じバイト列を送る。ヘッダーは X-Tenant-ID、X-ProMarker-Source（組織/リポジトリ@完全SHA の申告値）、X-ProMarker-Serial（6桁と英大文字）、X-ProMarker-Request（本文のSHA-256）、X-ProMarker-Output（出力ファイルのパスとSHA-256を版と同じ方法でまとめた指紋）。毎回隔離ワーカーで再試行する。登録時の権限を再確認し、入力・出力・serial の不一致や既存版との競合は409、同一申請の再送は200と replayed=true を返す。申請者、日時、出所、版・要求・出力の指紋と原本だけを保存する。合成入力、Excel、生成物は保存しない。既存の公開許可に変更はない。
+
+## 人による承認と配布
+
+MCP の generation.sql、drafts.sql の後に [catalog.sql](../../backend/src/main/resources/mcp/catalog.sql) を専用のスキーマ所有者で一つのトランザクションとして適用する。通常の MCP で配布版を使うには PROMARKER_AUTHORING_CATALOG=true を設定する。生成には従来通り MIREL_MCP_GENERATION と OAuth の生成権限が必要。既定では既存の公開許可だけを使用する。
+
+1. 運用者がテナントと配布先（例 team:payments、org:development）ごとに promarker_audience に許可する subject_id、登録済み client_id、can_generate を設定する。所属の自動同期は行わない。異動時には許可を見直す。複数スコープではいずれかに生成許可があれば生成可能。同一ID・serialに既存の mcp_publication がある場合は既存許可を優先する。
+2. promarker_reviewer に個人用の PostgreSQL ログイン名、実際の subject_id、can_approve と can_publish を登録する。申請者自身の承認は禁止。スキーマの CREATE は所有者に限定する。担当者には USAGE と promarker_review、promarker_decide の EXECUTE だけを付与する。アプリの実行ロールには promarker_visible と promarker_draft の SELECT、登録時のみ下書きの INSERT を許可する。レビュー担当のログインや権限をアプリ・AIと共有しない。
+3. 担当者が個人ログインで原本をレビューし、出所コミットと全ファイル、テンプレートの安全性、検証した版の指紋、正常・異常系のCI結果を照合する。未確認・失敗時は承認しない。証跡にはCIの実行URLなど秘密を含まない参照を指定する。CIの成否は担当者が確認する。SQL関数は外部CIに接続しない。
+4. 承認後、公開権限を持つ人が同じ版を指定して公開する。以下は psql の変数を使用する例。各決定を READ COMMITTED で実施する。試行用のアプリトークンでは実行できない。
+
+```sql
+select revision_sha256, request_sha256, output_sha256, source_ref, submitted_by,
+       convert_from(source_files,'UTF8')::jsonb as base64_files
+  from mirel_mcp.promarker_review(:'tenant', :'scope', :'id', :'serial');
+
+-- 初回は現在の公開版がないため、第7引数を NULL とする。
+select mirel_mcp.promarker_decide(:'tenant', :'scope', :'id', :'serial', :'pin',
+                                 'approve', NULL, :'ci_run');
+select mirel_mcp.promarker_decide(:'tenant', :'scope', :'id', :'serial', :'pin',
+                                 'publish', NULL, :'ci_run');
+```
+
+更新時は第7引数に現在公開中の serial を渡す。別の担当者が先に変更した場合は拒否される。廃止は retire に現在版、旧版復帰は rollback に過去に公開した版の serial と pin を指定する。廃止後の復帰では第7引数を NULL にする。履歴は所有者が promarker_history の event_id 順に確認できる。登録、承認だけでは利用者に表示されない。旧版の利用者を自動更新せず、利用権のなくなった版へのリクエストは失敗する。原本をローカルディスクや既存のステンシルマスターに展開しない。

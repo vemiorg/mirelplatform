@@ -7,6 +7,8 @@ import java.util.concurrent.*;
 import jp.vemi.mirel.apps.mste.mcp.DraftRegistry.*;
 import jp.vemi.mirel.foundation.mcp.McpIdentity.Owner;
 import org.junit.jupiter.api.*;
+import jp.vemi.mirel.foundation.mcp.McpGateway;
+import org.springframework.dao.DataAccessException;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -25,20 +27,24 @@ class DraftRegistryTest {
     private record Sample(byte[] raw, JsonNode reply, Submission submission) {}
 
     private Sample sample(Owner owner, String text) throws Exception {
+        return sample(owner, text, "261219A");
+    }
+
+    private Sample sample(Owner owner, String text, String serial) throws Exception {
         var files = new TreeMap<String,byte[]>();
         files.put("stencil-settings.yml", """
             stencil:
               config: {id: /test/record, serial: 261219A, name: Test}
               dataElement: [{id: value}]
               dataDomain: [{id: value, type: text}]
-            """.getBytes());
+            """.replace("261219A",serial).getBytes());
         files.put("files/value.txt.ftl", (text + " ${value}").getBytes());
         var raw = json.writeValueAsBytes(Map.of("files",files, "inputs",Map.of("value","private-input"),
             "stencilSha256",StencilArchive.fingerprint(files)));
         var result = new HashMap<>(DraftWorker.run(raw));
         result.put("requestSha256",StencilArchive.hash(raw));
         String output = StencilArchive.fingerprint(new TreeMap<>(Map.of("value.txt",(text+" private-input").getBytes())));
-        return new Sample(raw, json.valueToTree(result), new Submission(owner, source, "261219A", StencilArchive.hash(raw), output));
+        return new Sample(raw, json.valueToTree(result), new Submission(owner, source, serial, StencilArchive.hash(raw), output));
     }
 
     private JsonNode submit(Sample sample) throws Exception {
@@ -106,5 +112,105 @@ class DraftRegistryTest {
             assertNotEquals(x.get(10,TimeUnit.SECONDS),y.get(10,TimeUnit.SECONDS));
         }
         assertEquals(1,count());
+    }
+    private Long decide(Sample item, String operation, String active) {
+        return db.queryForObject("select promarker_decide(?,?,?,?,?,?,?,?)", Long.class, "tenant", "team:one",
+            "/test/record", item.submission().serial(), item.reply().get("stencilSha256").asText(), operation,
+            active, "CI-123");
+    }
+
+    private McpGateway.Actor actor(String user, String tenant, String client) {
+        return new McpGateway.Actor(user,tenant,client,Set.of("promarker:read","promarker:generate"));
+    }
+
+    private void installCatalog() throws Exception {
+        db.execute("create table oauth2_registered_client(client_id varchar(100) primary key)");
+        db.execute("insert into oauth2_registered_client values ('cli')");
+        db.execute("""
+            create table mcp_publication(tenant_id varchar,subject_id varchar,client_id varchar,
+                stencil_id varchar,serial varchar,stencil_name varchar,settings_sha256 varchar,revision_sha256 varchar)
+            """);
+        installSql("catalog");
+    }
+
+    @Test void scopedReleaseAndRollback() throws Exception {
+        installCatalog();
+        var v1 = sample(alice, "first");
+        var v2 = sample(alice, "second","261219B");
+        submit(v1);
+        submit(v2);
+        var catalog = new PublishedStencils(db,true,true);
+        var gateway = new McpGateway(catalog.catalog(),catalog::permitted,e -> {});
+        var user = actor("member","tenant","cli");
+        var reader = actor("reader","tenant","cli");
+        var args = Map.<String,Object>of("id","/test/record","serial","261219A","inputs",Map.of("value","one"));
+        db.execute("""
+            insert into promarker_audience values ('tenant','team:one','member','cli',true),
+              ('tenant','team:one','reader','cli',false),('tenant','org:other','outside','cli',true)
+            """);
+        assertThrows(DataAccessException.class, () -> decide(v1,"approve",null));
+        db.execute("insert into promarker_reviewer values ('tenant','team:one',session_user,'alice',true,false)");
+        assertThrows(DataAccessException.class, () -> decide(v1,"approve",null));
+        db.execute("update promarker_reviewer set subject_id='reviewer'");
+        assertEquals(1,db.queryForObject("""
+            select count(*) from promarker_review('tenant','team:one','/test/record','261219A')
+            """,Integer.class));
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,"promarker_generate",args));
+        decide(v1,"approve",null);
+        assertThrows(DataAccessException.class, () -> decide(v1,"publish",null));
+        db.execute("update promarker_reviewer set can_publish=true");
+        assertThrows(DataAccessException.class, () -> decide(v2,"publish",null));
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,"promarker_generate",args));
+        decide(v1,"publish",null);
+        assertEquals(v1.reply().get("stencilSha256").asText(),
+            gateway.call(user,"promarker_generate",args).get("stencilSha256"));
+        var key = Map.<String,Object>of("id","/test/record","serial","261219A");
+        assertEquals(false, gateway.call(reader,"promarker_describe",key).get("generationAllowed"));
+        for (var denied : List.of(reader,actor("member","other","cli"),actor("member","tenant","other"),
+                actor("outside","tenant","cli")))
+            assertThrows(McpGateway.Rejected.class, () -> gateway.call(denied,"promarker_generate",args));
+        decide(v2,"approve","261219A");
+        assertThrows(DataAccessException.class, () -> decide(v2,"publish",null));
+        assertThrows(DataAccessException.class, () -> decide(v2,"rollback","261219A"));
+        decide(v2,"publish","261219A");
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,"promarker_generate",args));
+        decide(v1,"rollback","261219B");
+        assertTrue(gateway.call(user,"promarker_generate",args).containsKey("archiveBase64"));
+        decide(v1,"retire","261219A");
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,"promarker_generate",args));
+        assertEquals(6,db.queryForObject("select count(*) from promarker_history",Integer.class));
+    }
+
+    @Test void structuredReleaseUsesOnlyApprovedSnapshot() throws Exception {
+        installCatalog();
+        var src = new jp.vemi.ste.domain.engine.StencilSource(
+            "classpath:/promarker/stencil/samples/example/table/261219C/",
+            new org.springframework.core.io.support.PathMatchingResourcePatternResolver());
+        var files = StencilArchive.snapshot(src, StencilArchive.hash(src.settings().getContentAsByteArray()));
+        Object inputs = json.readValue(files.remove("input.json"),Map.class).get("inputs");
+        var pin = StencilArchive.fingerprint(files);
+        var raw = json.writeValueAsBytes(Map.of("files",files, "inputs",inputs, "stencilSha256",pin));
+        var result = new HashMap<>(DraftWorker.run(raw));
+        result.put("requestSha256",StencilArchive.hash(raw));
+        var outputs = new TreeMap<String,byte[]>();
+        json.valueToTree(result.get("outputs")).fields().forEachRemaining(e ->
+            outputs.put(e.getKey(),e.getValue().asText().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        registry.submit(new Submission(alice,source,"261219C",StencilArchive.hash(raw),StencilArchive.fingerprint(outputs)),
+            raw,json.valueToTree(result));
+        db.execute("insert into promarker_reviewer values ('tenant','org:one',session_user,'reviewer',true,true)");
+        db.execute("insert into promarker_audience values ('tenant','org:one','member','cli',true)");
+        for (var op : List.of("approve","publish"))
+            db.queryForObject("select promarker_decide('tenant','org:one','/example/table','261219C',?,?,null,'CI-123')",
+                Long.class,pin,op);
+        var catalog = new PublishedStencils(db,true,true);
+        var gateway = new McpGateway(catalog.catalog(),catalog::permitted,e -> {});
+        var user = actor("member","tenant","cli");
+        var args = new HashMap<String,Object>(Map.of("id","/example/table","serial","261219C","inputs",inputs,"pin",pin));
+        var preview = gateway.call(user,"promarker_preview",args);
+        assertEquals(result.get("files"),preview.get("files"));
+        args.put("previewToken",preview.get("previewToken"));
+        assertTrue(gateway.call(user,"promarker_generate",args).containsKey("archiveBase64"));
+        db.update("update promarker_draft set source_files=?", "{}".getBytes());
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,"promarker_generate",args));
     }
 }

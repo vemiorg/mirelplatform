@@ -53,7 +53,11 @@ final class StencilArchive {
 
     static Map<String,Object> render(StencilSource source, String expected, String settingsHash,
                                       Map<String,Object> model, boolean includeArchive) throws Exception {
-        var files = snapshot(source, settingsHash);
+        return render(snapshot(source, settingsHash), expected, model, includeArchive);
+    }
+
+    static Map<String,Object> render(SortedMap<String,byte[]> files, String expected,
+                                     Map<String,Object> model, boolean includeArchive) throws Exception {
         if (!expected.equals(fingerprint(files))) throw Rejected.unavailable();
         var result = new ByteArrayOutputStream();
         var manifest = new ArrayList<Map<String,String>>();
