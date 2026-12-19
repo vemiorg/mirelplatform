@@ -167,6 +167,24 @@ tasks.withType(Test) {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // MCP integration tests launch these clients outside the Gradle source sets.
+    // Track opt-ins without recording credentials, database URLs or interpreter paths.
+    def withPython = providers.environmentVariable('MCP_TEST_PYTHON').getOrElse('') != ''
+    def withBrowser = providers.environmentVariable('MCP_TEST_NODE').getOrElse('') != ''
+    def disposable = providers.environmentVariable('MCP_TEST_DATABASE').getOrElse('') == 'disposable'
+    inputs.property('mcpPython', withPython)
+    inputs.property('mcpBrowser', withBrowser)
+    inputs.property('mcpDisposable', disposable)
+    if (withPython || withBrowser) {
+        inputs.files(fileTree('../tools/mcp') { include '*.py', 'domain/**/*.py', '*.cjs', 'requirements.txt' },
+                     fileTree('../tools/promarker-workspace') { include 'workspace*.py' },
+                     file('../.promarker/project.json'))
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+    // A fresh database and live browser must always be exercised in an opted-in run.
+    if (disposable) {
+        doNotTrackState('MCP integration tests use a disposable PostgreSQL instance')
+    }
     maxHeapSize = '3g'
     jvmArgs '-XX:+UseG1GC'
     forkEvery = 50 // OOMを防止するため50テストごとにJVMをフォーク
