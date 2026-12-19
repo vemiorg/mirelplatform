@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import unicodedata
 import uuid
 import zipfile
@@ -186,12 +187,14 @@ def retract(fd, name, identity):
         pass
 
 
-def create(stack, fd, name, data, mode):
+def create(stack, fd, name, data, mode, *, exact_mode=None):
     handle = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, mode, dir_fd=fd)
     with os.fdopen(handle, "wb") as stream:
         stack.callback(retract, fd, name, os.fstat(handle))
         stream.write(data)
         stream.flush()
+        if exact_mode is not None:
+            os.fchmod(handle, exact_mode)
         os.fsync(handle)
 
 
@@ -287,13 +290,19 @@ def initialize(args, root):
             create(rollback, fd, leaf, data, 0o644)
         for item in review["files"]:
             expected = item["before_sha256"] if item["action"] == "preserve" else item["sha256"]
-            if digest(current(root, item["path"])) != expected:
+            actual = current(root, item["path"])
+            if actual is None or digest(actual) != expected:
                 raise ValueError("initialization verification failed")
         rollback.pop_all()
     return dict(review, created=len(outputs), verified=True), 0
 
 
 def run(args):
+    if args.command in ("upgrade", "undo"):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import workspace_update
+        return workspace_update.run(args)
     if args.command == "init":
         root = os.open(args.root, DIR)
         try:
@@ -332,10 +341,16 @@ def main():
     init.add_argument("--root", required=True, type=Path)
     init.add_argument("--mode", choices=("consumer","author","both"), required=True)
     init.add_argument("--approve")
-    for action in ("plan", "apply", "verify"):
+    for action in ("plan", "apply", "verify", "upgrade", "undo"):
         sub = commands.add_parser(action)
         sub.add_argument("archive", type=Path)
         sub.add_argument("--root", required=True, type=Path)
+        if action in ("upgrade", "undo"):
+            sub.add_argument("--receipt", required=True)
+            sub.add_argument("--previous", required=True, type=Path)
+            sub.add_argument("--approve")
+        if action == "undo":
+            continue
         sub.add_argument("--inputs", required=True, type=Path)
         sub.add_argument("--source", type=Path)
         for key in ["id", "serial", "digest"]:
@@ -344,7 +359,7 @@ def main():
             sub.add_argument("--approve")
     try:
         result, code = run(parser.parse_args())
-    except (ValueError, OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as exc:
+    except (ValueError, OSError, RuntimeError, KeyError, zipfile.BadZipFile, zlib.error) as exc:
         result, code = {"error": str(exc)}, 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return code

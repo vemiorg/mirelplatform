@@ -15,6 +15,9 @@ from mcp.client.streamable_http import streamable_http_client
 
 HERE = Path(__file__).resolve().parent
 WORKSPACE = HERE.parent / "promarker-workspace" / "workspace.py"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+from mirel import save_archive
 
 
 def run(script, *args, body=None, expected=0):
@@ -69,6 +72,12 @@ async def check(root):
                 bad = dict(request, inputs={"serialNo": "fake"})
                 assert (await session.call_tool("promarker_generate", bad)).isError
                 assert run(HERE / "mirel.py", "validate", body=bad, expected=1)["error"] == "invalid_inputs"
+                # Reuse the established SDK session for a second generation, with the same ZIP checks as the CLI.
+                second = {"id":sample["id"], "serial":sample["serial"], "inputs":{"forbidden":"sqlite3"}}
+                alternate = await session.call_tool("promarker_generate", second)
+                assert not alternate.isError
+                revised = save_archive(alternate.structuredContent, second, root)["data"]
+                assert revised["stencilSha256"] == sample["stencilSha256"]
     # Exercise mirelplatform's own profile and the actual generated dependency checker.
     boundary = root / "boundary"
     boundary.mkdir()
@@ -81,7 +90,7 @@ async def check(root):
               "--digest", sample["stencilSha256"], "--source", str(source), "--root", str(boundary)]
     review = run(WORKSPACE, "plan", *pinned)
     assert len(review["files"]) == 4 and all(f["action"] == "create" for f in review["files"])
-    run(WORKSPACE, "apply", *pinned, "--approve", review["plan_sha256"])
+    installed = run(WORKSPACE, "apply", *pinned, "--approve", review["plan_sha256"])
     assert run(WORKSPACE, "verify", *pinned)["verified"]
     checker = (source / "files/tools/check_boundary.py.ftl").read_text().replace("${forbidden}", "httpx")
     assert (boundary / "tools/check_boundary.py").read_text() == checker
@@ -97,6 +106,24 @@ async def check(root):
         candidate.write_text(text)
         checked = subprocess.run([sys.executable, "-I", str(script)], cwd=boundary, capture_output=True, timeout=10)
         assert checked.returncode == expected
+    # Test the two real server archives only in the disposable project.
+    revised_inputs = root / "new-inputs.json"
+    revised_inputs.write_text(json.dumps({"forbidden":"sqlite3"}))
+    upgrade = [revised["archive"], "--previous", sample["archive"], "--receipt", installed["receipt"],
+               "--id", sample["id"], "--serial", sample["serial"], "--inputs", str(revised_inputs),
+               "--digest", revised["stencilSha256"], "--source", str(source), "--root", str(boundary)]
+    script.write_text(checker + "\n# local change")
+    blocked = run(WORKSPACE, "upgrade", *upgrade, expected=1)
+    assert any(f["action"] == "conflict" for f in blocked["files"])
+    script.write_text(checker)
+    change = run(WORKSPACE, "upgrade", *upgrade)
+    updated = run(WORKSPACE, "upgrade", *upgrade, "--approve", change["plan_sha256"])
+    assert script.read_text() == checker.replace("httpx", "sqlite3")
+    undo = [revised["archive"], "--previous", sample["archive"], "--receipt", updated["receipt"],
+            "--root", str(boundary)]
+    reverse = run(WORKSPACE, "undo", *undo)
+    run(WORKSPACE, "undo", *undo, "--approve", reverse["plan_sha256"])
+    assert run(WORKSPACE, "verify", *pinned)["verified"]
     target = root / "target"
     target.mkdir()
     inputs = root / "inputs.json"
