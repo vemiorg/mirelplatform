@@ -1,6 +1,5 @@
 # mirelplatform
 
-[![Build Status](https://dev.azure.com/vemicho/mir/_apis/build/status/vemic.promarker?branchName=master)](https://dev.azure.com/vemicho/mir/_build/latest?definitionId=2&branchName=azure-pipelines)
 
 **mirelplatform** は、ビジネスアプリケーション開発のための包括的な統合プラットフォームです。  
 SpringBootベースで構築されており、一般的なエンタープライズプラットフォームに加え、コード生成による開発効率化と、No-Code/Low-Code による柔軟なアプリケーション構築の両方を提供します。
