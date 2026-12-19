@@ -130,9 +130,7 @@ test.describe.skip('ProMarker v3 Form Validation', () => {
     // Enter invalid characters (assuming pattern validation)
     const userNameInput = page.locator('[data-testid="param-userName"]');
     const userNameExists = await userNameInput.count();
-    if (userNameExists === 0) {
-      test.skip('userName parameter not available in current stencil');
-    }
+    test.skip(userNameExists === 0, 'userName parameter not available in current stencil');
     await userNameInput.clear();
     await userNameInput.fill('Invalid@#$'); // Special chars not allowed
     await userNameInput.blur();

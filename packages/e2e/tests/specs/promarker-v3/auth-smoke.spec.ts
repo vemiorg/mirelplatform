@@ -28,30 +28,25 @@ test.describe.skip('認証機能 Smoke E2E', () => {
       await expect(page).toHaveTitle(/ProMarker|mirelplatform/i);
       
       // フォーム要素の表示確認
+      await expect(loginPage.otpEmailInput).toBeVisible();
+      await loginPage.passwordToggle.click();
       await expect(loginPage.usernameOrEmailInput).toBeVisible();
       await expect(loginPage.passwordInput).toBeVisible();
       await expect(loginPage.loginButton).toBeVisible();
       await expect(loginPage.githubLoginButton).toBeVisible();
-      await expect(loginPage.otpLoginLink).toBeVisible();
       
       // ヘッダーテキスト確認
       await expect(page.locator('h1')).toContainText('mirelplatform');
     });
     
-    test('OTPログインリンクをクリックするとOTPログインページに遷移', async ({ page }) => {
+    test('ログインページで認証コードの送信先を入力できる', async ({ page }) => {
       const loginPage = new LoginPage(page);
       await loginPage.goto();
-      
-      await loginPage.clickOtpLogin();
-      
-      // URLの確認
-      await expect(page).toHaveURL('/auth/otp-login');
-      
-      // OTPログインページの要素確認
-      await expect(page.locator('h1')).toContainText('ログイン');
-      await expect(page.locator('#email')).toBeVisible();
+      await expect(loginPage.otpEmailInput).toBeVisible();
+      await loginPage.otpEmailInput.fill('sample@example.test');
+      await expect(loginPage.otpSubmitButton).toBeEnabled();
     });
-    
+
     test('パスワードリセットリンクが機能する', async ({ page }) => {
       const loginPage = new LoginPage(page);
       await loginPage.goto();
