@@ -141,7 +141,7 @@ values (:'tenant', :'subject', :'client', :'id', :'serial', :'name', :'sha256');
 | --- | --- | --- |
 | 1 | promarker_search / promarker_describe | 明示的に公開した版だけを参照 |
 | 2 | promarker_validate | 入力検査を生成と共用。ファイル入力は拒否。成果物は作らない |
-| 3 | promarker_preview | 構造化版で生成権限を確認し、予定ファイル一覧と1回限りのトークンを返す |
+| 3 | promarker_preview | 生成権限と版を確認し、出力パスとハッシュを返す。構造化版のみ1回限りのトークンも返す |
 | 4 | promarker_generate | 専用スコープ、版全体のハッシュ、件数・サイズ制限を適用。ZIP を応答内で返す |
 | 5 | CLI | 共通窓口に接続。ZIP の差分確認、承認、適用は端末側で行う |
 

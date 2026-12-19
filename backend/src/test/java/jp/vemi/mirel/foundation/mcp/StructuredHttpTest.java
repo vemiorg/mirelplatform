@@ -356,9 +356,16 @@ class StructuredHttpTest {
                 System.getenv("DATABASE_USER"), System.getenv("DATABASE_PASS"))) {
             connection.setAutoCommit(false);
             try {
-                for (String script : List.of("bootstrap.sql", "postgresql.sql", "generation.sql", "workbooks.sql"))
+                // McpBrowserTest owns mirel_mcp for its application context. Keep this install
+                // transaction-local and independent of test order on the same disposable DB.
+                String schema = "workbook_" + UUID.randomUUID().toString().replace("-", "");
+                for (String script : List.of("bootstrap.sql", "postgresql.sql", "generation.sql", "workbooks.sql")) {
+                    var resource = new org.springframework.core.io.ClassPathResource("mcp/" + script);
+                    String sql = resource.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
+                        .replaceAll("\\bmirel_mcp\\b", schema);
                     org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
-                        new org.springframework.core.io.ClassPathResource("mcp/" + script));
+                        new org.springframework.core.io.ByteArrayResource(sql.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                }
                 var pg = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection,true));
                 pg.update("insert into oauth2_registered_client(id,client_id,client_name,client_authentication_methods," +
                     "authorization_grant_types,scopes,client_settings,token_settings) values ('1','cli','cli','none','x','x','{}','{}')");

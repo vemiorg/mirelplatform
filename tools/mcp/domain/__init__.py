@@ -1,0 +1,1 @@
+"""Local ProMarker project rules."""

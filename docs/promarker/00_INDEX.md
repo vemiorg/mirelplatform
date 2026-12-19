@@ -9,13 +9,17 @@
 | [01_SPECIFICATION.md](01_SPECIFICATION.md) | ProMarker 仕様書（機能概要・アーキテクチャ・データモデル・API契約） |
 | [02_IMPLEMENTATION_STATUS.md](02_IMPLEMENTATION_STATUS.md) | 実装状況マトリクス（バックエンド/フロントエンド/拡張領域） |
 
-- [生成ZIPの差分確認と安全な適用](../../tools/promarker-workspace/README.md)
+- [プロジェクト初期化・生成ZIPの適用・三者比較と取消](../../tools/promarker-workspace/README.md)
 
 - [Python Domain Boundary の導入と例外承認](03_PYTHON_BOUNDARY.md)
 
 - [ProMarker CLI と共通 MCP](04_CLI_MCP.md)
 
 - [MCP の構造化パラメータと Excel 入力](05_STRUCTURED_INPUTS.md)
+
+- [未登録版の試行・下書き登録・人による承認と配布](../../tools/promarker-authoring/README.md)
+
+- [管理者向け MCP のセットアップ](../../tools/promarker-authoring/ADMIN_MCP.md)
 
 ## 関連ドキュメント
 

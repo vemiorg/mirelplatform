@@ -106,13 +106,13 @@ async function probe() {
     assert(token)
     const search = bearer => page.request.post(resource, {
       headers: {Accept: 'application/json, text/event-stream', ...(bearer ? {Authorization:'Bearer ' + bearer} : {})},
-      data: {jsonrpc:'2.0', id:1, method:'tools/call', params:{name:'promarker_search', arguments:{query:'boundary'}}},
+      data: {jsonrpc:'2.0', id:1, method:'tools/call', params:{name:'promarker_search', arguments:{query:''}}},
     })
     assert.equal((await search()).status(), 401)
     const found = await search(token)
     assert.equal(found.status(), 200)
     const results = await found.text()
-    assert(results.includes('Live Boundary') && !results.includes('python-boundary'))
+    assert(results.includes('Live Boundary') && results.includes('python-boundary') && !results.includes('hello-world'))
     const describe = await page.request.post(resource, {
       headers: {Accept: 'application/json, text/event-stream', Authorization:'Bearer ' + token},
       data: {jsonrpc:'2.0', id:2, method:'tools/call', params:{name:'promarker_describe',
