@@ -2,7 +2,7 @@ name: CI - @mirel/ui Package
 
 on:
   pull_request:
-    branches: ["master"]
+    branches: ["master", "develop"]
     paths:
       - "packages/ui/**"
       - "pnpm-lock.yaml"
