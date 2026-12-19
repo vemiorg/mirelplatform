@@ -19,7 +19,7 @@ WORKSPACE = HERE.parent / "promarker-workspace" / "workspace.py"
 
 def run(script, *args, body=None, expected=0):
     result = subprocess.run([sys.executable, "-I", str(script), *args], input=json.dumps(body),
-                            capture_output=True, text=True, timeout=15)
+                            capture_output=True, text=True, timeout=15, cwd=HERE.parents[1])
     assert result.returncode == expected, (script.name, args[0], result.returncode)
     return json.loads(result.stdout)
 
@@ -35,7 +35,7 @@ async def check(root):
             async with ClientSession(rx, tx) as session:
                 await session.initialize()
                 assert {t.name for t in (await session.list_tools()).tools} == {
-                    "promarker_" + n for n in ["search", "describe", "validate", "generate"]}
+                    "promarker_" + n for n in ["search", "describe", "validate", "preview", "generate"]}
                 for command, args in [("search", {"query": "boundary"}),
                                       ("describe", {"id": request["id"], "serial": request["serial"]}),
                                       ("validate", request), ("generate", request)]:
@@ -48,9 +48,55 @@ async def check(root):
                     else:
                         assert cli == reply.structuredContent
                         assert not list(root.glob("*.zip"))
+                profile = ("--profile", "boundary-check")
+                bad_input = {"inputs": {"forbidden": "not.valid"}}
+                cli = HERE / "mirel.py"
+                detail = run(cli, "describe", *profile, body={})["data"]
+                assert detail["generationAllowed"] and detail["inputs"][0]["hasDefault"]
+                assert detail["inputs"][0]["validation"]["maxLength"] == 64
+                for command in ("validate", "generate"):
+                    invalid = run(cli, command, *profile, body=bad_input, expected=1)
+                    assert invalid["error"] == "invalid_inputs"
+                    assert invalid["errors"] == [{"field": "forbidden", "code": "PATTERN_MISMATCH"}]
+                    assert "not.valid" not in json.dumps(invalid)
+                assert run(cli, "validate", *profile, body={})["data"]["valid"]
+                before = set(root.glob("*.zip"))
+                preview = run(cli, "preview", *profile, body={})["data"]
+                assert set(preview) == {"id", "serial", "stencilSha256", "files"}
+                assert len(preview["files"]) == 4 and before == set(root.glob("*.zip"))
+                sample = run(cli, "generate", *profile, body={})["data"]
+                assert sorted(preview["files"], key=lambda f: f["path"]) == sample["files"]
                 bad = dict(request, inputs={"serialNo": "fake"})
                 assert (await session.call_tool("promarker_generate", bad)).isError
                 assert run(HERE / "mirel.py", "validate", body=bad, expected=1)["error"] == "invalid_inputs"
+    # Exercise mirelplatform's own profile and the actual generated dependency checker.
+    boundary = root / "boundary"
+    boundary.mkdir()
+    source = HERE.parents[1] / "backend/src/main/resources/promarker/stencil/samples/samples/python-boundary/261218A"
+    supplied = root / "boundary.json"
+    profile_inputs = json.loads((HERE.parents[1] / ".promarker/project.json").read_text())["profiles"]["boundary-check"]["inputs"]
+    assert profile_inputs == {"forbidden": "httpx"}
+    supplied.write_text(json.dumps(profile_inputs))
+    pinned = [sample["archive"], "--id", sample["id"], "--serial", sample["serial"], "--inputs", str(supplied),
+              "--digest", sample["stencilSha256"], "--source", str(source), "--root", str(boundary)]
+    review = run(WORKSPACE, "plan", *pinned)
+    assert len(review["files"]) == 4 and all(f["action"] == "create" for f in review["files"])
+    run(WORKSPACE, "apply", *pinned, "--approve", review["plan_sha256"])
+    assert run(WORKSPACE, "verify", *pinned)["verified"]
+    checker = (source / "files/tools/check_boundary.py.ftl").read_text().replace("${forbidden}", "httpx")
+    assert (boundary / "tools/check_boundary.py").read_text() == checker
+    # Check the repository's actual profile code. Inject a regression only into a temporary copy.
+    script = boundary / "tools/check_boundary.py"
+    clean = subprocess.run([sys.executable, "-I", str(script)], cwd=HERE, capture_output=True, timeout=10)
+    assert clean.returncode == 0, clean.stderr
+    domain = boundary / "domain"
+    domain.mkdir()
+    profile_code = (HERE / "domain/profile.py").read_text()
+    candidate = domain / "profile.py"
+    for text, expected in [("import httpx\n" + profile_code, 1), (profile_code, 0)]:
+        candidate.write_text(text)
+        checked = subprocess.run([sys.executable, "-I", str(script)], cwd=boundary, capture_output=True, timeout=10)
+        assert checked.returncode == expected
     target = root / "target"
     target.mkdir()
     inputs = root / "inputs.json"

@@ -71,3 +71,6 @@ tmp/
 
 # Claude Code (personal settings)
 .claude/settings.local.json
+
+# Local ProMarker application records include absolute checkout paths.
+/.promarker/history/
