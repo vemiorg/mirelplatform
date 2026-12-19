@@ -1,9 +1,9 @@
 name: ProMarker verification
 
 on:
-  pull_request:
-    branches: [master]
-    paths:
+  push:
+    branches: [develop]
+    paths: &promarker_paths
       - "backend/**"
       - ".promarker/**"
       - ".agents/skills/promarker/**"
@@ -12,6 +12,9 @@ on:
       - "gradle/**"
       - "*.gradle"
       - ".github/workflows/promarker-verify.yml"
+  pull_request:
+    branches: [master, develop]
+    paths: *promarker_paths
   workflow_dispatch:
 
 permissions:
