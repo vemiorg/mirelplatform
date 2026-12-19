@@ -1,5 +1,7 @@
 import { useAuthStore } from '@/stores/authStore';
-import { useState } from 'react';
+import { review } from '../api/draftReviews';
+import { workUrl, type Versions as Overview } from '../api/work';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ClipboardCheck,
@@ -79,7 +81,29 @@ function Versions({ item }: { item: StencilListItem }) {
 export function StencilListPage() {
   const catalog = useCatalog();
   const admin = useAuthStore((state) => state.user?.roles?.includes('ADMIN'));
-  const editable = admin && catalog.versions?.work;
+  const tenant = useAuthStore((s) => s.currentTenant?.tenantId);
+  const actor = useAuthStore((s) => s.user?.userId);
+  const [overview, set] = useState<{ owner: string; data?: Overview }>();
+  const owner = JSON.stringify([tenant, actor]);
+  const versions = admin && overview?.owner === owner ? overview.data : undefined;
+  const enabled = admin && catalog.versions?.reviews;
+  useEffect(() => {
+    if (!tenant || !enabled || catalog.status !== 'ready') return;
+    let active = true;
+    review<Overview>(tenant, '/versions')
+      .then((data) => {
+        if (active) set({ owner, data });
+      })
+      .catch(() => {
+        if (active) set({ owner });
+      });
+    return () => {
+      active = false;
+    };
+  }, [tenant, enabled, catalog.status, owner]);
+  const editable = admin && catalog.versions?.work && versions?.editable;
+  const work = new Map(versions?.work.map((w) => [w.id, w]));
+
   const navigate = useNavigate();
   const [q, search] = useState('');
   const [category, filter] = useState('');
@@ -97,6 +121,17 @@ export function StencilListPage() {
       : order === '版数順'
         ? b.versionCount - a.versionCount
         : a.name.localeCompare(b.name, 'ja'),
+  );
+  const extras = new Map<string, { serial: string; scope?: string; live?: boolean }>();
+  for (const { id, serial, scope } of versions?.live ?? []) extras.set(id, { serial, scope, live: true });
+  for (const w of versions?.work ?? []) extras.set(w.id, { serial: w.serial });
+  for (const i of catalog.stencils) extras.delete(i.id);
+  const managed = [...extras].filter(
+    ([id, v]) =>
+      !starred &&
+      !tags.length &&
+      (!category || id.startsWith(category + '/')) &&
+      (id + ' ' + v.serial).toLowerCase().includes(q.trim().toLowerCase()),
   );
   return (
     <div className="pm pm-admin">
@@ -128,7 +163,7 @@ export function StencilListPage() {
           )}
         </div>
       </div>
-      {admin && catalog.status === 'ready' && !editable && (
+      {admin && catalog.status === 'ready' && (!enabled || overview?.owner === owner) && !editable && (
         <p className="pm-empty">作業版の保存は無効です。管理者に版管理の設定を依頼してください。</p>
       )}
       <div className="pm-filters">
@@ -165,7 +200,48 @@ export function StencilListPage() {
         <p role="alert">一覧を取得できませんでした。再度更新してください。</p>
       ) : (
         <>
-          <div className="pm-label">{rows.length} 件のステンシル</div>
+          <div className="pm-label">{rows.length + managed.length} 件のステンシル</div>
+          {managed.map(([id, v]) => (
+            <article key={id} className="pm-box pm-admin-row">
+              <div className="pm-info">
+                <h2>{id}</h2>
+                <code>
+                  {v.live ? '公開版' : '作業版'} {v.serial}
+                </code>
+              </div>
+              <div className="pm-actions">
+                {v.live ? (
+                  (versions?.live ?? [])
+                    .filter((row) => row.id === id)
+                    .map((row) => (
+                      <button
+                        key={row.scope}
+                        className="pm-btn"
+                        onClick={() =>
+                          navigate(
+                            '/promarker/reviews?' +
+                              new URLSearchParams({ id, serial: row.serial, scope: row.scope }),
+                          )
+                        }
+                      >
+                        {row.scope} {row.serial}
+                      </button>
+                    ))
+                ) : (
+                  <>
+                    <button className="pm-btn" onClick={() => navigate(workUrl(id))}>
+                      <PenLine size={15} />
+                      作業版を再開
+                    </button>
+                    <button className="pm-btn" onClick={() => navigate(workUrl(id, undefined, true))}>
+                      <Settings2 size={15} />
+                      設定
+                    </button>
+                  </>
+                )}
+              </div>
+            </article>
+          ))}
           {rows.map((item) => (
             <article className="pm-box pm-admin-row" key={item.id + item.latestSerial}>
               <div className="pm-info">
@@ -176,6 +252,7 @@ export function StencilListPage() {
                   <TagList tags={tagsOf(item)} />
                 </div>
                 <Favorite catalog={catalog} item={item} />
+                {work.has(item.id) && <code>作業版 {work.get(item.id)?.serial}</code>}
                 <code>{item.latestSerial}</code>
               </div>
               <p>{item.description}</p>
@@ -196,14 +273,14 @@ export function StencilListPage() {
                 </button>
                 {editable && (
                   <>
+                    <button className="pm-btn" onClick={() => navigate(workUrl(item.id, item.latestSerial))}>
+                      <PenLine size={15} />
+                      {work.has(item.id) ? '作業版を再開' : '編集'}
+                    </button>
                     <button
                       className="pm-btn"
-                      onClick={() => navigate(editorUrl(item.id, item.latestSerial, 'edit'))}
+                      onClick={() => navigate(workUrl(item.id, item.latestSerial, true))}
                     >
-                      <PenLine size={15} />
-                      編集
-                    </button>
-                    <button className="pm-btn" onClick={() => manage({ item })}>
                       <Settings2 size={15} />
                       設定
                     </button>
@@ -217,7 +294,7 @@ export function StencilListPage() {
               </div>
             </article>
           ))}
-          {!rows.length && <p className="pm-empty">一致するステンシルはありません。</p>}
+          {!rows.length && !managed.length && <p className="pm-empty">一致するステンシルはありません。</p>}
         </>
       )}
       {dialog && (
@@ -228,7 +305,7 @@ export function StencilListPage() {
           onClose={() => manage(undefined)}
           onSaved={(id) => {
             manage(undefined);
-            navigate('/promarker/reviews?work=' + encodeURIComponent(id));
+            navigate(workUrl(id));
           }}
         />
       )}

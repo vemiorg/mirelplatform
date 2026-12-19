@@ -7,9 +7,14 @@ type Field = {
   name?: string;
   type: string;
   reference?: unknown;
+  options?: { value: string; text: string }[];
   value?: unknown;
   validation?: { required?: boolean };
 };
+function choices(f: Field) {
+  if (!Array.isArray(f.options)) return [];
+  return f.options.filter((o) => typeof o?.value === 'string' && o.value !== '');
+}
 function fields(source: string) {
   try {
     if (source.length > 65536) return [];
@@ -21,7 +26,8 @@ function fields(source: string) {
     if (
       !inputs.every(
         (f) =>
-          typeof f?.id === 'string' && ['text', 'textarea', 'number', 'boolean', 'select'].includes(f.type),
+          typeof f?.id === 'string' &&
+          ['text', 'string', 'textarea', 'number', 'boolean', 'select'].includes(f.type),
       )
     )
       return [];
@@ -56,6 +62,16 @@ export function WorkInputs({
       )
         return null;
       if (Object.keys(data).some((k) => !inputs.find((f) => f.id === k))) return null;
+      if (
+        inputs.some(
+          (f) =>
+            f.type === 'select' &&
+            Object.hasOwn(data, f.id) &&
+            f.options?.length &&
+            !choices(f).some((o) => o.value === data[f.id]),
+        )
+      )
+        return null;
       return data;
     } catch {
       return null;
@@ -106,7 +122,16 @@ export function WorkInputs({
             <label key={f.id}>
               {typeof f.name === 'string' ? f.name : f.id}
               {f.validation?.required === true && f.value == null ? '（必須）' : ''}
-              {f.type === 'boolean' ? (
+              {f.type === 'select' && choices(f).length > 0 ? (
+                <select {...props}>
+                  <option value="">{f.value != null ? '既定値' : '未選択'}</option>
+                  {choices(f).map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {typeof o.text === 'string' ? o.text : o.value}
+                    </option>
+                  ))}
+                </select>
+              ) : f.type === 'boolean' ? (
                 <select {...props}>
                   <option value="">{f.value != null ? '既定値' : '未選択'}</option>
                   <option>true</option>

@@ -1,6 +1,6 @@
 import { parseDocument, isScalar } from 'yaml';
 import { review, type Entry } from './draftReviews';
-export type WorkKey = { id: string; serial: string; version: string };
+export type WorkKey = { id: string; serial: string; version: string | null };
 export type Files = Record<string, string>;
 export type Work = { key: WorkKey; files: Files };
 export type Destination = {
@@ -31,6 +31,45 @@ export function withSerial(files: Files, serial: string) {
   doc.setIn(['stencil', 'config', 'serial'], serial);
   return { ...files, [path]: doc.toString({ lineWidth: 0 }) };
 }
+export function nextSerial(previous: string) {
+  const today = new Date().toLocaleDateString('sv-SE').replaceAll('-', '').slice(2);
+  const letter =
+    previous.startsWith(today) && previous[6] && previous[6] < 'Z'
+      ? String.fromCharCode(previous.charCodeAt(6) + 1)
+      : 'A';
+  return today + letter;
+}
+export function workUrl(id: string, from?: string, settings = false) {
+  const query = new URLSearchParams({ work: id });
+  if (from) query.set('from', from);
+  if (settings) query.set('settings', '1');
+  return '/promarker/reviews?' + query;
+}
+export const settingsPath = 'stencil-settings.yml';
+export function settingsOf(files: Files) {
+  try {
+    const doc = parseDocument(files[settingsPath] ?? '');
+    if (doc.errors.length) return;
+    const config = doc.toJS({ maxAliasCount: 0 })?.stencil?.config;
+    if (!config || typeof config !== 'object') return;
+    return config as Record<string, unknown>;
+  } catch {
+    return;
+  }
+}
+export function checkHeader(files: Files, id: string, serial: string) {
+  const c = settingsOf(files);
+  if (!c) return;
+  if (c.id !== id) throw new Error('stencil-settings.yml の id を ' + id + ' に戻してください。');
+  if (c.serial !== serial)
+    throw new Error(
+      'stencil-settings.yml の serial（' +
+        String(c.serial ?? '未設定') +
+        '）を版番号 ' +
+        serial +
+        ' に合わせてください。',
+    );
+}
 export async function createWork(
   tenant: string,
   id: string,
@@ -38,12 +77,7 @@ export async function createWork(
   previous: string,
   createOnly = false,
 ) {
-  const today = new Date().toLocaleDateString('sv-SE').replaceAll('-', '').slice(2);
-  const letter =
-    previous.startsWith(today) && previous[6] && previous[6] < 'Z'
-      ? String.fromCharCode(previous.charCodeAt(6) + 1)
-      : 'A';
-  const serial = today + letter;
+  const serial = nextSerial(previous);
   return review<WorkKey>(tenant, '/save', {
     key: { id, serial, version: null },
     createOnly,

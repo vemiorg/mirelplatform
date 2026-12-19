@@ -70,13 +70,17 @@ test('create a working copy and compare the unpublished files', async ({ page })
   expect(copy().files['stencil-settings.yml']).toContain('database');
   await expect(page.getByText('未公開', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '直接公開' })).toHaveCount(0);
+  await page.getByRole('button', { name: '変更内容' }).click();
   await page.getByRole('button', { name: '左右比較' }).click();
   await page.getByRole('button', { name: 'すべて閉じる' }).click();
   await page.getByRole('navigation', { name: '変更ファイル' }).getByText('stencil-settings.yml').click();
   await expect(page.locator('.rv-files > div > details[open]')).toHaveCount(1);
   await page.goto('/promarker/stencils');
   await expect(page.getByText('Hello World Generator', { exact: true })).toBeVisible();
-  await expect(page.getByRole('article').filter({ hasText: slug })).toHaveCount(0);
+  await expect(page.getByRole('article').filter({ hasText: slug }).getByText('作業版を再開')).toBeVisible();
+  await page.goto('/promarker');
+  await page.getByLabel('ステンシルを検索').fill(slug);
+  await expect(page.getByText('検索結果 0 件')).toBeVisible();
 });
 
 test('switches between folders and flat results without showing both', async ({ page }) => {
@@ -122,7 +126,7 @@ test('keeps a bundled PNG in the private working copy', async ({ page }) => {
   await expect(page.getByRole('heading', { name: new RegExp(slug) })).toBeVisible();
   expect(copy().files['stencil-settings.yml']).toContain('iVBOR');
   await page.getByRole('button', { name: '編集', exact: true }).click();
-  await expect(page.locator('article textarea')).toHaveValue(/iVBOR/);
+  await expect(page.locator('.cm-content')).toContainText(/iVBOR/);
 });
 
 test('keeps custom tags on the working copy out of catalog filters', async ({ page }) => {

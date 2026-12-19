@@ -3,12 +3,14 @@ import { catalogCall } from '@/features/stencil-editor/api/draftReviews';
 import type { StencilListItem } from '@/features/stencil-editor/types';
 import { useCatalog } from './useCatalog';
 
-export function publishedItem(row: { id: string; serial: string }): StencilListItem {
+type Row = { id: string; serial: string; name?: string; tags?: string[]; useCase?: string };
+export function publishedItem(row: Row): StencilListItem {
   // The same id and serial may exist in the legacy master with different source bytes.
   return {
     id: 'published:' + row.id + '@' + row.serial,
-    published: row,
-    name: row.id,
+    published: { id: row.id, serial: row.serial },
+    name: row.name || row.id,
+    useCase: row.useCase,
     latestSerial: row.serial,
     versionCount: 1,
     categoryId: '',
@@ -16,7 +18,7 @@ export function publishedItem(row: { id: string; serial: string }): StencilListI
     description: '',
     lastUpdate: '',
     lastUpdateUser: '',
-    tags: [],
+    tags: row.tags ?? [],
   };
 }
 
@@ -28,7 +30,7 @@ export function useWorkspaceCatalog(tenant: string | undefined, only: boolean) {
     if (!tenant || !enabled || local.status !== 'ready') return;
     let active = true;
     const timer = setTimeout(() => {
-      catalogCall<{ stencils: { id: string; serial: string }[] }>(tenant, 'index', {})
+      catalogCall<{ stencils: Row[] }>(tenant, 'index', {})
         .then((result) => {
           if (active) set({ rows: result.stencils.map(publishedItem), failed: false });
         })

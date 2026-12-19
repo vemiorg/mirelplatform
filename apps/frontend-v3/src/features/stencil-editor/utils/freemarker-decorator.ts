@@ -7,10 +7,10 @@ import { RangeSetBuilder } from '@codemirror/state';
 
 // FreeMarker構文パターン（プリコンパイル）
 const FREEMARKER_PATTERNS = [
-  { regex: /\$\{[^}]+\}/g, className: 'cm-freemarker-interpolation' },  // ${variable}
-  { regex: /#\{[^}]+\}/g, className: 'cm-freemarker-interpolation' },   // #{variable}
+  { regex: /\$\{[^}]+\}/g, className: 'cm-freemarker-interpolation' }, // ${variable}
+  { regex: /#\{[^}]+\}/g, className: 'cm-freemarker-interpolation' }, // #{variable}
   { regex: /<\/?[#@][a-zA-Z]+[^>]*>/g, className: 'cm-freemarker-directive' }, // <#if>, </@macro>
-  { regex: /<#--[\s\S]*?-->/g, className: 'cm-freemarker-comment' },    // <#-- comment -->
+  { regex: /<#--[\s\S]*?-->/g, className: 'cm-freemarker-comment' }, // <#-- comment -->
 ];
 
 function createDecorations(view: EditorView) {
@@ -21,7 +21,7 @@ function createDecorations(view: EditorView) {
   // パターンマッチング
   for (const pattern of FREEMARKER_PATTERNS) {
     const decoration = Decoration.mark({ class: pattern.className });
-    
+
     for (const match of text.matchAll(pattern.regex)) {
       if (match.index !== undefined) {
         allMatches.push({
@@ -53,28 +53,31 @@ export const freemarkerDecorator = ViewPlugin.fromClass(
     }
 
     update(update: ViewUpdate) {
-      if (update.docChanged || update.viewportChanged) {
+      if (update.docChanged) {
         this.decorations = createDecorations(update.view);
       }
     }
   },
   {
     decorations: (v) => v.decorations,
-  }
+  },
 );
 
 // CSSスタイル定義
 export const freemarkerTheme = EditorView.baseTheme({
+  '&dark .cm-freemarker-interpolation': { color: '#79cffe' },
+  '&dark .cm-freemarker-directive': { color: '#ff9dc5' },
+  '&dark .cm-freemarker-comment': { color: '#9dce9d' },
   '.cm-freemarker-interpolation': {
-    color: '#0066cc',
-    fontWeight: 'bold',
+    color: '#125bb1',
+    fontWeight: '500',
   },
   '.cm-freemarker-directive': {
-    color: '#cc0066',
-    fontWeight: 'bold',
+    color: '#8140a0',
+    fontWeight: '500',
   },
   '.cm-freemarker-comment': {
-    color: '#008800',
+    color: '#38764a',
     fontStyle: 'italic',
   },
 });

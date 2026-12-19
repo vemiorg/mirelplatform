@@ -98,6 +98,7 @@ public class DraftReviewController {
         catch (WorkingCopies.OutputChanged e) { return conflict("output_changed"); }
         catch (WorkingCopies.IdInUse e) { return conflict("id_in_use"); }
         catch (WorkingCopies.SerialInUse e) { return conflict("serial_in_use"); }
+        catch (WorkingCopies.HeaderMismatch e) { return conflict("header_mismatch"); }
         catch (WorkingCopies.InvalidTrial e) { return error(422); }
         catch (Conflict e) { return error(409); }
         catch (ReviewConfirmation.TooFrequent e) { return error(429); }

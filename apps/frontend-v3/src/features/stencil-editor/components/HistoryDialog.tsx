@@ -19,7 +19,7 @@ interface HistoryDialogProps {
   stencilId: string;
   currentSerial: string;
   versions: StencilVersion[];
-  onRestore: (serial: string) => Promise<void>;
+  onRestore?: (serial: string) => Promise<void>;
   onDelete?: (serial: string) => void;
   onShowDiff?: (oldSerial: string, newSerial: string) => void;
   onClose: () => void;
@@ -37,24 +37,15 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
   const [loading, setLoading] = useState(false);
 
   const handleRestore = async () => {
-    if (!selectedVersion) return;
+    if (!selectedVersion || !onRestore) return;
 
-    const version = versions.find(v => v.serial === selectedVersion);
+    const version = versions.find((v) => v.serial === selectedVersion);
     if (!version) return;
-
-    const confirmMsg = `バージョン ${selectedVersion} (${version.createdAt}) に復元しますか？\n現在の変更は失われます。`;
-    if (!confirm(confirmMsg)) return;
 
     try {
       setLoading(true);
       await onRestore(selectedVersion);
       onClose();
-      
-      toast({
-        title: '復元完了',
-        description: `バージョン ${selectedVersion} を読み込みました。`,
-        variant: 'default',
-      });
     } catch (error) {
       console.error('復元エラー:', error);
       toast({
@@ -77,7 +68,7 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
       return;
     }
 
-    const version = versions.find(v => v.serial === serial);
+    const version = versions.find((v) => v.serial === serial);
     if (!version) return;
 
     const confirmMsg = `バージョン ${serial} (${version.createdAt}) を削除しますか？\nこの操作は取り消せません。`;
@@ -86,7 +77,7 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
     try {
       setLoading(true);
       await onDelete?.(serial);
-      
+
       toast({
         title: '削除完了',
         description: `バージョン ${serial} を削除しました`,
@@ -122,9 +113,7 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
       <DialogContent className="max-w-4xl max-h-[85vh] bg-surface">
         <DialogHeader>
           <DialogTitle>バージョン履歴</DialogTitle>
-          <DialogDescription>
-            現在の版 {currentSerial}
-          </DialogDescription>
+          <DialogDescription>現在の版 {currentSerial}</DialogDescription>
         </DialogHeader>
 
         <div className="grid grid-cols-1 gap-4">
@@ -139,11 +128,12 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
                   key={version.serial}
                   className={`
                     p-4 border rounded-lg cursor-pointer transition-all
-                    ${isCurrent 
-                      ? 'border-primary bg-primary/10 shadow-sm' 
-                      : isSelected
-                      ? 'border-green-600 dark:border-green-500 bg-green-600/10 dark:bg-green-600/20 shadow-sm'
-                      : 'border-border bg-surface hover:border-border hover:shadow'
+                    ${
+                      isCurrent
+                        ? 'border-primary bg-primary/10 shadow-sm'
+                        : isSelected
+                          ? 'border-green-600 dark:border-green-500 bg-green-600/10 dark:bg-green-600/20 shadow-sm'
+                          : 'border-border bg-surface hover:border-border hover:shadow'
                     }
                   `}
                   onClick={() => setSelectedVersion(version.serial)}
@@ -152,9 +142,7 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
                     <div className="flex-1">
                       {/* シリアル番号 */}
                       <div className="flex items-center gap-2 mb-2">
-                        <span className="text-lg font-bold text-foreground">
-                          {version.serial}
-                        </span>
+                        <span className="text-lg font-bold text-foreground">{version.serial}</span>
                         {isCurrent && (
                           <span className="px-2 py-0.5 text-xs bg-primary text-primary-foreground rounded font-semibold">
                             ● 現在使用中
@@ -163,13 +151,18 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
                         {isSelected && !isCurrent && (
                           <span className="flex items-center gap-1 px-2 py-0.5 text-xs bg-green-600 dark:bg-green-700 text-white rounded font-semibold">
                             <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M5 13l4 4L19 7"
+                              />
                             </svg>
                             選択中
                           </span>
                         )}
                       </div>
-                      
+
                       {/* 作成日時・作成者 */}
                       <div className="space-y-1 text-sm text-foreground">
                         <div className="flex items-center gap-2">
@@ -193,18 +186,20 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
                     {/* アクションボタン */}
                     {!isCurrent && (
                       <div className="ml-4 flex flex-col gap-2">
-                        <Button
-                          size="sm"
-                          variant={isSelected ? 'default' : 'outline'}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRestore();
-                          }}
-                          disabled={loading || !isSelected}
-                          className="min-w-[80px]"
-                        >
-                          復元
-                        </Button>
+                        {onRestore && (
+                          <Button
+                            size="sm"
+                            variant={isSelected ? 'default' : 'outline'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRestore();
+                            }}
+                            disabled={loading || !isSelected}
+                            className="min-w-[80px]"
+                          >
+                            この版から編集
+                          </Button>
+                        )}
                         {onDelete && (
                           <Button
                             size="sm"

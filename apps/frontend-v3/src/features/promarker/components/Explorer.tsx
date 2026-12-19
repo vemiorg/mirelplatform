@@ -182,6 +182,7 @@ export function Explorer({
                   <Glyph name={iconKey(item)} />
                   <span>
                     <strong>{item.name}</strong>
+                    {item.published && item.name !== item.published.id && <small>{item.published.id}</small>}
                     <small>
                       {item.published ? '公開版　' + item.latestSerial : getUseCasePath(item).join(' / ')}
                     </small>

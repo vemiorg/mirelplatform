@@ -26,6 +26,7 @@ public record WorkingCopies(JdbcTemplate db, TransactionTemplate tx, DraftRegist
     public static final class OutputChanged extends RuntimeException {}
     public static final class IdInUse extends RuntimeException {}
     public static final class SerialInUse extends RuntimeException {}
+    public static final class HeaderMismatch extends RuntimeException {}
     public static final class InvalidTrial extends RuntimeException {}
 
     public List<Key> list(Owner owner) {
@@ -76,6 +77,9 @@ public record WorkingCopies(JdbcTemplate db, TransactionTemplate tx, DraftRegist
                 throw new IdInUse();
         }
         bytes(work.files());
+        StencilHeader.read(work.files().get("stencil-settings.yml")).ifPresent(header -> {
+            if (!k.id().equals(header.id()) || !k.serial().equals(header.serial())) throw new HeaderMismatch();
+        });
         var version = UUID.randomUUID();
         var files = JSON.writeValueAsBytes(work.files());
         if (files.length > 2097152) throw new IllegalArgumentException();

@@ -14,13 +14,22 @@ import '@/features/promarker/workspace.css';
 
 interface Props {
   item?: StencilListItem;
+  draft?: { files: Record<string, string>; save: (files: Record<string, string>) => Promise<void> };
   copy?: boolean;
   categories: StencilCategory[];
   suggestions?: string[];
   onClose: () => void;
   onSaved: (id: string, serial: string) => void;
 }
-export function StencilManageDialog({ item, copy, categories, suggestions = [], onClose, onSaved }: Props) {
+export function StencilManageDialog({
+  item,
+  draft: work,
+  copy,
+  categories,
+  suggestions = [],
+  onClose,
+  onSaved,
+}: Props) {
   const creating = !item || !!copy;
   const user = useAuthStore((s) => s.user?.username);
   const [name, setName] = useState((item?.name || '') + (copy ? ' のコピー' : ''));
@@ -52,7 +61,7 @@ export function StencilManageDialog({ item, copy, categories, suggestions = [], 
         throw Error('ID には半角英小文字・数字・ハイフン・アンダースコアを使ってください。');
       if (path.trim() && path.split('/').some((s) => !s.trim()))
         throw Error('用途の階層に空の名前が含まれています。');
-      const source = item ? await loadStencil(item.id, item.latestSerial) : null;
+      const source = item && !work ? await loadStencil(item.id, item.latestSerial) : null;
       const config = {
         id,
         name: name.trim(),
@@ -69,6 +78,25 @@ export function StencilManageDialog({ item, copy, categories, suggestions = [], 
           .map((s) => s.trim())
           .join('/'),
       };
+      if (work) {
+        const settings = work.files['stencil-settings.yml']!;
+        const request = makeRequest(
+          config,
+          [
+            {
+              path: 'stencil-settings.yml',
+              content: settings,
+              name: 'stencil-settings.yml',
+              type: 'stencil-settings',
+              isEditable: true,
+            },
+          ],
+          false,
+        );
+        await work.save({ ...work.files, 'stencil-settings.yml': request.files[0]!.content });
+        onSaved(id, config.serial);
+        return;
+      }
       const result = await saveStencil(makeRequest(config, source?.files, creating));
       if (!result?.success || !result.newSerial) throw Error('保存結果を確認できませんでした。');
       onSaved(id, result.newSerial);

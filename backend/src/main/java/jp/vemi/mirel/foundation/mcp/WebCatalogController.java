@@ -29,13 +29,9 @@ public class WebCatalogController {
         this.identity = identity;
         scopes = Set.copyOf(metadata.scopes());
         var catalog = PublishedStencils.web(store.db,scopes.contains(McpResourceMetadata.GENERATE));
-        // The explorer needs every visible id/serial pair. Do not load or expose template bodies here.
         var tools = new ArrayList<>(catalog.catalog());
         tools.add(new Tool("promarker_index",McpResourceMetadata.READ,"List Web revisions",Map.of(),
-            (actor,args) -> Map.of("stencils",store.db.query("""
-                select stencil_id, serial from promarker_web_visible
-                where tenant_id=? and subject_id=? and client_id='web' order by stencil_id, serial desc
-                """,(rs,n) -> Map.of("id",rs.getString(1),"serial",rs.getString(2)),actor.tenant(),actor.subject()))));
+            (actor,args) -> Map.of("stencils",catalog.webIndex(actor))));
         gateway = new McpGateway(tools,catalog::permitted,new McpAuditSink(audit));
         limits = new McpRateLimit(redis,env.getRequiredProperty("mirel.mcp.namespace"),
             env.getProperty("mirel.mcp.limit.peer",Integer.class,60),

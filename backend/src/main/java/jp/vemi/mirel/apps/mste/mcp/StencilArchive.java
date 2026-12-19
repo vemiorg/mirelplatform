@@ -17,8 +17,12 @@ final class StencilArchive {
     private static final int LIMIT = 1024 * 1024;
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    static String hash(byte[] data) throws Exception {
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+    static String hash(byte[] data) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+        } catch (java.security.NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException(unavailable);
+        }
     }
 
     // Match workspace.py source_digest (sorted UTF-8 JSON with Python's default separators).

@@ -105,7 +105,7 @@
   justify-content: flex-start;
   gap: 18px;
 }
-.rv :is(textarea, select, input):not(.pm-source *) {
+.rv :is(textarea, select, input):not(.pm-source *, .cw-code *) {
   background: var(--pm-card);
   width: 100%;
   border: 1px solid var(--pm-line);
@@ -303,4 +303,9 @@
 }
 .rv-access aside {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.rv-saved {
+  font-size: 13px;
+  color: var(--pm-accent);
 }

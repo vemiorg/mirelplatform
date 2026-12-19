@@ -359,6 +359,9 @@ class DraftRegistryTest {
             assertNotEquals(one.get(10,TimeUnit.SECONDS),two.get(10,TimeUnit.SECONDS));
         }
         assertEquals(1,db.queryForObject("select count(*) from promarker_history where operation='publish'",Integer.class));
+        assertEquals(List.of(Map.of("id",key.id(),"serial",key.serial(),"name","Test")),web.webIndex(user));
+        assertTrue(web.webIndex(actor("outside","tenant","web")).isEmpty());
+        assertTrue(web.webIndex(actor("member","other","web")).isEmpty());
         var zip = site.call(user,"promarker_generate",args);
         assertEquals(zip,tools.call(actor("member","tenant","cli"),"promarker_generate",args));
         for (var denied : List.of(actor("outside","tenant","web"),actor("member","other","web"),actor("reader","tenant","web")))
@@ -403,6 +406,8 @@ class DraftRegistryTest {
         var request = new WorkingCopies.Work(new WorkingCopies.Key("/test/record","261219B",null),files);
         assertThrows(WorkingCopies.IdInUse.class, () -> work.save(bob,
             new WorkingCopies.Work(request.key(),files,true)));
+        assertThrows(WorkingCopies.HeaderMismatch.class, () -> work.save(bob,
+            new WorkingCopies.Work(new WorkingCopies.Key("/test/record","261219X",null),files)));
         var key = work.save(bob,request);
         assertThrows(DraftReviews.Conflict.class, () -> work.save(bob,request));
         assertThrows(DraftReviews.Conflict.class, () -> work.read(alice,key));

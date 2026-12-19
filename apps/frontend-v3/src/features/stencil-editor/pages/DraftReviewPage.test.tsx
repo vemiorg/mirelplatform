@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DraftReviewPage } from './DraftReviewPage';
 
@@ -12,6 +12,24 @@ vi.mock('@/stores/authStore', () => ({
   useAuthStore: Object.assign((select: (value: typeof state) => unknown) => select(state), {
     getState: () => state,
   }),
+}));
+vi.mock('../components/CodeWorkspace', () => ({
+  CodeWorkspace: ({
+    files,
+    change,
+    active,
+  }: {
+    files: Record<string, string>;
+    change: (v: Record<string, string>) => void;
+    active: boolean;
+  }) =>
+    active ? (
+      <input
+        aria-label="files/example.ftl"
+        value={files['files/example.ftl'] ?? ''}
+        onChange={(e) => change({ ...files, 'files/example.ftl': e.target.value })}
+      />
+    ) : null,
 }));
 vi.mock('../components/DiffViewer', () => ({
   DiffViewer: ({ oldValue, newValue }: { oldValue: string; newValue: string }) => (
@@ -45,11 +63,7 @@ const detail = {
 const http = vi.fn();
 const ok = (value: unknown) => ({ ok: true, json: async () => value });
 const show = () =>
-  render(
-    <MemoryRouter>
-      <DraftReviewPage />
-    </MemoryRouter>,
-  );
+  render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <DraftReviewPage /> }])} />);
 
 describe('ProMarker 版管理・公開', () => {
   beforeEach(() => {
@@ -177,7 +191,7 @@ describe('ProMarker 版管理・公開', () => {
     fireEvent.click(await screen.findByText('テスト入力へ'));
     fireEvent.change(screen.getByLabelText('qty'), { target: { value: '5' } });
     fireEvent.click(screen.getByText('編集'));
-    fireEvent.change(screen.getByLabelText('ファイル'), { target: { value: 'files/example.ftl' } });
+
     fireEvent.change(screen.getByLabelText('files/example.ftl'), { target: { value: 'two' } });
     fireEvent.click(screen.getByText('作業版を保存'));
     await screen.findByText(/の作業版を保存しました/);

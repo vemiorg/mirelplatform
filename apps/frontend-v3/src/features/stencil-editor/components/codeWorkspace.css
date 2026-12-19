@@ -1,0 +1,413 @@
+.cw {
+  --cw-bg: color-mix(in srgb, var(--pm-accent) 5%, var(--pm-card));
+  --cw-hit: color-mix(in srgb, var(--pm-accent) 14%, var(--pm-card));
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  border: 1px solid var(--pm-line);
+  border-radius: 10px;
+  background: var(--pm-card);
+  overflow: hidden;
+  min-width: 0;
+  height: clamp(390px, calc(100dvh - 316px), 900px);
+  font-size: 13px;
+}
+.cw[hidden] {
+  display: none;
+}
+.cw.cw-wide {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  border-radius: 0;
+  height: 100dvh;
+  max-height: none;
+}
+.cw svg {
+  height: 16px;
+  width: 16px;
+  flex-shrink: 0;
+}
+.cw :is(.cw-tools, .cw-tabs, .cw-status, .cw-files nav, .cw-issues) button,
+.cw .cw-files nav summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+}
+.cw button:not(:disabled):hover,
+.cw .cw-files summary:hover {
+  background: var(--cw-hit);
+}
+.cw .cw-tools button[aria-pressed='true'],
+.cw .cw-files nav button[aria-pressed='true'] {
+  color: var(--pm-accent);
+  background: var(--cw-hit);
+  font-weight: 600;
+}
+.cw .cw-tools .cw-save:not(:disabled) {
+  background: var(--pm-accent);
+  color: var(--pm-card);
+}
+.cw-tools,
+.cw-tabs,
+.cw-status,
+.cw-tabs > div {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.cw-tools {
+  padding: 5px 8px;
+  gap: 3px;
+  border-bottom: 1px solid var(--pm-line);
+}
+.cw-tools strong,
+.cw-files nav span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cw-tools strong {
+  flex: 1;
+  direction: rtl;
+  text-align: left;
+  min-width: 0;
+  font-weight: 500;
+}
+.cw-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.cw-files {
+  width: clamp(156px, 26%, 260px);
+  background: var(--cw-bg);
+  border-right: 1px solid var(--pm-line);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.cw .cw-files nav {
+  padding: 6px;
+  flex: 1;
+  overflow: auto;
+}
+.cw .cw-files nav details {
+  border: 0;
+  background: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+}
+.cw .cw-files nav summary {
+  list-style: none;
+  font-weight: 600;
+}
+.cw .cw-files nav summary::-webkit-details-marker {
+  display: none;
+}
+.cw .cw-files nav details[open] > summary svg:first-child {
+  transform: rotate(90deg);
+}
+.cw-files details > div {
+  margin-left: 13px;
+  border-left: 1px solid var(--pm-line);
+}
+.cw .cw-files nav button {
+  width: 100%;
+  text-align: left;
+}
+.cw .cw-files nav svg {
+  color: var(--pm-accent);
+}
+.cw .cw-files .rv-actions {
+  border-top: 1px solid var(--pm-line);
+  background: var(--pm-card);
+  padding: 6px;
+  gap: 4px;
+  margin: 0;
+}
+.cw .cw-files .pm-btn {
+  font-size: 12px;
+  min-height: 30px;
+  padding: 4px 7px;
+}
+.cw .cw-files label {
+  width: 100%;
+  margin: 0;
+}
+.cw-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.cw-tabs {
+  overflow: auto;
+  background: var(--cw-bg);
+  scrollbar-width: thin;
+}
+.cw-tabs > div {
+  border-right: 1px solid var(--pm-line);
+  border-top: 2px solid transparent;
+}
+.cw-tabs > div:has([aria-selected='true']) {
+  border-top-color: var(--pm-accent);
+  background: var(--pm-card);
+  color: var(--pm-accent);
+}
+.cw .cw-tabs [aria-selected='true'] {
+  font-weight: 600;
+}
+.cw .cw-tabs button + button {
+  padding: 0 5px;
+}
+.cw .cw-tabs button + button svg {
+  width: 13px;
+}
+.cw i {
+  display: inline-block;
+  background: var(--pm-accent);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.cw-code {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+}
+.cw-code > .cm-editor {
+  position: absolute;
+  inset: 0;
+  font-size: 14px;
+  text-align: left;
+}
+.cw-code .cm-scroller {
+  overflow: auto;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  line-height: 1.62;
+  overscroll-behavior: contain;
+}
+.cw-code .cm-focused {
+  outline: none;
+}
+.cw-code .cm-gutters {
+  background: var(--cw-bg);
+  border-right: 1px solid var(--pm-line);
+  font-size: 12px;
+}
+.cw-code .cm-activeLine,
+.cw-code .cm-activeLineGutter {
+  background: hsl(var(--primary) / 0.09);
+}
+.cw-code .cm-panel {
+  font-size: 13px;
+}
+.cw .cm-panel.cm-search {
+  padding: 6px 26px 6px 6px;
+}
+.cw .cm-panel input[type='text'] {
+  max-width: 100%;
+  padding: 3px;
+}
+.cw .cm-panel label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 2px;
+}
+.cw .cm-panel button {
+  cursor: pointer;
+}
+.cw-status {
+  gap: 9px;
+  border-top: 1px solid var(--pm-line);
+  padding: 0 8px;
+  background: var(--cw-bg);
+  font-size: 12px;
+}
+.cw-status button:last-of-type {
+  margin-left: auto;
+}
+.cw-issues {
+  max-height: 100px;
+  overflow: auto;
+  border-top: 1px solid var(--pm-line);
+}
+.cw .cw-issues button {
+  height: auto;
+  white-space: normal;
+  color: hsl(var(--destructive));
+  padding: 6px;
+  text-align: left;
+}
+.rv article:has(.cw:not([hidden])) {
+  padding: 12px;
+  min-width: 0;
+}
+.rv .rv-tabs-editor {
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.rv .rv-tabs-editor label {
+  display: flex;
+  align-items: center;
+  margin: 0 0 0 auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rv .rv-tabs-editor label input {
+  width: 94px;
+  padding: 5px 7px;
+  font:
+    13px ui-monospace,
+    monospace;
+}
+.rv:has(.cw:not([hidden])) {
+  max-width: 1700px;
+}
+@media (max-width: 1200px) {
+  .cw-files {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 8;
+    width: min(290px, 90%);
+    box-shadow: 8px 0 20px #18274018;
+  }
+}
+@media (max-width: 700px) {
+  .cw-tools {
+    flex-wrap: wrap;
+    gap: 1px;
+    padding: 4px;
+  }
+  .cw-tools strong {
+    order: -1;
+    flex-basis: 100%;
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+  .cw .cw-tools button {
+    padding: 0 6px;
+  }
+  .cw .cw-save {
+    margin-left: auto;
+  }
+  .cw-status {
+    gap: 3px;
+    padding: 0 3px;
+  }
+  .cw-status > span:last-child {
+    display: none;
+  }
+  .cw-code > .cm-editor {
+    font-size: 13px;
+  }
+  .cw {
+    height: 65dvh;
+  }
+  .rv article:has(.cw:not([hidden])) {
+    padding: 6px;
+  }
+  .rv .rv-tabs-editor {
+    gap: 9px;
+  }
+}
+
+.cw-code .cm-scroller {
+  font-variant-ligatures: none;
+}
+.cw-code .cm-content {
+  padding: 9px 0 34px;
+}
+.cw-code .cm-line {
+  padding-inline: 10px;
+}
+.cw button:focus-visible,
+.cw summary:focus-visible {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: -2px;
+}
+.cw-code .cm-panel.cm-search {
+  max-height: 35dvh;
+  overflow: auto;
+}
+.cw-code .cm-search input[type='text'] {
+  min-width: 0;
+  width: 150px;
+}
+.cw-wide .cw-main {
+  min-height: 0;
+}
+body:has(.cw-wide:not([hidden])) {
+  overflow: hidden;
+}
+.rv .rv-actions h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 901px) {
+  .rv-grid:has(.cw:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) 226px;
+    gap: 12px;
+  }
+  .rv-grid:has(.cw:not([hidden])) aside {
+    padding: 14px;
+    gap: 10px;
+  }
+}
+@media (max-width: 900px) {
+  .rv-grid:has(.cw:not([hidden])) aside {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rv-grid:has(.cw:not([hidden])) aside > :not(button) {
+    grid-column: 1/-1;
+  }
+  .rv-grid:has(.cw:not([hidden])) aside label {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    gap: 12px;
+    margin: 0;
+  }
+  .rv-grid:has(.cw:not([hidden])) aside .pm-btn {
+    padding-inline: 5px;
+  }
+}
+
+.cw .cw-warning {
+  margin: 0;
+  padding: 6px 10px;
+  color: hsl(var(--destructive));
+  border-bottom: 1px solid var(--pm-line);
+}
+@media (max-width: 700px) {
+  .cw .cw-status button {
+    padding: 0 4px;
+  }
+  .rv:has(.cw:not([hidden])) > .rv-actions {
+    gap: 6px;
+  }
+  .rv:has(.cw:not([hidden])) > .rv-actions h2 {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .rv:has(.cw:not([hidden])) > .rv-actions .pm-btn {
+    min-height: 32px;
+    padding: 4px 8px;
+  }
+}

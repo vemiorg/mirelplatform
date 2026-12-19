@@ -59,6 +59,35 @@ public final class PublishedStencils {
         if (generation) db.execute("select revision_sha256 from mcp_publication where false");
     }
 
+    /** Only expose searchable labels from the exact visible revision, including existing publications. */
+    public List<Map<String,Object>> webIndex(Actor actor) {
+        if (!"promarker_web_visible".equals(visibility) || !"web".equals(actor.client()))
+            throw Rejected.unavailable();
+        return db.query("""
+            select v.stencil_id, v.serial, v.settings_sha256,
+                decode(convert_from(d.source_files,'UTF8')::json ->> 'stencil-settings.yml','base64') as settings
+            from promarker_web_visible v join promarker_draft d using (tenant_id,stencil_id,serial)
+            where v.tenant_id=? and v.subject_id=? and v.client_id='web' and d.revision_sha256=v.source_pin
+            order by v.stencil_id, v.serial desc
+            """,(rs,n) -> {
+                var id = rs.getString(1);
+                var serial = rs.getString(2);
+                var row = new LinkedHashMap<String,Object>();
+                row.put("id",id);
+                row.put("serial",serial);
+                byte[] settings = rs.getBytes(4);
+                if (settings != null && settings.length <= 65536 && StencilArchive.hash(settings).equals(rs.getString(3))) {
+                    StencilHeader.read(new String(settings, java.nio.charset.StandardCharsets.UTF_8))
+                        .filter(h -> id.equals(h.id()) && serial.equals(h.serial())).ifPresent(h -> {
+                            if (!h.name().isBlank() && h.name().length() <= 200) row.put("name",h.name());
+                            if (!h.useCase().isBlank() && h.useCase().length() <= 256) row.put("useCase",h.useCase());
+                            if (!h.tags().isEmpty()) row.put("tags",h.tags());
+                        });
+                }
+                return row;
+            },actor.tenant(),actor.subject());
+    }
+
     public boolean permitted(Actor actor, Tool tool) {
         if (STATUS.equals(tool.name()) && managedCatalog)
             return Boolean.TRUE.equals(db.queryForObject("select exists(select 1" + STATUS_FROM + ")",

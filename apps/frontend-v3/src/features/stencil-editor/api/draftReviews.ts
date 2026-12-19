@@ -88,6 +88,7 @@ async function request<T>(tenant: string, path: string, body: unknown, admin: bo
     throw new Error(errors[403]);
   if (response.status === 409 && (path.endsWith('/confirm') || path.endsWith('/save'))) {
     const reason = (await response.json().catch(() => null))?.reason;
+    if (reason === 'header_mismatch') throw new Error('設定ファイルの ID と版番号を確認してください。');
     if (reason === 'id_in_use')
       throw new Error('同じ ID のステンシルがあります。別の ID を指定してください。');
     if (reason === 'serial_in_use')

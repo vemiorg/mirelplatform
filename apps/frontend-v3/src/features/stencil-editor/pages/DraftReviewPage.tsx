@@ -1,13 +1,28 @@
-import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useState, useMemo, useRef } from 'react';
+import { Link, useSearchParams, useBlocker, useBeforeUnload } from 'react-router-dom';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
-import { WorkFiles } from '../components/WorkFiles';
+import { CodeWorkspace } from '../components/CodeWorkspace';
+import { StencilManageDialog } from '../components/StencilManageDialog';
+import { PreviewPanel } from '../components/PreviewPanel';
+import { loadStencil } from '../api/stencil-editor-api';
+import type { StencilConfig } from '../types';
 import { WorkInputs } from '../components/WorkInputs';
 import { AudiencePanel } from '../components/AudiencePanel';
 import { VersionChanges } from '../components/VersionChanges';
 import { review, type Detail, type Entry, type Target } from '../api/draftReviews';
-import { createWork, withSerial, type Files, type Versions, type Work, type WorkKey } from '../api/work';
+import {
+  nextSerial,
+  checkHeader,
+  settingsOf,
+  settingsPath,
+  createWork,
+  withSerial,
+  type Files,
+  type Versions,
+  type Work,
+  type WorkKey,
+} from '../api/work';
 import '@/features/promarker/workspace.css';
 import './draftReview.css';
 
@@ -30,21 +45,47 @@ type Selected = {
   tenant: string;
   target: Target;
   work?: WorkKey;
+  from?: string;
   data: Versions;
   go: Navigate;
 };
 
-function Panel({ tenant, target, work, data, go }: Selected) {
+function Panel({ tenant, target, work, data, from, go: move }: Selected) {
+  const [params, setParams] = useSearchParams();
+  const [manage, settings] = useState(params.get('settings') === '1');
+  function closeSettings() {
+    settings(false);
+    if (params.has('settings')) {
+      const next = new URLSearchParams(params);
+      next.delete('settings');
+      internal.current = true;
+      try {
+        setParams(next, { replace: true });
+      } finally {
+        internal.current = false;
+      }
+    }
+  }
+  const [preview, showPreview] = useState(false);
+  const internal = useRef(false);
+  const go: Navigate = (query, notice) => {
+    internal.current = true;
+    try {
+      move(query, notice);
+    } finally {
+      internal.current = false;
+    }
+  };
   const { scope, id } = target;
   const dest = data.destinations.find((d) => d.scope === scope);
   const [loaded, set] = useState<Loaded>();
   const savedKey = loaded?.work?.key ?? work;
   const serial = savedKey?.serial ?? target.serial;
   const [saved, mark] = useState('');
-  const [tab, show] = useState('変更内容');
+  const [tab, show] = useState(work ? '編集' : '変更内容');
   const [files, edit] = useState<Files>({});
   const [revision, number] = useState(serial);
-  const [path, select] = useState('stencil-settings.yml');
+
   const [inputs, input] = useState('{}');
   const [trial, result] = useState<Trial>();
   const [error, fail] = useState('');
@@ -55,7 +96,16 @@ function Panel({ tenant, target, work, data, go }: Selected) {
   useEffect(() => {
     let live = true;
     Promise.all([
-      work ? review<Work>(tenant, '/work', work) : undefined,
+      work && from && !work.version
+        ? loadStencil(id, from).then((source) => {
+            const files = Object.fromEntries(source.files.map((f) => [f.path, f.content]));
+            if (Object.keys(files).length !== source.files.length)
+              throw Error('ファイル名が重複しています。');
+            return { key: work, files: withSerial(files, work.serial) };
+          })
+        : work
+          ? review<Work>(tenant, '/work', work)
+          : undefined,
       baseline ? review<Detail>(tenant, '/detail', { scope, id, serial: baseline }) : undefined,
     ])
       .then(([copy, detail]) => {
@@ -69,10 +119,61 @@ function Panel({ tenant, target, work, data, go }: Selected) {
     return () => {
       live = false;
     };
-  }, [tenant, scope, id, baseline, work]);
+  }, [tenant, scope, id, baseline, work, from]);
   const entry = loaded?.detail?.entry;
   const active = entry?.active ?? null;
-  const dirty = !!work && (revision !== serial || files !== loaded?.work?.files);
+  const original = loaded?.work?.files;
+  const dirty =
+    !!original &&
+    (revision !== serial ||
+      Object.keys(files).length !== Object.keys(original).length ||
+      Object.keys(files).some((k) => files[k] !== original[k]));
+  const unsaved = !!work && !savedKey?.version;
+  const yaml = files[settingsPath] ?? '';
+  const config = useMemo(() => settingsOf({ [settingsPath]: yaml }), [yaml]);
+  const mismatch = !!work && config && (config.id !== id || config.serial !== revision);
+  const item: StencilConfig = {
+    id,
+    serial: revision,
+    name: typeof config?.name === 'string' ? config.name : id,
+    categoryId: typeof config?.categoryId === 'string' ? config.categoryId : id.slice(0, id.lastIndexOf('/')),
+    categoryName: typeof config?.categoryName === 'string' ? config.categoryName : '',
+    lastUpdate: '',
+    lastUpdateUser: '',
+    description: typeof config?.description === 'string' ? config.description : '',
+    useCase: typeof config?.useCase === 'string' ? config.useCase : '',
+    tags: Array.isArray(config?.tags) ? config.tags.filter((t) => typeof t === 'string') : [],
+    icon: typeof config?.icon === 'string' ? config.icon : 'code',
+  };
+  const leave = () => !busy && (!dirty || window.confirm('未保存の変更を破棄しますか？'));
+  useBlocker(() => !internal.current && !leave());
+  useBeforeUnload((event) => {
+    if (dirty || busy) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  });
+  function modify(next: Files) {
+    edit(next);
+    result(undefined);
+    mark('');
+    fail('');
+    block(false);
+  }
+  function setRevision(value: string) {
+    number(value);
+    result(undefined);
+    mark('');
+    fail('');
+    if (/^[0-9]{6}[A-Z]$/.test(value) && config) {
+      try {
+        modify(withSerial(files, value));
+      } catch (e) {
+        fail(message(e));
+      }
+    }
+  }
+
   const status = work ? '編集中' : entry ? stateOf(entry) : '取得中';
   const ownWork = data.work.find((k) => k.id === id);
   const isActive = active === serial && !work;
@@ -98,21 +199,21 @@ function Panel({ tenant, target, work, data, go }: Selected) {
       start('');
     }
   }
-  function save() {
-    void act('保存中', async () => {
-      if (!/^[0-9]{6}[A-Z]$/.test(revision))
-        throw Error('版番号は数字6桁と英大文字1文字で指定してください。');
-      const source = revision === serial ? files : withSerial(files, revision);
-      const key = await review<WorkKey>(tenant, '/save', {
-        key: { ...savedKey, serial: revision },
-        files: source,
-      });
-      set({ ...loaded, work: { key, files: source } });
-      edit(source);
-      mark(key.serial + ' の作業版を保存しました');
-      block(false);
-      result(undefined);
+  async function persist(source: Files) {
+    if (!/^[0-9]{6}[A-Z]$/.test(revision)) throw Error('版番号は数字6桁と英大文字1文字で指定してください。');
+    checkHeader(source, id, revision);
+    const key = await review<WorkKey>(tenant, '/save', {
+      key: { ...savedKey, serial: revision },
+      files: source,
     });
+    set({ ...loaded, work: { key, files: source } });
+    edit(source);
+    mark(key.serial + ' の作業版を保存しました');
+    block(false);
+    result(undefined);
+  }
+  function save() {
+    void act('保存中', () => persist(files));
   }
   function run(confirm: boolean) {
     if (confirm && !window.confirm(id + ' ' + serial + ' を確定しますか？')) return;
@@ -156,7 +257,7 @@ function Panel({ tenant, target, work, data, go }: Selected) {
     });
   }
   function change(query: Record<string, string>) {
-    if (!dirty || window.confirm('未保存の変更を破棄しますか？')) go(query);
+    if (leave()) go(query);
   }
   if (!dest || (!loaded && error))
     return (
@@ -170,16 +271,55 @@ function Panel({ tenant, target, work, data, go }: Selected) {
   if (!loaded) return <p role="status">詳細を取得中…</p>;
   return (
     <>
-      {saved && !dirty && (
-        <p className="rv-note" role="status">
-          {saved}
-        </p>
+      {manage && work && config && (
+        <StencilManageDialog
+          item={{ ...item, latestSerial: revision, versionCount: 1 }}
+          categories={[{ id: item.categoryId, name: item.categoryName, stencilCount: 1 }]}
+          draft={{
+            files,
+            save: async (next) => {
+              start('保存中');
+              try {
+                await persist(next);
+              } finally {
+                start('');
+              }
+            },
+          }}
+          onClose={closeSettings}
+          onSaved={closeSettings}
+        />
+      )}
+      {preview && (
+        <PreviewPanel
+          config={item}
+          yamlContent={files[settingsPath] ?? ''}
+          templateContents={Object.fromEntries(Object.entries(files).filter(([p]) => p.endsWith('.ftl')))}
+          onClose={() => showPreview(false)}
+        />
       )}
       <div className="rv-actions">
         <button className="pm-btn" disabled={!!busy} onClick={() => change({})}>
           一覧へ戻る
         </button>
         <h2>{id}</h2>
+        {work && (
+          <button
+            className="pm-btn"
+            disabled={!config || !!busy || !!mismatch}
+            onClick={() => settings(true)}
+          >
+            設定
+          </button>
+        )}
+        <button className="pm-btn" disabled={!!busy} onClick={() => showPreview(true)}>
+          プレビュー
+        </button>
+        {saved && !dirty && (
+          <span className="rv-saved" role="status">
+            {saved}
+          </span>
+        )}
       </div>
       <div className="rv-grid">
         <aside>
@@ -190,7 +330,11 @@ function Panel({ tenant, target, work, data, go }: Selected) {
               disabled={!!busy}
               value={scope}
               onChange={(e) =>
-                change(work ? { work: id, scope: e.target.value } : { id, serial, scope: e.target.value })
+                change(
+                  work
+                    ? { work: id, scope: e.target.value, ...(unsaved && from ? { from } : {}) }
+                    : { id, serial, scope: e.target.value },
+                )
               }
             >
               {data.destinations.map((d) => (
@@ -202,7 +346,7 @@ function Panel({ tenant, target, work, data, go }: Selected) {
             {[
               ['公開版', active ?? '未公開'],
               [work ? '作業版' : '対象版', serial],
-              ['状態', dirty ? '未保存' : status],
+              ['状態', dirty || unsaved ? '未保存' : status],
               ['ワークフロー', dest.workflow ?? '未設定'],
               ['作成者', work ? '自分' : entry?.author],
             ].map(([label, value]) => (
@@ -227,13 +371,17 @@ function Panel({ tenant, target, work, data, go }: Selected) {
           </ol>
           {work ? (
             <>
-              <button className="pm-btn" disabled={!!busy || !dirty} onClick={save}>
+              <button
+                className="pm-btn"
+                disabled={!!busy || (!dirty && !unsaved) || !!mismatch}
+                onClick={save}
+              >
                 作業版を保存
               </button>
               {!trial ? (
                 <button
                   className="pm-btn pm-primary"
-                  disabled={!!busy || dirty}
+                  disabled={!!busy || dirty || unsaved || !!mismatch}
                   onClick={() => (tab === 'テスト生成' ? run(false) : show('テスト生成'))}
                 >
                   {tab === 'テスト生成' ? 'テストを実行' : 'テスト入力へ'}
@@ -283,7 +431,7 @@ function Panel({ tenant, target, work, data, go }: Selected) {
           )}
         </aside>
         <article>
-          <div className="pm-tabs">
+          <div className="pm-tabs rv-tabs-editor">
             {['変更内容', work ? '編集' : 'ファイル', ...(work ? ['テスト生成'] : []), '履歴・公開先'].map(
               (t) => (
                 <button key={t} aria-pressed={tab === t} onClick={() => show(t)}>
@@ -291,7 +439,35 @@ function Panel({ tenant, target, work, data, go }: Selected) {
                 </button>
               ),
             )}
+            {work && (
+              <label>
+                版番号
+                <input value={revision} disabled={!!busy} onChange={(e) => setRevision(e.target.value)} />
+              </label>
+            )}
           </div>
+          {work && !/^\d{6}[A-Z]$/.test(revision) ? (
+            <div role="alert">版番号は数字6桁と英大文字1字で指定してください。</div>
+          ) : (
+            mismatch && (
+              <div role="alert">
+                {config.id !== id ? (
+                  'stencil-settings.yml の id を ' + id + ' に戻してください。'
+                ) : (
+                  <>
+                    設定の serial は {String(config.serial ?? '未設定')} です。{' '}
+                    <button
+                      className="pm-btn"
+                      disabled={!!busy || !/^\d{6}[A-Z]$/.test(revision)}
+                      onClick={() => setRevision(revision)}
+                    >
+                      設定を {revision} に合わせる
+                    </button>
+                  </>
+                )}
+              </div>
+            )
+          )}
           {tab === '変更内容' && (
             <VersionChanges
               before={loaded.detail?.current ?? {}}
@@ -300,55 +476,24 @@ function Panel({ tenant, target, work, data, go }: Selected) {
               to={revision}
             />
           )}
-          {(tab === '編集' || tab === 'ファイル') && (
-            <>
-              {work && (
-                <label>
-                  版番号
-                  <input
-                    value={revision}
-                    disabled={!!busy}
-                    onChange={(e) => {
-                      number(e.target.value);
-                      result(undefined);
-                    }}
-                  />
-                </label>
-              )}
-              <label>
-                ファイル
-                <select value={path} onChange={(e) => select(e.target.value)}>
-                  {Object.keys(files).map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </select>
-              </label>
-              {work && (
-                <WorkFiles
-                  key={path}
-                  files={files}
-                  path={path}
-                  busy={!!busy}
-                  update={(next, file) => {
-                    edit(next);
-                    select(file);
-                    result(undefined);
-                  }}
-                />
-              )}
-              <textarea
-                aria-label={path}
-                rows={20}
-                spellCheck={false}
-                readOnly={!work || !!busy}
-                value={files[path] ?? ''}
-                onChange={(e) => {
-                  edit({ ...files, [path]: e.target.value });
-                  result(undefined);
-                }}
-              />
-            </>
-          )}
+          <CodeWorkspace
+            active={tab === '編集' || tab === 'ファイル'}
+            files={files}
+            baseline={original ?? files}
+            dirty={(dirty || unsaved) && !mismatch}
+            warning={
+              error ||
+              (mismatch
+                ? config.id !== id
+                  ? '設定の id を ' + id + ' に戻してください。'
+                  : '設定の serial を ' + revision + ' に合わせてください。'
+                : undefined)
+            }
+            readOnly={!work}
+            busy={!!busy}
+            change={modify}
+            save={save}
+          />
           {tab === 'テスト生成' && (
             <>
               <WorkInputs
@@ -361,7 +506,7 @@ function Panel({ tenant, target, work, data, go }: Selected) {
                 }}
               />
               {trial && <h2>生成結果 {Object.keys(trial.outputs).length} 件</h2>}
-              {dirty && <p>先に作業版を保存してください。</p>}
+              {(dirty || unsaved) && <p>先に作業版を保存してください。</p>}
               {trial &&
                 Object.entries(trial.outputs).map(([name, text]) => (
                   <details open key={name}>
@@ -450,7 +595,16 @@ function Queue({ tenant }: { tenant: string }) {
     refresh((v) => v + 1);
   }
   const access = params.get('access');
-  const item = data?.work.find((k) => k.id === params.get('work'));
+  const workId = params.get('work');
+  const source = params.get('from') ?? undefined;
+  const item = useMemo(
+    () =>
+      data?.work.find((k) => k.id === workId) ??
+      (workId && source && data?.editable
+        ? { id: workId, serial: nextSerial(source), version: null }
+        : undefined),
+    [data, workId, source],
+  );
   const id = item?.id ?? params.get('id');
   const serial = item?.serial ?? params.get('serial');
   const scope = params.get('scope') ?? data?.destinations[0]?.scope;
@@ -473,6 +627,7 @@ function Queue({ tenant }: { tenant: string }) {
           tenant={tenant}
           target={{ id, serial, scope }}
           work={item}
+          from={source}
           data={data}
           go={go}
         />
@@ -489,6 +644,7 @@ function Queue({ tenant }: { tenant: string }) {
               </button>
             )}
           </div>
+          {workId && !item && <p role="alert">作業版が見つかりません。確定版と履歴を確認してください。</p>}
           <div className="rv-list">
             <div>
               <b>ステンシル</b>

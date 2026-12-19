@@ -54,7 +54,11 @@ test('only direct publication makes a tested Web revision available for generati
   await click('直接公開');
   await expect(page.getByText(/team:demo に公開しました/)).toBeVisible();
   await search();
-  await page.getByText('/samples/' + slug, { exact: true }).click();
+  await expect(page.getByText('/samples/' + slug, { exact: true })).toBeVisible();
+  await page.getByLabel('ステンシルを検索').fill('受注処理');
+  const published = page.locator('.pm-entry').filter({ hasText: slug });
+  await expect(published).toContainText('受注処理');
+  await published.click();
   await page.locator('.rv-catalog label input').fill('受注済み');
   await click('生成');
   await expect(page.locator('.pm-source')).toContainText('受注済み');
