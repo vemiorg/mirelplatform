@@ -191,12 +191,14 @@
   position: relative;
 }
 .cw-code > .cm-editor {
-  position: absolute;
-  inset: 0;
+  /* The content scrolls inside the editor, leaving search and diagnostics in view. */
+  height: 100%;
+  min-height: 0;
   font-size: 14px;
   text-align: left;
 }
 .cw-code .cm-scroller {
+  min-height: 0;
   overflow: auto;
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   line-height: 1.62;
@@ -214,10 +216,12 @@
 .cw-code .cm-activeLineGutter {
   background: hsl(var(--primary) / 0.09);
 }
-.cw-code .cm-panel {
+.cw .cw-code .cm-editor .cm-panel {
   font-size: 13px;
+  color: inherit;
+  background: var(--cw-bg);
 }
-.cw .cm-panel.cm-search {
+.cw .cw-code .cm-editor .cm-panel.cm-search {
   padding: 6px 26px 6px 6px;
 }
 .cw .cm-panel input[type='text'] {
@@ -232,6 +236,26 @@
 }
 .cw .cm-panel button {
   cursor: pointer;
+}
+.cw .cw-code .cm-panel .cm-button,
+.cw .cw-code .cm-panel .cm-textfield {
+  border-radius: 5px;
+  border: 1px solid var(--pm-line);
+  background: var(--pm-card);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 7px;
+}
+.cw .cw-code .cm-panel .cm-button:hover {
+  background: var(--cw-hit);
+}
+.cw .cw-code .cm-panel.cm-search [name='close'] {
+  font-size: 18px;
+  line-height: 30px;
+  width: 24px;
+  margin: 0;
+  right: 0;
 }
 .cw-status {
   gap: 9px;

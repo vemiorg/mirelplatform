@@ -345,7 +345,7 @@ function Panel({ tenant, target, work, data, from, go: move }: Selected) {
           <dl>
             {[
               ['公開版', active ?? '未公開'],
-              [work ? '作業版' : '対象版', serial],
+              [work ? '作業版' : '対象版', work ? revision || '未入力' : serial],
               ['状態', dirty || unsaved ? '未保存' : status],
               ['ワークフロー', dest.workflow ?? '未設定'],
               ['作成者', work ? '自分' : entry?.author],
@@ -442,7 +442,12 @@ function Panel({ tenant, target, work, data, from, go: move }: Selected) {
             {work && (
               <label>
                 版番号
-                <input value={revision} disabled={!!busy} onChange={(e) => setRevision(e.target.value)} />
+                <input
+                  value={revision}
+                  maxLength={7}
+                  disabled={!!busy}
+                  onChange={(e) => setRevision(e.target.value)}
+                />
               </label>
             )}
           </div>

@@ -14,11 +14,21 @@ test('empty edits survive saving and reloading without changing the generation v
   const work = await workingCopy(page);
   await page.goto('/promarker/editor/samples/hello-world/250913A?mode=edit');
   await page.locator('.cm-content').waitFor();
+  const viewport = page.locator('.cw-code .cm-scroller');
+  const scrollTop = () => viewport.evaluate((el) => el.scrollTop);
+  await expect.poll(() => viewport.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await viewport.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect.poll(scrollTop).toBeGreaterThan(100);
   const file = page.locator('.cw-files').getByText('hello.ftl', { exact: true });
   if (!(await file.isVisible())) await page.getByRole('button', { name: 'ファイルツリー' }).click();
   await file.click();
   const template = page.locator('.cm-content').first();
   await expect(template).toContainText('Hello World Template');
+  await page.getByRole('tab', { name: 'stencil-settings.yml' }).click();
+  await expect.poll(scrollTop).toBeGreaterThan(100);
+  await page.getByRole('tab', { name: 'hello.ftl' }).click();
   await template.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Backspace');
@@ -105,6 +115,11 @@ test('editing preserves buffers, selections, settings and the saved work across 
   await expect(editor).toHaveAttribute('contenteditable', 'true');
   await page.getByTitle('検索・置換').click();
   await expect(page.locator('.cm-search')).toBeVisible();
+  expect(
+    await page
+      .locator('.cw-code')
+      .evaluate((el) => Math.abs(el.clientHeight - el.querySelector('.cm-editor')!.clientHeight)),
+  ).toBeLessThan(2);
   await page.locator('.cm-search input[name=search]').fill('注文');
   await page.locator('.cm-search input[name=replace]').fill('出荷');
   await page.locator('.cm-search button[name=replaceAll]').click();
@@ -178,6 +193,7 @@ test('a copied stencil guards unsaved buffers and aligns its revision before sav
   await button('作成して編集').click();
   await expect(editor).toBeVisible();
   await page.getByLabel('版番号').fill('261220Q');
+  await expect(page.locator('.rv-grid aside dl')).toContainText('261220Q');
   await expect(editor).toContainText('261220Q');
   await replace('stencil:\n  config:\n    id: /samples/' + slug + '\n    name: コピー\n    serial: 261220Z');
   await expect(button('作業版を保存')).toBeDisabled();
