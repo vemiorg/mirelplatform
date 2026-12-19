@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
 @PreAuthorize("hasRole('ADMIN')")
 public class DraftPreviewController {
     private static final Logger LOG = LoggerFactory.getLogger(DraftPreviewController.class);
-    private static final int LIMIT = 2 * 1024 * 1024;
+    private static final int LIMIT = jp.vemi.mirel.apps.mste.mcp.DraftWorker.REQUEST_LIMIT;
     private final Semaphore slots = new Semaphore(2);
     private final ObjectMapper json;
 
@@ -41,7 +41,10 @@ public class DraftPreviewController {
             if (result == null || !result.isObject()) return error(503, "worker_unavailable");
             if (result.has("error")) {
                 outcome = "rejected";
-                return error(422, result.path("error").asText());
+                var response = new ApiResponse<JsonNode>();
+                response.setData(result);
+                response.addError(result.path("error").asText());
+                return ResponseEntity.unprocessableEntity().cacheControl(CacheControl.noStore()).body(response);
             }
             if (!"draft".equals(result.path("mode").asText()) || !result.path("outputs").isObject())
                 return error(503, "worker_unavailable");

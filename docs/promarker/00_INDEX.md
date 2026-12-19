@@ -17,6 +17,8 @@
 
 - [MCP の構造化パラメータと Excel 入力](05_STRUCTURED_INPUTS.md)
 
+- [未登録版のサーバー試行と公開前の検証](../../tools/promarker-authoring/README.md)
+
 ## 関連ドキュメント
 
 - [フロントエンド移行戦略](../architecture/frontend-v3-migration-strategy.md)

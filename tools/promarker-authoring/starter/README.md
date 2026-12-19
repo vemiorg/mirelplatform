@@ -4,7 +4,7 @@
 
 ## 商品照会の例
 
-このフォルダの下に stencils/mirel/product-lookup/ と tests/mirel/product-lookup/ を置いた場合の操作。stencils 以下の各機能には stencil-settings.yml と files/ 以下の .ftl のみを置く。tests 以下の各機能には inputs と expected を置く。
+このフォルダの下に stencils/mirel/product-lookup/ と tests/mirel/product-lookup/ を置いた場合の操作。stencils 以下の各機能には stencil-settings.yml と files/ 以下の .ftl、構造化版では schema.jsonを置く。tests 以下の各機能には inputs と expected を置く。
 
 ```sh
 draft=stencils/mirel/product-lookup
@@ -21,4 +21,18 @@ python3 -I preview.py "$draft" "$cases/inputs/lookup.json" \
 
 二つ目の正常例では入力を second-case.json、期待出力を expected/second-case に変更して計画からやり直す。invalid.json は入力エラーを期待する。アプリ・期待出力は端末内でのみ参照する。返却テキストは新しい一時フォルダに保存する。終了コード 0 は比較対象の差分なし、1 は差分・衝突またはエラー。比較対象を省いた場合は該当欄が null になる。比較後は不要な一時フォルダを削除する。
 
-対象は単純な入力と UTF-8 のテンプレートのみ。試行中の serial は仮の識別子で、公開番号を予約しない。サーバーへの登録、生成物の実行やアプリへの書き込みは行わない。
+対象は単純入力、構造化 JSON、合成 XLSX と UTF-8 のテンプレート。試行中の serial は仮の識別子で、公開番号を予約しない。サーバーへの登録、生成物の実行やアプリへの書き込みは行わない。
+
+## 構造化 JSON と Excel の試行
+
+JSON は inputs の中身だけを指定する。公開版の pin や previewToken は不要。設定の inputContract.schemaSha256 と schema.json が一致すること。入力例、期待出力、台帳、認証情報は版ディレクトリの外に置く。
+
+合成 Excel の例では手入力側のケースに module と options を書き、table と indexes はシートから選ぶ。両方で同じ項目を指定すると拒否される。
+
+```sh
+python3 -I preview.py stencils/example/table tests/table/manual.json \
+  --workbook tests/table/synthetic.xlsx --mapping table-and-indexes-v1 \
+  --selector '{"tableId":"product"}'
+```
+
+このコマンドは計画の表示のみ。--confirm を付けると、選択条件に関係なく **Excel 原本全体** を送る。サーバーで対象行を抽出するため、全シートに合成データだけを使う。ファイル名・サイズ・ハッシュと宛先を確認する。原本、選択条件、入力、定義、宛先を変更すると前の確認値は無効になる。入力に誤りがあればエラーコードと該当する JSON ポインターやセルを確認する。

@@ -8,7 +8,7 @@ import java.util.function.BiConsumer;
 import jp.vemi.mirel.foundation.mcp.McpGateway.Rejected;
 import jp.vemi.ste.domain.engine.StencilSource;
 
-/** A publisher-approved public schema. No schema or evaluation expression comes from callers. */
+/** Schema and rules from one revision. Drafts are evaluated only in the isolated worker. */
 final class StructuredContract {
     static final ObjectMapper JSON = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -30,9 +30,13 @@ final class StructuredContract {
 
     static StructuredContract load(StencilSource source, String settingsHash, Map<String,Object> declaration)
             throws Exception {
+        return fromSnapshot(StencilArchive.snapshot(source, settingsHash), settingsHash, declaration);
+    }
+
+    static StructuredContract fromSnapshot(SortedMap<String,byte[]> files, String settingsHash,
+                                           Map<String,Object> declaration) throws Exception {
         if (!Integer.valueOf(1).equals(declaration.get("schemaVersion"))
                 || !"schema.json".equals(declaration.get("schema"))) throw Rejected.unavailable();
-        var files = StencilArchive.snapshot(source, settingsHash);
         byte[] bytes = files.get("schema.json");
         if (bytes == null || bytes.length > 65536 || !StencilArchive.hash(bytes).equals(declaration.get("schemaSha256"))
                 || files.keySet().stream().noneMatch(n -> n.startsWith("files/"))) throw Rejected.unavailable();

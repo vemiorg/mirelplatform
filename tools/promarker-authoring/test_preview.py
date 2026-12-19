@@ -16,7 +16,7 @@ class PreviewTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(folder.name).resolve()
         self.draft = self.root / "draft"
         (self.draft / "files").mkdir(parents=True)
         (self.draft / "stencil-settings.yml").write_text("settings")
@@ -56,6 +56,42 @@ class PreviewTests(unittest.TestCase):
         (self.draft / "files/link.ftl").symlink_to(self.case)
         with self.assertRaises(ValueError):
             preview.snapshot(self.draft, self.case)
+
+    def test_workbook_is_explicit_and_part_of_confirmation(self):
+        book = self.root / "test.xlsx"
+        book.write_bytes(b"PK\x03\x04example")
+        selector = {"table": "sample"}
+        self.case.write_text('{"nested":{"lines":[1,true,null]}}')
+        with self.assertRaises(ValueError):
+            preview.snapshot(self.draft, self.case)
+        (self.draft / "schema.json").write_text("{}")
+        raw, plan = preview.snapshot(self.draft, self.case)
+        self.assertNotIn("workbook", json.loads(raw))
+        self.assertIn("schema.json", plan["files"])
+        with self.assertRaises(ValueError):
+            preview.snapshot(self.draft, self.case, book)
+        raw, first = preview.snapshot(self.draft, self.case, book, "table-v1", selector)
+        self.assertEqual(preview.digest(book.read_bytes()), first["workbook"]["sha256"])
+        self.assertNotIn(str(self.root), raw.decode())
+        self.assertNotIn("sample", json.dumps(first))
+        self.assertNotIn("content", first["workbook"])
+        other = preview.snapshot(self.draft, self.case, book, "table-v1", {"table":"other"})[1]
+        self.assertNotEqual(first["requestSha256"], other["requestSha256"])
+        book.write_bytes(b"PK\x03\x04changed")
+        changed = preview.snapshot(self.draft, self.case, book, "table-v1", selector)[1]
+        self.assertNotEqual(first["requestSha256"], changed["requestSha256"])
+
+    def test_diagnostics_never_print_input_values(self):
+        with patch.dict(os.environ, PROMARKER_AUTHOR_TOKEN="test"), patch("http.client.HTTPSConnection") as http:
+            response = http.return_value.getresponse.return_value
+            response.status = 422
+            response.read.return_value = json.dumps({
+                "errors": ["invalid_inputs"],
+                "data": {"diagnostics": [{"code":"type", "pointer":"/row", "cell":"Sheet!D5", "input":"secret"}]},
+            }).encode()
+            with self.assertRaisesRegex(ValueError, "Sheet!D5") as error:
+                preview.post(self.url, b"{}")
+            self.assertNotIn("secret", str(error.exception))
 
     def test_no_plaintext_credentials_or_redirects(self):
         for url in [self.url.replace("https:", "http:"),self.url.replace("example", "user@example"), self.url+"?k=v"]:

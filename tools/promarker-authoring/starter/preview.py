@@ -48,7 +48,7 @@ def read_file(path, limit):
     return data
 
 
-def snapshot(source, case):
+def snapshot(source, case, workbook=None, mapping=None, selector=None):
     if source.is_symlink() or not source.is_dir():
         raise ValueError("select a single draft directory")
     files, seen = {}, set()
@@ -64,28 +64,44 @@ def snapshot(source, case):
             if child.is_dir() and (name == "files" or name.startswith("files/")):
                 scan(child)
                 continue
-            settings = name == "stencil-settings.yml"
+            settings = name in ("stencil-settings.yml", "schema.json")
             if len(files) >= 128 or not (settings or (name.startswith("files/") and name.endswith(".ftl"))):
-                raise ValueError("only settings and files/**/*.ftl are allowed")
+                raise ValueError("only settings, schema.json and files/**/*.ftl are allowed")
             raw = read_file(child, min(65536, remaining) if settings else remaining)
             raw.decode("utf-8")
             remaining -= len(raw)
             files[name] = raw
 
     scan(source)
-    if "stencil-settings.yml" not in files or len(files) < 2:
+    if "stencil-settings.yml" not in files or not any(name.startswith("files/") for name in files):
         raise ValueError("incomplete draft")
     inputs = json.loads(read_file(case, 65536), object_pairs_hook=unique)
-    if not isinstance(inputs, dict) or len(inputs) > 100 or any(
-            type(v) not in (str, bool, int, float) for v in inputs.values()):
-        raise ValueError("use synthetic scalar inputs only")
+    if not isinstance(inputs, dict) or len(inputs) > 100:
+        raise ValueError("expected a synthetic input object")
+    if "schema.json" not in files and any(type(v) not in (str, bool, int, float) for v in inputs.values()):
+        raise ValueError("nested inputs require schema.json")
     hashes = {k: digest(v) for k, v in files.items()}
     packet = dict(stencilSha256=digest(encode(hashes)), inputs=inputs,
                   files={k: base64.b64encode(v).decode() for k, v in files.items()})
+    extra = {}
+    if workbook is not None or mapping is not None or selector is not None:
+        if ("schema.json" not in files or not workbook or not mapping or not isinstance(selector, dict)
+                or not all(isinstance(v, str) and v.strip() for v in selector.values())):
+            raise ValueError("Excel requires schema.json, --workbook, --mapping and --selector")
+        if (workbook.suffix.lower() != ".xlsx" or ".." in workbook.parts
+                or any(part.is_symlink() for part in workbook.parents)):
+            raise ValueError("expected an explicit .xlsx file without links")
+        content = read_file(workbook, 8 * LIMIT)
+        if not content.startswith(b"PK\x03\x04"):
+            raise ValueError("invalid workbook")
+        packet["workbook"] = dict(mapping=mapping, selector=selector, sha256=digest(content),
+                                  content=base64.b64encode(content).decode())
+        extra["workbook"] = dict(name=workbook.name, bytes=len(content), mapping=mapping,
+                                 selectorKeys=sorted(selector), sha256=digest(content))
     raw = encode(packet)
-    if len(raw) > 2 * LIMIT:
+    if len(raw) > 14 * LIMIT:
         raise ValueError("request too large")
-    return raw, dict(files=hashes, stencilSha256=packet["stencilSha256"],
+    return raw, dict(**extra, files=hashes, stencilSha256=packet["stencilSha256"],
                      inputKeys=sorted(inputs), inputsSha256=digest(encode(inputs)), requestSha256=digest(raw))
 
 
@@ -114,9 +130,15 @@ def post(url, raw):
         if response.status != 200:
             code = ""
             if response.status == 422:
-                errors = json.loads(data).get("errors")
+                failure = json.loads(data)
+                errors = failure.get("errors")
                 if errors and errors[0] in ("invalid_inputs", "unsupported_inputs", "invalid_draft", "unavailable"):
                     code = errors[0]
+                    detail = failure.get("data") or {}
+                    problems = detail.get("diagnostics") or detail.get("errors") or []
+                    if problems and isinstance(problems[0], dict):
+                        code += " " + json.dumps({k: problems[0][k][:160] for k in ("field", "code", "pointer", "cell")
+                                                   if isinstance(problems[0].get(k), str)})
             raise ValueError(f"preview HTTP {response.status} {code}")
         return json.loads(data, object_pairs_hook=unique)["data"]
     finally:
@@ -181,6 +203,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("case", type=Path)
+    parser.add_argument("--workbook", type=Path, help="explicit .xlsx to send in full")
+    parser.add_argument("--mapping", help="declared upload mapping")
+    parser.add_argument("--selector", help="JSON object with the selected keys")
     parser.add_argument("--expected", type=Path)
     parser.add_argument("--app", type=Path)
     parser.add_argument("--confirm", help="send only the reviewed plan hash to the reviewed endpoint")
@@ -188,7 +213,8 @@ def main():
     url = os.environ.get("PROMARKER_AUTHOR_URL", "")
     if url:
         endpoint(url)
-    raw, plan = snapshot(args.source, args.case)
+    selector = json.loads(args.selector, object_pairs_hook=unique) if args.selector is not None else None
+    raw, plan = snapshot(args.source, args.case, args.workbook, args.mapping, selector)
     plan["endpoint"] = url or None
     plan["confirm"] = digest(encode(plan))
     if not args.confirm:

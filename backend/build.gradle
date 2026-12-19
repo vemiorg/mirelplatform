@@ -202,13 +202,19 @@ tasks.register('draftWorker', Sync) {
     dependsOn classes
     into layout.buildDirectory.dir('draft-worker')
     from(sourceSets.main.output.classesDirs) {
-        include '**/mste/mcp/DraftWorker*.class', '**/mste/mcp/StencilArchive*.class',
+        include '**/mste/mcp/StructuredContract*.class', '**/mste/mcp/WorkbookInput*.class',
+                '**/mste/mcp/ScalarInputs.class', '**/mste/mcp/DraftWorker*.class', '**/mste/mcp/StencilArchive*.class',
                 '**/foundation/mcp/McpGateway$Rejected.class', '**/dto/yml/StencilSettingsYml*.class',
-                '**/engine/StencilInputs.class'
+                '**/engine/StencilInputs*.class'
     }
     from(configurations.runtimeClasspath) {
         into 'lib'
         include 'jackson-core-*.jar', 'jackson-annotations-*.jar', 'jackson-databind-*.jar',
-                'commons-lang3-*.jar', 'guava-*.jar', 'snakeyaml-*.jar', 'freemarker-*.jar'
+                'commons-lang3-*.jar', 'guava-*.jar', 'snakeyaml-*.jar', 'freemarker-*.jar',
+                'json-schema-validator-*.jar', 'itu-*.jar', 'jackson-dataformat-yaml-*.jar',
+                'slf4j-api-*.jar', 'log4j-api-*.jar', 'log4j-to-slf4j-*.jar',
+                'poi-?.*.jar', 'poi-ooxml-?.*.jar', 'poi-ooxml-lite-*.jar', 'xmlbeans-*.jar',
+                'commons-collections4-*.jar', 'commons-io-*.jar', 'commons-codec-*.jar',
+                'commons-math3-*.jar', 'commons-compress-*.jar', 'SparseBitSet-*.jar'
     }
 }

@@ -6,6 +6,7 @@ import jp.vemi.mirel.foundation.mcp.McpGateway.*;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
 import jp.vemi.ste.domain.engine.StencilSource;
 import jp.vemi.ste.domain.engine.StencilInputs;
+import static jp.vemi.mirel.apps.mste.mcp.ScalarInputs.supported;
 import static jp.vemi.mirel.foundation.mcp.McpResourceMetadata.*;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcOperations;
@@ -118,7 +119,7 @@ public final class PublishedStencils {
             } else {
                 if (args.containsKey("bindings") || args.containsKey("pin") || args.containsKey("previewToken"))
                     throw Rejected.unsupportedInputs();
-                values = legacy(loaded.settings(), args, generate);
+                values = ScalarInputs.resolve(loaded.settings(), (Map<?,?>)args.getOrDefault("inputs", Map.of()), generate);
             }
             if (!generate) return Map.of("id", revision.id(), "serial", revision.serial(), "valid", true);
             var source = StencilSource.resolve(revision.id(), revision.serial(), resolver);
@@ -134,44 +135,6 @@ public final class PublishedStencils {
         } catch (Exception invalid) {
             throw Rejected.unavailable();
         }
-    }
-
-    private Map<String,Object> legacy(StencilSettingsYml settings, Map<String,Object> args, boolean generate) {
-        var values = new TreeMap<String,Object>();
-        var supplied = (Map<?,?>) args.getOrDefault("inputs", Map.of());
-        var allowed = new HashSet<String>();
-        var derived = new HashSet<String>();
-        for (var field : settings.getInputs()) {
-            String id = (String) field.get("id");
-            if (!supported(field)) throw Rejected.unsupportedInputs(id);
-            if (field.containsKey("reference")) derived.add(id);
-            else allowed.add(id);
-        }
-        var errors = new ArrayList<Map<String,String>>();
-        for (var key : supplied.keySet()) {
-            if (derived.contains(key)) errors.add(Map.of("field", (String) key, "code", "READ_ONLY"));
-            else if (!allowed.contains(key)) errors.add(Map.of("code","UNKNOWN_FIELD"));
-        }
-        if (!errors.isEmpty()) throw Rejected.invalidInputs(errors);
-        supplied.forEach((k,v) -> {
-            if (!(v instanceof String s && s.length() <= 4096 || v instanceof Boolean
-                    || v instanceof Number n && Double.isFinite(n.doubleValue()))) throw Rejected.invalidInputs();
-            values.put((String) k, v);
-        });
-        for (var issue : StencilInputs.violations(settings, values))
-            errors.add(Map.of("field", issue.field(), "code", issue.code()));
-        if (!errors.isEmpty()) throw Rejected.invalidInputs(errors);
-        if (!generate) return values;
-        for (var field : settings.getInputs()) {
-            if (field.get("reference") instanceof String ref && values.containsKey(ref))
-                values.put((String)field.get("id"), values.get(ref));
-        }
-        return values;
-    }
-
-    private static boolean supported(Map<String,Object> field) {
-        var type = field.get("type");
-        return type != null && !"file".equals(type) && !"password".equals(type);
     }
 
     private Map<String,Object> describe(Actor actor, Map<String,Object> args) {
@@ -193,7 +156,7 @@ public final class PublishedStencils {
         var settings = loaded.settings();
         var fields = settings.getInputs();
         return Map.of("id", revision.id(), "serial", revision.serial(),
-            "generationAllowed", fields.stream().allMatch(PublishedStencils::supported) && approved(actor, revision) != null,
+            "generationAllowed", fields.stream().allMatch(ScalarInputs::supported) && approved(actor, revision) != null,
             "inputs", fields.stream().map(PublishedStencils::inputView).toList());
     }
 

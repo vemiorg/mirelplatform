@@ -43,7 +43,7 @@ class DraftPreviewControllerTest {
     @Test @WithMockUser(roles="ADMIN")
     void limitsErrorsAndNoStore() throws Exception {
         var request = new MockHttpServletRequest();
-        request.setContent(new byte[2097153]);
+        request.setContent(new byte[jp.vemi.mirel.apps.mste.mcp.DraftWorker.REQUEST_LIMIT + 1]);
         assertEquals(413, controller.preview(request, () -> "admin").getStatusCode().value());
         for (int i=0; i<3; i++) {
             request = new MockHttpServletRequest();
