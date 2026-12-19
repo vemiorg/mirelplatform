@@ -2,17 +2,7 @@ import { test, expect } from '@playwright/test';
 
 import { ProMarkerV3Page } from '../../pages/promarker-v3.page';
 import { LoginPage } from '../../pages/auth/login.page';
-import { API_MOCK_RESPONSES } from '../../fixtures/promarker-v3.fixture';
 
-/**
- * ProMarker v3 API Integration E2E Tests
- * Tests API client configuration and integration with backend
- * 
- * TDD Phase: RED - Tests fail initially (API client not implemented)
- * 
- * Note: These tests will pass once Step 4 (TanStack Query Hooks) is implemented
- * Currently in RED phase - ProMarkerPage doesn't call suggest API yet
- */
 test.describe('ProMarker v3 API Integration', () => {
   let promarkerPage: ProMarkerV3Page;
   let backendAvailable = false;
@@ -155,7 +145,7 @@ test.describe('ProMarker v3 API Integration', () => {
     await promarkerPage.setupHelloWorldStencil();
     
     // Assert: Page should eventually load
-    await expect(page.getByRole('heading', { name: /ProMarker ワークスペース/ })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'ProMarker', exact: true })).toBeVisible({ timeout: 15000 });
   });
   
   test('should retry failed requests on transient errors', async ({ page }) => {
@@ -177,7 +167,7 @@ test.describe('ProMarker v3 API Integration', () => {
     await promarkerPage.setupHelloWorldStencil();
     
     expect(requestCount).toBe(2);
-    await expect(page.getByRole('heading', { name: /ProMarker ワークスペース/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'ProMarker', exact: true })).toBeVisible();
   });
   
   test('should handle CORS preflight requests', async ({ page }) => {
