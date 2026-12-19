@@ -216,7 +216,55 @@ def install(root, outputs, review):
         return receipt
 
 
+def initialize(args, root):
+    templates = Path(__file__).resolve().parent / "templates"
+    files = {".gitignore": b"/history/\n/runs/\n.env*\n"}
+    if args.mode in ("consumer", "both"):
+        files["project.json"] = b'{"version": 1, "profiles": {}}\n'
+        files["consumer.md"] = bounded(templates / "consumer.md")
+    if args.mode in ("author", "both"):
+        for name in ("AGENTS.md", "README.md", "workflow.md"):
+            files[name] = bounded(templates / name)
+        for folder in ("rules", "patterns", "stencils", "tests"):
+            files[folder + "/.gitkeep"] = b""
+    identity = os.fstat(root)
+    review = dict(operation="init", mode=args.mode, root=str(args.root.resolve()),
+                  device=identity.st_dev, inode=identity.st_ino, files=[])
+    outputs = {}
+    for name, data in sorted(files.items()):
+        path = ".promarker/" + name
+        old = current(root, path)
+        if old is None:
+            outputs[path] = data
+        # Never print an existing profile or a custom instruction file.
+        action = "create" if old is None else "unchanged" if old == data else "preserve"
+        review["files"].append(dict(path=path, action=action, sha256=digest(data),
+            before_sha256=digest(old) if old is not None else None,
+            diff=difference(path, b"", data) if old is None else None))
+    review["plan_sha256"] = digest(encode(review))
+    if args.approve is None:
+        return review, 0
+    if args.approve != review["plan_sha256"]:
+        return {"error": "stale initialization plan"}, 1
+    with ExitStack() as handles, ExitStack() as rollback:
+        for path, data in outputs.items():
+            fd, leaf = handles.enter_context(parent(root, path, True))
+            create(rollback, fd, leaf, data, 0o644)
+        for item in review["files"]:
+            expected = item["before_sha256"] if item["action"] == "preserve" else item["sha256"]
+            if digest(current(root, item["path"])) != expected:
+                raise ValueError("initialization verification failed")
+        rollback.pop_all()
+    return dict(review, created=len(outputs), verified=True), 0
+
+
 def run(args):
+    if args.command == "init":
+        root = os.open(args.root, DIR)
+        try:
+            return initialize(args, root)
+        finally:
+            os.close(root)
     if args.command == "digest":
         return {"sha256": source_digest(args.source)}, 0
     if args.source and args.digest != source_digest(args.source):
@@ -245,6 +293,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("digest").add_argument("source", type=Path)
+    init = commands.add_parser("init", help="review a project scaffold or apply a reviewed plan")
+    init.add_argument("--root", required=True, type=Path)
+    init.add_argument("--mode", choices=("consumer","author","both"), required=True)
+    init.add_argument("--approve")
     for action in ("plan", "apply", "verify"):
         sub = commands.add_parser(action)
         sub.add_argument("archive", type=Path)

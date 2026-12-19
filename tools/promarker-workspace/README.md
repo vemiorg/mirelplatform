@@ -34,3 +34,16 @@ python3 -I workspace.py verify "${args[@]}"
 - ZIPは共通の外側ディレクトリ1個、512エントリまで。ZIP、展開後の総量、既存ファイル合計はそれぞれ32 MiBまで。リンク、階層外参照、.git、.promarker、大小文字等の衝突を拒否する。バイナリ、前後計64 KiB超または4,000行超の差分は null。ハッシュと原本を確認する。
 - 通常の書き込み失敗時は新規ファイルを取り消す。空ディレクトリが残る場合がある。強制終了や並行変更をまたぐ原子性は保証しない。適用中は他のプロセスによる編集を止める。生成されたコードは自動実行しない。
 - ツールの全テストは `python3 -B -m unittest discover -v` で実行する。Nyask納品ZIPには example/ と一時ディレクトリでサンプルを検証する check_example.py も同梱している。
+
+## プロジェクトの初期化
+
+リポジトリ直下を対象に、利用側は consumer、管理側は author、両方は both を指定する。Python 標準ライブラリだけで動き、接続や生成は行わない。
+
+```sh
+python3 -I tools/promarker-workspace/workspace.py init --root . --mode both
+python3 -I tools/promarker-workspace/workspace.py init --root . --mode both --approve "$REVIEWED_PLAN"
+```
+
+初回は計画を確認し、適用時は同じ引数に計画の plan_sha256 を指定する。consumer は空の .promarker/project.json と説明、author は .promarker/ 内に AGENTS.md、README.md、workflow.md、rules/、patterns/、stencils/、tests/ を準備する。既存のルート指示書を変更しない。雛形どおりなら unchanged、独自の内容なら preserve として保持する。差分は新規作成するものだけを表示する。再実行で不足分を補える。
+
+両モードで .promarker/.gitignore がなければローカル履歴と試行結果などを除外する設定を作る。既存設定は変更しないので、独自の除外規則を使う場合は history/ と runs/ が追跡されないことを確認する。プロファイルの記入方法は[CLIの利用手順](../../docs/promarker/04_CLI_MCP.md)、管理者の試行は[管理者用ツール](../promarker-authoring/README.md)を参照。
