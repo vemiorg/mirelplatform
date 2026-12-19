@@ -23,6 +23,10 @@ public final class PublishedStencils {
         Map<String,String> summary() { return Map.of("id", id, "serial", serial, "name", name); }
     }
 
+    private static final String STATUS = "promarker_revision_status";
+    private static final String STATUS_FROM =
+        " from promarker_revision_state where tenant_id=? and subject_id=? and client_id=?";
+    private final boolean managedCatalog;
     private final boolean generation;
     private final StructuredInputs structured;
     private record Loaded(StencilSettingsYml settings, StructuredContract contract, SortedMap<String,byte[]> files) {}
@@ -34,7 +38,11 @@ public final class PublishedStencils {
             + " where tenant_id=? and subject_id=? and client_id=?";
         selectSql = "select stencil_id, serial, stencil_name, settings_sha256, "
             + (catalog ? "source_pin" : "null") + ownerSql;
-        if (catalog) db.execute("select source_pin from promarker_visible where false");
+        managedCatalog = catalog;
+        if (catalog) {
+            db.execute("select source_pin from promarker_visible where false");
+            db.execute("select active_serial from promarker_revision_state where false");
+        }
         this.structured = new StructuredInputs(db);
         this.db = db;
         this.generation = generation;
@@ -42,6 +50,9 @@ public final class PublishedStencils {
     }
 
     public boolean permitted(Actor actor, Tool tool) {
+        if (STATUS.equals(tool.name()) && managedCatalog)
+            return Boolean.TRUE.equals(db.queryForObject("select exists(select 1" + STATUS_FROM + ")",
+                Boolean.class, actor.tenant(), actor.subject(), actor.client()));
         if (GENERATE.equals(tool.scope()) && generation)
             return Boolean.TRUE.equals(db.queryForObject("select exists(select 1" + ownerSql +
                 " and revision_sha256 is not null)", Boolean.class, actor.tenant(), actor.subject(), actor.client()));
@@ -55,11 +66,26 @@ public final class PublishedStencils {
             new Tool("promarker_describe", "promarker:read", "Read published input fields",
                 Map.of("id", true, "serial", true), this::describe),
             operation("validate", READ, "Validate inputs without rendering")));
+        if (managedCatalog) {
+            tools.add(new Tool(STATUS, READ, "Check the deployment state of an exact previously published revision",
+                Map.of("id",true,"serial",true,"pin",true), this::revisionStatus));
+        }
         if (generation) {
             tools.add(operation("preview", GENERATE, "Preview output paths and digests"));
             tools.add(operation("generate", GENERATE, "Validate and return a ZIP without installing any files"));
         }
         return List.copyOf(tools);
+    }
+
+    private Map<String,Object> revisionStatus(Actor actor, Map<String,Object> args) {
+        var rows = db.queryForList("select active_serial" + STATUS_FROM +
+            " and stencil_id=? and serial=? and revision_sha256=?", String.class,
+            actor.tenant(), actor.subject(), actor.client(), args.get("id"), args.get("serial"), args.get("pin"));
+        if (rows.isEmpty()) throw Rejected.unavailable();
+        var active = rows.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        String state = active.isEmpty() ? "retired" : active.contains(args.get("serial")) ? "current" : "superseded";
+        return Map.of("id", args.get("id"), "serial", args.get("serial"), "pin", args.get("pin"),
+            "state", state, "activeSerials", active);
     }
 
     private Tool operation(String operation, String scope, String description) {

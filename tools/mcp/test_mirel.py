@@ -135,3 +135,31 @@ class ProjectTest(unittest.TestCase):
         self.config.symlink_to(outside)
         with self.assertRaises(ValueError):
             mirel.profile_request(self.root, "service", "generate", {})
+
+
+class RevisionTest(unittest.TestCase):
+    def test_status_uses_only_the_local_pin(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            receipt = ".promarker/history/" + "a"*32 + ".json"
+            path = root / receipt
+            path.parent.mkdir(parents=True)
+            ref = dict(id="/test", serial="261219A",sha256="a"*64)
+            record = dict(receipt=receipt,schema=1,verified=True,device=root.stat().st_dev,inode=root.stat().st_ino,
+                          stencil=ref,files=[dict(path="local-only")])
+            path.write_text(json.dumps(record))
+            request = {"id":"/test","serial":"261219A","pin":"a"*64}
+            result = dict(request,state="superseded",activeSerials=["261219B"])
+            with patch.object(Path,"cwd",return_value=root), patch.dict(os.environ,
+                    MIREL_MCP_TOKEN="test",MIREL_MCP_URL="https://example.org/mcp"), patch.object(
+                    sys,"argv",["mirel.py","revision_status","--receipt",receipt]), patch.object(
+                    mirel,"invoke",return_value={"ok":True,"data":result}) as invoke:
+                self.assertEqual(result,mirel.main()["data"])
+                invoke.assert_awaited_once_with("https://example.org/mcp","test","revision_status",request,None)
+                result["state"] = "retired"
+                self.assertEqual(4,mirel.main()["exitCode"])
+                result.update(activeSerials=[],pin="b"*64)
+                self.assertEqual(4,mirel.main()["exitCode"])
+                path.write_text(json.dumps(dict(record,inode=-1)))
+                self.assertEqual(2,mirel.main()["exitCode"])
+                self.assertEqual(3,invoke.await_count)

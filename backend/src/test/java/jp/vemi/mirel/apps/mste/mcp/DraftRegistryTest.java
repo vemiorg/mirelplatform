@@ -161,7 +161,17 @@ class DraftRegistryTest {
         db.execute("update promarker_reviewer set can_publish=true");
         assertThrows(DataAccessException.class, () -> decide(v2,"publish",null));
         assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,"promarker_generate",args));
+        String status = "promarker_revision_status";
+        var ref = Map.of("id","/test/record","serial","261219A","pin",v1.reply().get("stencilSha256").asText());
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,status,ref));
         decide(v1,"publish",null);
+        assertEquals("current", gateway.call(reader,status,ref).get("state"));
+        for (var denied : List.of(actor("member","other","cli"), actor("member","tenant","other"),
+                actor("outside","tenant","cli"), new McpGateway.Actor("member","tenant","cli",Set.of("promarker:generate"))))
+            assertThrows(McpGateway.Rejected.class, () -> gateway.call(denied,status,ref));
+        var wrong = new HashMap<>(ref);
+        wrong.put("pin","0".repeat(64));
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,status,wrong));
         assertEquals(v1.reply().get("stencilSha256").asText(),
             gateway.call(user,"promarker_generate",args).get("stencilSha256"));
         var key = Map.<String,Object>of("id","/test/record","serial","261219A");
@@ -173,10 +183,18 @@ class DraftRegistryTest {
         assertThrows(DataAccessException.class, () -> decide(v2,"publish",null));
         assertThrows(DataAccessException.class, () -> decide(v2,"rollback","261219A"));
         decide(v2,"publish","261219A");
+        var changed = gateway.call(user,status,ref);
+        assertEquals("superseded",changed.get("state"));
+        assertEquals(List.of("261219B"),changed.get("activeSerials"));
         assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,"promarker_generate",args));
         decide(v1,"rollback","261219B");
+        assertEquals("current", gateway.call(user,status,ref).get("state"));
         assertTrue(gateway.call(user,"promarker_generate",args).containsKey("archiveBase64"));
         decide(v1,"retire","261219A");
+        assertEquals("retired",gateway.call(user,status,ref).get("state"));
+        assertEquals(List.of(),gateway.call(user,status,ref).get("activeSerials"));
+        db.execute("delete from promarker_audience where subject_id='member'");
+        assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,status,ref));
         assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,"promarker_generate",args));
         assertEquals(6,db.queryForObject("select count(*) from promarker_history",Integer.class));
     }

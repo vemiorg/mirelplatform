@@ -102,3 +102,13 @@ python3 -I tools/promarker-workspace/workspace.py verify "${args[@]}"
 - 自己完結した UTF-8 の FreeMarker テンプレートを対象とする。親設定、旧形式の独自バインド、Excel ファイル、パスワード項目は対象外。入力は宣言済みの文字列・数値・真偽値で最大 100 項目。文字列は 4096 文字、HTTP 本文は 64 KiB まで。
 - 版全体は 128 ファイル・合計 1 MiB、出力も圧縮前合計 1 MiB まで。サーバーはメモリ上で承認したバイト列から ZIP を作り、保存しない。テンプレートは信頼できる管理者が承認したものに限定する。CPU 時間を隔離する実行環境は含まない。
 - [結合試験](../../tools/mcp/check_generation.py) は McpBrowserTest から MCP_TEST_PYTHON を指定して実行する。ローカル HTTPS の同意画面、Python SDK、CLI、[差分・適用ツール](../../tools/promarker-workspace/README.md) を通す。承認値を自動で渡す試験は一時ディレクトリだけで行う。
+
+## 適用履歴から配布版の状態を調べる
+
+適用先を作業ディレクトリとし、workspace.py が返した receipt を指定する。ファイル本文、ローカルパス、入力値は送信しない。MCP への認証と promarker:read が必要。下記の MIREL_CLI は信頼した mirel.py の絶対パスを指定する。
+
+```sh
+python3 -I "$MIREL_CLI" revision_status --receipt "$RECEIPT"
+```
+
+現在の配布先で公開中なら current、別の版に切り替わった場合は superseded、関係する全配布先で廃止済みなら retired。activeSerials に複数の公開版があっても自動選択しない。カタログ未対応、履歴のない個別公開、権限喪失、指紋違い、通信失敗などは判定不能。エラーや検索結果の不在は廃止を意味しない。照会によってファイルの削除、更新、プロファイルの変更は行われない。

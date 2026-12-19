@@ -72,3 +72,7 @@ select mirel_mcp.promarker_decide(:'tenant', :'scope', :'id', :'serial', :'pin',
 ```
 
 更新時は第7引数に現在公開中の serial を渡す。別の担当者が先に変更した場合は拒否される。廃止は retire に現在版、旧版復帰は rollback に過去に公開した版の serial と pin を指定する。廃止後の復帰では第7引数を NULL にする。履歴は所有者が promarker_history の event_id 順に確認できる。登録、承認だけでは利用者に表示されない。旧版の利用者を自動更新せず、利用権のなくなった版へのリクエストは失敗する。原本をローカルディスクや既存のステンシルマスターに展開しない。
+
+## 配布後の状態照会
+
+カタログを有効にするときは catalog.sql 末尾の promarker_revision_state ビューも作り、MCP 実行ロールにこのビューの SELECT を許可する。既存の P1 環境には末尾の CREATE VIEW 文のみ追加する。ツール promarker_revision_status は promarker:read と現時点の対象テナント・利用者・クライアントの配布権限を確認し、過去に公開した ID・serial・指紋が一致したときだけスコープ内の現在の serial を返す。同じ版の既存個別許可が優先される場合は判定の対象から外す。

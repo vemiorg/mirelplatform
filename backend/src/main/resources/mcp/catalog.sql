@@ -105,3 +105,20 @@ from entitled e join mirel_mcp.promarker_draft d using (tenant_id,stencil_id,ser
 where e.revision_sha256=d.revision_sha256 and not exists (select 1 from mirel_mcp.mcp_publication p
     where (p.tenant_id,p.subject_id,p.client_id,p.stencil_id,p.serial)=
           (e.tenant_id,e.subject_id,e.client_id,e.stencil_id,e.serial));
+
+-- Historical lookup is limited to current audience members of the same distribution scope.
+-- Unlike search, this can report an explicitly retired release even when nothing remains visible.
+create view mirel_mcp.promarker_revision_state as
+with latest as (
+    select distinct on (tenant_id,scope_id,stencil_id) * from mirel_mcp.promarker_history
+    where operation <> 'approve' order by tenant_id,scope_id,stencil_id,event_id desc
+)
+select distinct h.tenant_id,a.subject_id,a.client_id,h.stencil_id,h.serial,h.revision_sha256,
+       case when l.operation <> 'retire' then l.serial end as active_serial
+from mirel_mcp.promarker_history h
+join mirel_mcp.promarker_audience a using (tenant_id,scope_id)
+join latest l using (tenant_id,scope_id,stencil_id)
+where h.operation='publish'
+  and not exists (select 1 from mirel_mcp.mcp_publication p
+      where p.tenant_id=h.tenant_id and p.subject_id=a.subject_id and p.client_id=a.client_id
+        and p.stencil_id=h.stencil_id and p.serial in (h.serial,l.serial));

@@ -216,6 +216,41 @@ def install(root, outputs, review):
         return receipt
 
 
+def unique(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate receipt key")
+    return fields
+
+
+def read_receipt(root, name):
+    if not re.fullmatch(r"\.promarker/history/[0-9a-f]{32}\.json", name):
+        raise ValueError("expected a receipt relative to the project root")
+    data = current(root, name)
+    if not data or len(data) > 4 * 1024 * 1024:
+        raise ValueError("missing or oversized receipt")
+    info = json.loads(data, object_pairs_hook=unique)
+    identity = os.fstat(root)
+    if (not isinstance(info, dict) or info.get("receipt") != name or info.get("verified") is not True
+            or info.get("schema") not in (1, 2) or info.get("device") != identity.st_dev
+            or info.get("inode") != identity.st_ino or not isinstance(info.get("stencil"), dict)):
+        raise ValueError("invalid receipt or wrong checkout")
+    ref = info["stencil"]
+    if (not all(isinstance(ref.get(k), str) and ref[k] for k in ("id", "serial", "sha256"))
+            or not re.fullmatch("[a-f0-9]{64}", ref["sha256"])):
+        raise ValueError("invalid receipt pin")
+    return info, digest(data)
+
+
+def revision_request(root_path, receipt):
+    root = os.open(root_path, DIR)
+    try:
+        ref = read_receipt(root, receipt)[0]["stencil"]
+        return dict(id=ref["id"], serial=ref["serial"], pin=ref["sha256"])
+    finally:
+        os.close(root)
+
+
 def initialize(args, root):
     templates = Path(__file__).resolve().parent / "templates"
     files = {".gitignore": b"/history/\n/runs/\n.env*\n"}
