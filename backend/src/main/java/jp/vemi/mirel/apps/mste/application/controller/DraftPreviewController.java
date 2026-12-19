@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.security.Principal;
+import jp.vemi.mirel.apps.mste.mcp.DraftRegistry;
+import jp.vemi.mirel.foundation.mcp.McpIdentity.Owner;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import java.util.concurrent.*;
 import jp.vemi.mirel.foundation.feature.TenantContext;
 import jp.vemi.mirel.foundation.web.api.dto.ApiResponse;
@@ -23,6 +27,8 @@ public class DraftPreviewController {
     private static final int LIMIT = jp.vemi.mirel.apps.mste.mcp.DraftWorker.REQUEST_LIMIT;
     private final Semaphore slots = new Semaphore(2);
     private final ObjectMapper json;
+    @Autowired(required = false)
+    private DraftRegistry registry;
 
     public DraftPreviewController(ObjectMapper json) {
         this.json = json;
@@ -30,6 +36,26 @@ public class DraftPreviewController {
 
     @PostMapping(value = "/apps/mste/authoring/preview", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<JsonNode>> preview(HttpServletRequest request, Principal principal) throws IOException {
+        return run(request, principal, null);
+    }
+
+    @PostMapping(value = "/apps/mste/authoring/drafts", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<JsonNode>> submit(HttpServletRequest request, Principal principal,
+            @RequestHeader("X-Tenant-ID") String tenant, @RequestHeader("X-ProMarker-Source") String source,
+            @RequestHeader("X-ProMarker-Serial") String serial, @RequestHeader("X-ProMarker-Request") String digest,
+            @RequestHeader("X-ProMarker-Output") String output) throws IOException {
+        if (registry == null) return error(404, "disabled");
+        try {
+            var item = new DraftRegistry.Submission(new Owner(principal.getName(), tenant), source, serial, digest, output);
+            if (!registry.allowed(item)) return error(403, "forbidden");
+            return run(request, principal, item);
+        } catch (IllegalArgumentException e) {
+            return error(400, "invalid_submission");
+        }
+    }
+
+    private ResponseEntity<ApiResponse<JsonNode>> run(HttpServletRequest request, Principal principal,
+            DraftRegistry.Submission item) throws IOException {
         if (request.getContentLengthLong() > LIMIT) return error(413, "too_large");
         if (!slots.tryAcquire()) return error(429, "busy");
         String outcome = "failed";
@@ -48,6 +74,18 @@ public class DraftPreviewController {
             }
             if (!"draft".equals(result.path("mode").asText()) || !result.path("outputs").isObject())
                 return error(503, "worker_unavailable");
+            if (item != null) {
+                try {
+                    result = registry.submit(item, raw, result);
+                } catch (DraftRegistry.Conflict e) {
+                    outcome = "conflict";
+                    return error(409, "draft_conflict");
+                } catch (AccessDeniedException e) {
+                    return error(403, "forbidden");
+                } catch (Exception e) {
+                    return error(503, "registration_unavailable");
+                }
+            }
             outcome = "success";
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(result));
         } catch (TimeoutException e) {
@@ -59,8 +97,9 @@ public class DraftPreviewController {
             return error(503, "worker_unavailable");
         } finally {
             slots.release();
-            LOG.info("ProMarker draft preview tenant={} actor={} outcome={}",
-                TenantContext.getTenantId(), principal.getName(), outcome);
+            LOG.info("ProMarker draft operation={} tenant={} actor={} outcome={}",
+                item == null ? "preview" : "submit", item == null ? TenantContext.getTenantId() : item.owner().tenant(),
+                principal.getName(), outcome);
         }
     }
 

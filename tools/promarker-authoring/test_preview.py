@@ -46,6 +46,32 @@ class PreviewTests(unittest.TestCase):
                     preview.main()
             post.assert_not_called()
 
+    def test_submission_bound_to_reviewed_output_and_request(self):
+        raw, plan = preview.snapshot(self.draft, self.case)
+        args = self.argv + ["--submit", "--source-ref", "org/repo@" + "a"*40, "--tenant", "team",
+                            "--serial", "261219A", "--reviewed-request", plan["requestSha256"],
+                            "--reviewed-output", "b"*64]
+        with patch.dict(os.environ, PROMARKER_AUTHOR_URL=self.url), patch.object(preview, "post") as post:
+            with patch.object(sys, "argv", args), contextlib.redirect_stdout(StringIO()) as out:
+                preview.main()
+            post.assert_not_called()
+            planned = json.loads(out.getvalue())
+            self.assertTrue(planned["endpoint"].endswith("/drafts"))
+            confirm = ["--confirm", planned["confirm"]]
+            with patch.object(sys, "argv", args[:-1] + ["c"*64] + confirm), self.assertRaises(ValueError):
+                preview.main()
+            post.assert_not_called()
+            post.return_value = dict(planned["submission"], mode="submitted", id="/demo", replayed=False)
+            with patch.object(sys, "argv", args + confirm), contextlib.redirect_stdout(StringIO()):
+                preview.main()
+            post.assert_called_once_with(self.url, raw, planned["submission"])
+            post.return_value["serial"] = "261219B"
+            with self.assertRaises(ValueError):
+                preview.submit(self.url, raw, planned["submission"])
+            self.case.write_text("{}")
+            with patch.object(sys, "argv", args + confirm), self.assertRaises(ValueError):
+                preview.main()
+
     def test_strict_source(self):
         for file in [".env", "files/app.java", "files/.private.ftl"]:
             path = self.draft / file

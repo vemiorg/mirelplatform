@@ -41,3 +41,9 @@ python3 -IB tools/promarker-authoring/test_preview.py
 - DraftParityTest は同じバイト列を一時 DB で公開前後に検証する。試行では登録も承認トークン発行も行わず、公開後の MCP プレビューと ZIP 内の各ファイルが試行内容と一致することを確認する。生成 Java は既存の ApiResponse に対して注釈処理を無効にしてコンパイルし、実行しない。
 - check_worker.py は [定義表とメニュー](../promarker-contract/) を対象にする。入力例を版から分離し、[期待出力](expected/) との差分、再現性、合成 Excel との一致、不正セル・数式・参照切れの拒否をコンテナで検査する。期待出力を変更する PR では差分の理由を記載する。
 - 独自のステンシルは個別に合成入力と期待出力を用意し、クライアントの --expected と --app を指定する。PR 中の未承認コードやステンシルを自動で本番サーバーへ送らない。公開操作はこの試験に含めない。
+
+## 下書き登録
+
+MCP 用 PostgreSQL の所有者が [drafts.sql](../../backend/src/main/resources/mcp/drafts.sql) を一度適用する。アプリ用の非所有者ロールには mirel_mcp.promarker_draft の SELECT・INSERT だけを許可する。MIREL_MCP_ENABLED と PROMARKER_AUTHORING_ENABLED に加え PROMARKER_AUTHORING_REGISTRATION=true のときだけ登録可能。管理者ロールと、X-Tenant-ID の有効な OWNER または MANAGER 所属をサーバーで確認する。
+
+POST /mipla2/apps/mste/authoring/drafts に試行と同じバイト列を送る。ヘッダーは X-Tenant-ID、X-ProMarker-Source（組織/リポジトリ@完全SHA の申告値）、X-ProMarker-Serial（6桁と英大文字）、X-ProMarker-Request（本文のSHA-256）、X-ProMarker-Output（出力ファイルのパスとSHA-256を版と同じ方法でまとめた指紋）。毎回隔離ワーカーで再試行する。登録時の権限を再確認し、入力・出力・serial の不一致や既存版との競合は409、同一申請の再送は200と replayed=true を返す。申請者、日時、出所、版・要求・出力の指紋と原本だけを保存する。合成入力、Excel、生成物は保存しない。既存の公開許可に変更はない。

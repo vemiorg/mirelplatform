@@ -37,12 +37,15 @@ class DraftPreviewControllerTest {
         int before = calls.get();
         assertThrows(AccessDeniedException.class,
             () -> controller.preview(new MockHttpServletRequest(), () -> "consumer"));
+        assertThrows(AccessDeniedException.class,
+            () -> controller.submit(new MockHttpServletRequest(), () -> "consumer","t","s","v","r","o"));
         assertEquals(before, calls.get());
     }
 
     @Test @WithMockUser(roles="ADMIN")
     void limitsErrorsAndNoStore() throws Exception {
         var request = new MockHttpServletRequest();
+        assertEquals(404, controller.submit(request, () -> "admin","t","s","v","r","o").getStatusCode().value());
         request.setContent(new byte[jp.vemi.mirel.apps.mste.mcp.DraftWorker.REQUEST_LIMIT + 1]);
         assertEquals(413, controller.preview(request, () -> "admin").getStatusCode().value());
         for (int i=0; i<3; i++) {

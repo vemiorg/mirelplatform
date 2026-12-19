@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 import unicodedata
@@ -114,15 +115,21 @@ def endpoint(url):
     return parsed
 
 
-def post(url, raw):
+def post(url, raw, submission=None):
     target = endpoint(url)
     token = os.environ.get("PROMARKER_AUTHOR_TOKEN")
     if not token:
         raise ValueError("PROMARKER_AUTHOR_TOKEN missing")
     connection = http.client.HTTPSConnection(target.hostname, target.port, timeout=25)
     try:
-        connection.request("POST", target.path, raw, {"Content-Type": "application/json",
-                           "Authorization": "Bearer " + token})
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
+        path = target.path
+        if submission:
+            path = path.removesuffix("/preview") + "/drafts"
+            headers.update({"X-Tenant-ID": submission["tenant"], "X-ProMarker-Source": submission["source"],
+                            "X-ProMarker-Serial": submission["serial"], "X-ProMarker-Request": submission["requestSha256"],
+                            "X-ProMarker-Output": submission["outputSha256"]})
+        connection.request("POST", path, raw, headers)
         response = connection.getresponse()
         data = response.read(8 * LIMIT + 1)
         if len(data) > 8 * LIMIT:
@@ -199,6 +206,27 @@ def compare(outputs, expected, app):
     return dict(changes=changes if expected else None, collisions=conflicts if app else None)
 
 
+def output_digest(outputs):
+    return digest(encode({k: digest(v) for k, v in outputs.items()}))
+
+
+def submission(plan, tenant, source, serial, request_hash, output_hash):
+    if not (re.fullmatch(r"[A-Za-z0-9_.-]{1,36}", tenant or "") and
+            re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@([0-9a-f]{40}|[0-9a-f]{64})", source or "")
+            and len(source) <= 256 and re.fullmatch(r"[0-9]{6}[A-Z]", serial or "") and
+            request_hash == plan["requestSha256"] and re.fullmatch("[a-f0-9]{64}", output_hash or "")):
+        raise ValueError("review the final serial, source, tenant, request and output before submission")
+    return dict(tenant=tenant, source=source, serial=serial, requestSha256=request_hash,
+                outputSha256=output_hash, stencilSha256=plan["stencilSha256"])
+
+
+def submit(url, raw, proposal):
+    receipt = post(url, raw, proposal)
+    if receipt.get("mode") != "submitted" or not proposal.items() <= receipt.items():
+        raise ValueError("submission receipt mismatch")
+    return {key: receipt[key] for key in (*proposal, "mode", "id", "replayed")}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -209,6 +237,12 @@ def main():
     parser.add_argument("--expected", type=Path)
     parser.add_argument("--app", type=Path)
     parser.add_argument("--confirm", help="send only the reviewed plan hash to the reviewed endpoint")
+    parser.add_argument("--submit", action="store_true", help="revalidate and record an unpublished draft")
+    parser.add_argument("--tenant")
+    parser.add_argument("--source-ref", help="owner/repository@full-commit")
+    parser.add_argument("--serial")
+    parser.add_argument("--reviewed-request")
+    parser.add_argument("--reviewed-output")
     args = parser.parse_args()
     url = os.environ.get("PROMARKER_AUTHOR_URL", "")
     if url:
@@ -216,13 +250,23 @@ def main():
     selector = json.loads(args.selector, object_pairs_hook=unique) if args.selector is not None else None
     raw, plan = snapshot(args.source, args.case, args.workbook, args.mapping, selector)
     plan["endpoint"] = url or None
+    fields = (args.tenant, args.source_ref, args.serial, args.reviewed_request, args.reviewed_output)
+    if args.submit:
+        plan["submission"] = submission(plan, *fields)
+        plan["endpoint"] = url.removesuffix("/preview") + "/drafts" if url else None
+    elif any(fields):
+        raise ValueError("submission metadata requires --submit")
     plan["confirm"] = digest(encode(plan))
     if not args.confirm:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         return
     if not url or args.confirm != plan["confirm"]:
         raise ValueError("endpoint or draft changed, review a new plan")
-    outputs = verify(post(url, raw), plan)
+    if args.submit:
+        print(json.dumps(submit(url, raw, plan["submission"]), ensure_ascii=False, indent=2))
+        return
+    data = post(url, raw)
+    outputs = verify(data, plan)
     report = compare(outputs, args.expected, args.app)
     root = Path(tempfile.mkdtemp(prefix="promarker-draft-"))
     for name, content in outputs.items():
@@ -231,7 +275,7 @@ def main():
         with dest.open("xb") as target:
             target.write(content)
     print(json.dumps(dict(report, directory=str(root), requestSha256=plan["requestSha256"],
-                          count=len(outputs)), ensure_ascii=False, indent=2))
+                          serial=data.get("serial"), outputSha256=output_digest(outputs), count=len(outputs)), ensure_ascii=False, indent=2))
     if report["changes"] or report["collisions"]:
         raise SystemExit(1)
 

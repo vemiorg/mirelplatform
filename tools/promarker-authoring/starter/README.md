@@ -36,3 +36,15 @@ python3 -I preview.py stencils/example/table tests/table/manual.json \
 ```
 
 このコマンドは計画の表示のみ。--confirm を付けると、選択条件に関係なく **Excel 原本全体** を送る。サーバーで対象行を抽出するため、全シートに合成データだけを使う。ファイル名・サイズ・ハッシュと宛先を確認する。原本、選択条件、入力、定義、宛先を変更すると前の確認値は無効になる。入力に誤りがあればエラーコードと該当する JSON ポインターやセルを確認する。
+
+## 確定した版を下書きとして申請する
+
+確定した serial で再度試行し、差分と衝突を確認する。試行結果の serial・requestSha256・outputSha256 を使う。出所は定義を保管したリポジトリ名とコミットの完全な SHA を指定する。これは申請者の申告であり、承認者が該当コミットの内容と照合する。
+
+```sh
+python3 -I preview.py "$draft" "$cases/inputs/lookup.json" --submit \
+  --tenant "$TENANT" --source-ref "$ORG/$REPO@$COMMIT" --serial "$SERIAL" \
+  --reviewed-request "$REQUEST_SHA256" --reviewed-output "$OUTPUT_SHA256"
+```
+
+Excel を使った場合は試行時と同じ引数を付ける。上記は計画表示まで。申請先と出所を確認したうえで同じ引数に --confirm と今回の confirm 値を付ける。試行時の confirm は使えない。変更があれば試行からやり直す。登録は未公開のまま行われ、承認・公開には別の手続きが必要。
