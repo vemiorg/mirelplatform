@@ -27,10 +27,7 @@ public final class PublishedStencils {
 
     public PublishedStencils(JdbcOperations db) { this(db, false); }
     public PublishedStencils(JdbcOperations db, boolean generation) {
-        this(db, generation, false);
-    }
-    public PublishedStencils(JdbcOperations db, boolean generation, boolean structured) {
-        this.structured = structured ? new StructuredInputs(db) : null;
+        this.structured = new StructuredInputs(db);
         this.db = db;
         this.generation = generation;
         if (generation) db.execute("select revision_sha256 from mcp_publication where false");
@@ -51,7 +48,7 @@ public final class PublishedStencils {
                 Map.of("id", true, "serial", true), this::describe),
             operation("validate", READ, "Validate inputs without rendering")));
         if (generation) {
-            if (structured != null) tools.add(operation("preview", GENERATE, "Preview structured output paths and digests"));
+            tools.add(operation("preview", GENERATE, "Preview structured output paths and digests"));
             tools.add(operation("generate", GENERATE, "Validate and return a ZIP without installing any files"));
         }
         return List.copyOf(tools);
@@ -59,17 +56,15 @@ public final class PublishedStencils {
 
     private Tool operation(String operation, String scope, String description) {
         var fields = new LinkedHashMap<>(Map.of("id", true, "serial", true, "inputs", false));
-        if (structured != null) {
-            fields.put("pin", false);
-            fields.put("bindings", false);
-            if ("generate".equals(operation)) fields.put("previewToken", false);
-        }
+        fields.put("pin", false);
+        fields.put("bindings", false);
+        if ("generate".equals(operation)) fields.put("previewToken", false);
         return new Tool("promarker_" + operation, scope, description, fields,
-            (actor, args) -> process(actor, args, operation), structured != null);
+            (actor, args) -> process(actor, args, operation));
     }
 
     public Map<String,Object> upload(Actor actor, Map<String,Object> args, String sha, byte[] bytes) {
-        if (structured == null || !actor.scopes().contains(READ)) throw Rejected.unavailable();
+        if (!actor.scopes().contains(READ)) throw Rejected.unavailable();
         var loaded = load(revision(actor, args)).orElseThrow(Rejected::unavailable);
         if (loaded.contract() == null) throw Rejected.unsupportedInputs();
         try {
@@ -212,7 +207,7 @@ public final class PublishedStencils {
                         && revision.name().equals(config.getName())) {
                     var definition = settings.getStencil().getInputContract();
                     if (definition == null) return Optional.of(new Loaded(settings, null));
-                    if (structured == null || !settings.getInputs().isEmpty()) return Optional.empty();
+                    if (!settings.getInputs().isEmpty()) return Optional.empty();
                     return Optional.of(new Loaded(settings, StructuredContract.load(source, revision.hash(), definition)));
                 }
             }

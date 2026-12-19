@@ -57,7 +57,7 @@ class StructuredHttpTest {
         var issuer = new TestIssuer();
         token = issuer.issue(c -> c.claim("scope","promarker:generate"));
         read = issuer.issue(c -> {});
-        var catalog = new PublishedStencils(db,true,true);
+        var catalog = new PublishedStencils(db,true);
         gateway = new McpGateway(catalog.catalog(), catalog::permitted, audit::add);
         var meta = new McpResourceMetadata(TestIssuer.AUDIENCE,TestIssuer.ISSUER,true);
         var servlet = new McpServlet(gateway,meta,Set.of(),issuer.verifier,(ip,actor) -> 0,
@@ -270,13 +270,20 @@ class StructuredHttpTest {
         assertTrue(rpc("generate",req,token).at("/result/isError").asBoolean());
     }
 
-    @Test void rejectsUnpublishedAndExcessiveInputs() throws Exception {
+    @Test void defaultCatalogValidatesStructuredInputsWithoutGeneration() {
         var actor = new McpGateway.Actor("subject","tenant","cli",Set.of("promarker:read","promarker:generate"));
-        var legacy = new PublishedStencils(db,true,false);
-        var disabled = new McpGateway(legacy.catalog(),legacy::permitted,audit::add);
-        assertThrows(McpGateway.Rejected.class, () -> disabled.call(actor,"promarker_describe",
-            Map.of("id","/example/table","serial","261219C")));
-        assertTrue(disabled.list(actor).stream().noneMatch(tool -> "promarker_preview".equals(tool.get("name"))));
+        var catalog = new PublishedStencils(db);
+        var reader = new McpGateway(catalog.catalog(),catalog::permitted,audit::add);
+        var id = Map.of("id","/example/table","serial","261219C");
+        assertTrue(reader.call(actor,"promarker_describe",id).containsKey("inputSchema"));
+        assertEquals(true,reader.call(actor,"promarker_validate",examples.get("table")).get("valid"));
+        assertTrue(reader.list(actor).stream().noneMatch(tool ->
+            Set.of("promarker_preview","promarker_generate").contains(tool.get("name"))));
+        db.update("delete from mcp_publication where stencil_id='/example/table'");
+        assertThrows(McpGateway.Rejected.class, () -> reader.call(actor,"promarker_describe",id));
+    }
+
+    @Test void rejectsExcessiveInputs() throws Exception {
         var req = examples.get("menu");
         Object deep = "end";
         for (int i=0; i<10; i++) deep = List.of(deep);
@@ -364,7 +371,7 @@ class StructuredHttpTest {
                     insert into mcp_workbook values ('tenant','subject','cli','/example/table','261219C',?,?,
                     'ledger','R7','{"tableId":"product"}',current_timestamp+interval '1 day',?,?)
                     """,pin,MAPPING,hash(bytes),bytes);
-                var published = new PublishedStencils(pg,true,true);
+                var published = new PublishedStencils(pg,true);
                 var tools = new McpGateway(published.catalog(),published::permitted,audit::add);
                 var actor = new McpGateway.Actor("subject","tenant","cli",Set.of("promarker:read","promarker:generate"));
                 var req = bound(Map.of("source","ledger","revision","R7","sha256",hash(bytes)));

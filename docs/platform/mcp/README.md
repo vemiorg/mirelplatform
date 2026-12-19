@@ -196,4 +196,4 @@ sh gradlew --max-workers=2 :backend:test --rerun --tests 'jp.vemi.mirel.foundati
 
 [共通 CLI](../../../tools/mcp/mirel.py) は search、describe、validate、preview、generate を同名の promarker_ ツールへ送る。[JSON 契約、終了コード、適用手順](../../promarker/04_CLI_MCP.md) を参照。
 
-[構造化パラメータ](../../promarker/05_STRUCTURED_INPUTS.md) は MIREL_MCP_STRUCTURED=true と公開版の inputContract で有効化する。ステンシルごとに異なる構造の JSON を直接渡せる。任意の Excel 連携には、CLI の upload で専用の HTTP API に原本を送る方法と、事前に許可された管理済み版を引用する方法がある。いずれも MCP 引数には参照と選択条件だけを含める。
+[構造化パラメータ](../../promarker/05_STRUCTURED_INPUTS.md) は共通 MCP の標準機能。公開版の `stencil.inputContract` に入力の型と制約を定義する。ステンシルごとに異なる構造の JSON を直接渡せる。任意の Excel 連携には、CLI の upload で専用の HTTP API に原本を送る方法と、事前に許可された管理済み版を引用する方法がある。いずれも MCP 引数には参照と選択条件だけを含める。

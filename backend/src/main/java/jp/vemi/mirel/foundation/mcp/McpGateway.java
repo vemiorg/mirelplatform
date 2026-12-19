@@ -14,12 +14,7 @@ public final class McpGateway {
     }
 
     public record Tool(String name, String scope, String description, Map<String, Boolean> required,
-                       BiFunction<Actor, Map<String, Object>, Map<String, Object>> execute, boolean structured) {
-        public Tool(String name, String scope, String description, Map<String,Boolean> required,
-                    BiFunction<Actor, Map<String,Object>,Map<String,Object>> execute) {
-            this(name, scope, description, required, execute, false);
-        }
-
+                       BiFunction<Actor, Map<String, Object>, Map<String, Object>> execute) {
         public Tool {
             if (!name.matches("[a-z][a-z0-9_]{0,63}") || scope.isBlank()) throw new IllegalArgumentException();
             required = Map.copyOf(required);
@@ -28,15 +23,12 @@ public final class McpGateway {
 
         public Map<String, Object> descriptor() {
             var properties = new TreeMap<String, Object>();
-            required.keySet().forEach(key -> properties.put(key, key.equals("inputs")
-                ? Map.of("type", "object", "maxProperties", 100, "additionalProperties",
-                    Map.of("type", List.of("string", "boolean", "number"), "maxLength", 4096))
-                : Map.of("type", "string", "maxLength", 256)));
-            if (structured) {
-                properties.put("inputs", Map.of("type", "object", "maxProperties", 100));
-                properties.put("bindings", Map.of("type", "array", "minItems", 1, "maxItems", 1,
-                    "items", Map.of("type", "object")));
-            }
+            required.keySet().forEach(key -> properties.put(key, switch (key) {
+                case "inputs" -> Map.of("type", "object", "maxProperties", 100);
+                case "bindings" -> Map.of("type", "array", "minItems", 1, "maxItems", 1,
+                    "items", Map.of("type", "object"));
+                default -> Map.of("type", "string", "maxLength", 256);
+            }));
             return Map.of("name", name, "description", description,
                 "inputSchema", Map.of("type", "object", "properties", properties, "additionalProperties", false,
                     "required", required.keySet().stream().filter(required::get).sorted().toList()),
@@ -48,21 +40,13 @@ public final class McpGateway {
             var result = new HashMap<String, Object>();
             arguments.forEach((key, value) -> {
                 if (!(key instanceof String field) || !required.containsKey(field)) throw new Rejected("invalid");
-                if (structured && (field.equals("inputs") || field.equals("bindings"))) {
-                    if (field.equals("inputs") ? !(value instanceof Map<?,?> m && m.size() <= 100)
-                            : !(value instanceof List<?> list && list.size() == 1 && list.getFirst() instanceof Map))
-                        throw new Rejected("invalid");
-                    result.put(field, value);
-                } else if (field.equals("inputs")) {
-                    if (!(value instanceof Map<?,?> inputs) || inputs.size() > 100) throw new Rejected("invalid");
-                    inputs.forEach((k,v) -> {
-                        if (!(k instanceof String id) || id.isBlank() || id.length() > 128 ||
-                                !(v instanceof String s && s.length() <= 4096 || v instanceof Boolean ||
-                                  v instanceof Number n && Double.isFinite(n.doubleValue()))) throw new Rejected("invalid");
-                    });
-                    result.put(field, Map.copyOf(inputs));
-                } else if (value instanceof String text && text.length() <= 256) result.put(field, text);
-                else throw new Rejected("invalid");
+                boolean valid = switch (field) {
+                    case "inputs" -> value instanceof Map<?,?> inputs && inputs.size() <= 100;
+                    case "bindings" -> value instanceof List<?> list && list.size() == 1 && list.getFirst() instanceof Map<?,?>;
+                    default -> value instanceof String text && text.length() <= 256;
+                };
+                if (!valid) throw new Rejected("invalid");
+                result.put(field, value);
             });
             required.forEach((key, mandatory) -> {
                 if (mandatory && result.getOrDefault(key, "").toString().isBlank()) throw new Rejected("invalid");

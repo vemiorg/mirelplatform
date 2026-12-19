@@ -1,10 +1,10 @@
 # ProMarker MCP の構造化パラメータ
 
-[共通 MCP](04_CLI_MCP.md) のオプション。既定では無効。ステンシルが公開する型に従って、直接入力、手元の Excel、管理済みの版を組み合わせられる。一般の file 入力は引き続き MCP の対象外。
+[共通 MCP](04_CLI_MCP.md) では構造化パラメータを標準で扱える。ステンシルが公開する型に従って、直接入力、手元の Excel、管理済みの版を組み合わせられる。一般の file 入力は引き続き MCP の対象外。
 
-## 有効化と公開
+## ステンシルの公開
 
-1. 共通 MCP の設定に `MIREL_MCP_STRUCTURED=true` を追加して再起動する。読み取りには promarker:read、プレビューと生成には既存の generation.sql、MIREL_MCP_GENERATION、promarker:generate の許可も必要。構造化版を旧版の Web 生成に流すことはできない。
+1. 公開版に `stencil.inputContract` を定義する。読み取りには promarker:read、プレビューと生成には既存の generation.sql、MIREL_MCP_GENERATION、promarker:generate の許可も必要。構造化版を旧版の Web 生成に流すことはできない。
 2. [テーブル](../../tools/promarker-contract/table/) または [メニュー](../../tools/promarker-contract/menu/) のディレクトリ一式を、ステンシルのルート下でそれぞれ example/table/261219C または example/menu/261219C に配置する。これはサンプルであり、自動公開はされない。input.json は利用例。描画対象は files/ 内だけにする。
 3. 公開する schema.json のバイト列の SHA-256 を stencil-settings.yml の inputContract.schemaSha256 に記載する。スキーマと rules は describe で見える。秘密の定数、既定値、機密パターンを含めない。正規表現やテンプレートの計算量、出力先を審査する。旧 dataElement は混在させない。
 4. 公開行には設定ファイルの SHA-256 を settings_sha256 として登録し、生成を許可する場合は版全体の指紋を revision_sha256 に登録する。配置した版のディレクトリを対象に `python3 -I tools/promarker-workspace/workspace.py digest "$source"` で指紋を計算する。対象のテナント・利用者・クライアントにだけ許可する。契約変更時は新しい serial で公開する。
@@ -150,6 +150,6 @@ jq --argjson p "$preview" '. + {previewToken:$p.data.previewToken,previewFiles:$
 - MCP と Web の JSON 本文は固定長 65,536 バイト以下。構造の深さ8、各配列2,000件、文字列4,096コードポイントまで。スキーマは 2020-12 の閉じた object、array、基本型、範囲、pattern、enum、const、allOf、if/then/else、not 等に限定する。外部参照や default は不可。
 - Excel は xlsx 8 MiB、展開後64 MiB、256エントリー、32シート、物理行番号50,000、128列、総セルと読取対象各50万以内。式、外部リンク、マクロ、エラーセルを拒否する。日付や先頭ゼロのあるコードは文字列にする。巨大な台帳の性能は導入先で評価する。
 - pin は設定、スキーマ、テンプレートを含む版全体の指紋。生成では公開行の revision_sha256 とも照合する。プレビューの有効期間は最長5分。主体、版、入力値、入力元、選択条件、出力一覧が一致した場合だけ1回使える。旧版の generate には新しい引数は不要。
-- 無効化するには対象の公開行・管理済み版を撤回するか MIREL_MCP_STRUCTURED を無効にして再起動する。通常の file、password、未宣言型は共通 MCP で利用できない。
+- 利用を停止するには、対象のステンシル版または管理済み台帳の公開許可を撤回する。通常の file、password、未宣言型は共通 MCP で利用できない。
 
 [Python の単体試験](../../tools/promarker-contract/README.md) ・ [HTTP 結合試験](../../backend/src/test/java/jp/vemi/mirel/foundation/mcp/StructuredHttpTest.java)
