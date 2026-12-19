@@ -87,6 +87,7 @@ export interface VersionInfo {
 
 // ステンシル一覧用の型
 export interface StencilListItem {
+  published?: { id: string; serial: string };
   useCase?: string | null;
   icon?: string | null;
   tags?: string[] | null;

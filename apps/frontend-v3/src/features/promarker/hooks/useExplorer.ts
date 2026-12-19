@@ -6,11 +6,11 @@ import type { Catalog } from './useCatalog';
 export const views = ['用途別', '一覧', 'お気に入り', '最近使用'] as const;
 type View = (typeof views)[number];
 
-export function useExplorer(catalog: Catalog) {
+export function useExplorer(catalog: Catalog, flat = false) {
   const [path, setPath] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [q, search] = useState('');
-  const [tab, choose] = useState<View>('用途別');
+  const [tab, choose] = useState<View>(flat ? '一覧' : '用途別');
   const source =
     tab === 'お気に入り'
       ? catalog.stencils.filter((x) => catalog.stars.includes(x.id))

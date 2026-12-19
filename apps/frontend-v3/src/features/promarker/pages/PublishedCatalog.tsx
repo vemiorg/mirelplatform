@@ -1,7 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
-import { useAuthStore } from '@/stores/authStore';
 import { catalogCall } from '@/features/stencil-editor/api/draftReviews';
 import { GeneratedFiles, type Archive } from '../components/GeneratedFiles';
 import '../workspace.css';
@@ -15,7 +12,13 @@ type Description = {
     name?: string;
     type: string;
     readOnly: boolean;
-    required?: boolean;
+    validation?: {
+      required?: boolean;
+      minimum?: number;
+      maximum?: number;
+      minLength?: number;
+      maxLength?: number;
+    };
     options?: string[];
     hasDefault?: boolean;
   }[];
@@ -27,62 +30,43 @@ const message = (e: unknown) =>
     ? e.message
     : '通信に失敗しました。もう一度お試しください。';
 
-function Catalog({ tenant }: { tenant: string }) {
-  const [rows, list] = useState<Revision[]>([]);
-  const [query, search] = useState('');
-  const [selected, pick] = useState<Revision>();
+export function PublishedForm({
+  tenant,
+  selected,
+  back,
+  generated,
+}: {
+  tenant: string;
+  selected: Revision;
+  back: () => void;
+  generated: () => void;
+}) {
   const [spec, set] = useState<Description>();
   const [text, edit] = useState('{}');
   const [values, fill] = useState<Record<string, string>>({});
-  const [finding, find] = useState(true);
   const stamp = spec?.pin ? text : JSON.stringify(values);
   const [result, show] = useState<Archive>();
-  const [busy, start] = useState(false);
+  const [busy, start] = useState(true);
   const [error, fail] = useState('');
   useEffect(() => {
-    let live = true;
-    if (selected) return;
-
+    let active = true;
     const timer = setTimeout(() => {
-      catalogCall<{ stencils: Revision[] }>(tenant, 'search', { query })
-        .then((r) => {
-          if (live) {
-            list(r.stencils);
-            fail('');
-          }
+      catalogCall<Description>(tenant, 'describe', { id: selected.id, serial: selected.serial })
+        .then((d) => {
+          if (active) set(d);
         })
         .catch((e) => {
-          if (live) fail(message(e));
+          if (active) fail(message(e));
         })
         .finally(() => {
-          if (live) find(false);
+          if (active) start(false);
         });
-    }, 300);
+    }, 0);
     return () => {
-      live = false;
+      active = false;
       clearTimeout(timer);
     };
-  }, [tenant, query, selected]);
-  async function select(row: Revision) {
-    start(true);
-    fail('');
-    show(undefined);
-    set(undefined);
-    pick(row);
-    edit('{}');
-    try {
-      const description = await catalogCall<Description>(tenant, 'describe', {
-        id: row.id,
-        serial: row.serial,
-      });
-      set(description);
-      fill({});
-    } catch (e) {
-      fail(message(e));
-    } finally {
-      start(false);
-    }
-  }
+  }, [tenant, selected.id, selected.serial]);
   async function generate() {
     if (!selected || !spec?.generationAllowed || busy) return;
     start(true);
@@ -122,6 +106,7 @@ function Catalog({ tenant }: { tenant: string }) {
       });
       const bytes = Uint8Array.from(atob(zip.archiveBase64), (c) => c.charCodeAt(0));
       const { readPreview } = await import('../utils/preview');
+      generated();
       show({
         input: stamp,
         blob: new Blob([bytes], { type: 'application/zip' }),
@@ -138,114 +123,80 @@ function Catalog({ tenant }: { tenant: string }) {
     <>
       {error && <p role="alert">{error}</p>}
       <div className="rv-catalog">
-        {!selected ? (
+        <div className="rv-actions">
+          <button className="pm-btn" disabled={busy} onClick={back}>
+            一覧へ戻る
+          </button>
+          <h2>{selected.id}</h2>
+          <strong>
+            公開版{'　'}
+            {selected.serial}
+          </strong>
+        </div>
+        {spec && (
           <>
-            <input
-              type="search"
-              aria-label="公開版を検索"
-              placeholder="ステンシルID・版番号"
-              value={query}
-              onChange={(e) => {
-                find(true);
-                list([]);
-                search(e.target.value);
-              }}
-            />
-            {rows.map((row) => (
-              <button className="pm-btn" key={row.id + '@' + row.serial} onClick={() => select(row)}>
-                {row.id}
-                {'　'}
-                {row.serial}
-              </button>
-            ))}
-            {finding && <p role="status">公開版を取得中…</p>}
-            {!finding && !rows.length && !error && <p>利用できる公開版はありません。</p>}
-          </>
-        ) : (
-          <>
-            <div className="rv-actions">
-              <button
-                className="pm-btn"
-                disabled={busy}
-                onClick={() => {
-                  find(true);
-                  list([]);
-                  pick(undefined);
-                  show(undefined);
-                  fail('');
+            {spec.pin && (
+              <details>
+                <summary>入力スキーマ</summary>
+                <pre>{JSON.stringify(spec.inputSchema, null, 2)}</pre>
+              </details>
+            )}
+            {spec.generationAllowed ? (
+              <form
+                className="rv-inputs"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void generate();
                 }}
               >
-                一覧へ戻る
-              </button>
-              <h2>
-                {selected.id}
-                {'　'}
-                {selected.serial}
-              </h2>
-            </div>
-            {spec && (
-              <>
-                {spec.pin && (
-                  <details>
-                    <summary>入力スキーマ</summary>
-                    <pre>{JSON.stringify(spec.inputSchema, null, 2)}</pre>
-                  </details>
-                )}
-                {spec.generationAllowed ? (
-                  <>
-                    {spec.pin ? (
-                      <label>
-                        入力値（JSON）
-                        <textarea
-                          rows={6}
-                          value={text}
-                          disabled={busy}
-                          onChange={(e) => edit(e.target.value)}
-                        />
-                      </label>
-                    ) : (
-                      spec.inputs
-                        ?.filter((i) => !i.readOnly)
-                        .map((i) => {
-                          const field = {
-                            disabled: busy,
-                            required: i.required && !i.hasDefault,
-                            value: Object.hasOwn(values, i.id) ? values[i.id] : '',
-                            onChange: (
-                              e: React.ChangeEvent<
-                                HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-                              >,
-                            ) => fill({ ...values, [i.id]: e.target.value }),
-                          };
-                          const options = i.type === 'boolean' ? ['true', 'false'] : i.options;
-                          return (
-                            <label key={i.id}>
-                              {i.name || i.id}
-                              {field.required ? '（必須）' : ''}
-                              {options?.length ? (
-                                <select {...field}>
-                                  <option value="">{i.hasDefault ? '既定値' : '未選択'}</option>
-                                  {options.map((option) => (
-                                    <option key={option}>{option}</option>
-                                  ))}
-                                </select>
-                              ) : i.type === 'textarea' ? (
-                                <textarea {...field} />
-                              ) : (
-                                <input {...field} type={i.type === 'number' ? 'number' : 'text'} />
-                              )}
-                            </label>
-                          );
-                        })
-                    )}
-                    <button className="pm-btn pm-primary" disabled={busy} onClick={generate}>
-                      生成
-                    </button>
-                  </>
+                {spec.pin ? (
+                  <label>
+                    入力値（JSON）
+                    <textarea rows={6} value={text} disabled={busy} onChange={(e) => edit(e.target.value)} />
+                  </label>
                 ) : (
-                  <p>この版の生成権限または入力形式を確認してください。</p>
+                  spec.inputs
+                    ?.filter((i) => !i.readOnly)
+                    .map((i) => {
+                      const field = {
+                        disabled: busy,
+                        required: i.validation?.required && !i.hasDefault,
+                        min: i.validation?.minimum,
+                        max: i.validation?.maximum,
+                        minLength: i.validation?.minLength,
+                        maxLength: i.validation?.maxLength,
+                        value: Object.hasOwn(values, i.id) ? values[i.id] : '',
+                        onChange: (
+                          e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>,
+                        ) => fill({ ...values, [i.id]: e.target.value }),
+                      };
+                      const options = i.type === 'boolean' ? ['true', 'false'] : i.options;
+                      return (
+                        <label key={i.id}>
+                          {i.name || i.id}
+                          {field.required ? '（必須）' : ''}
+                          {options?.length ? (
+                            <select {...field}>
+                              <option value="">{i.hasDefault ? '既定値' : '未選択'}</option>
+                              {options.map((option) => (
+                                <option key={option}>{option}</option>
+                              ))}
+                            </select>
+                          ) : i.type === 'textarea' ? (
+                            <textarea {...field} />
+                          ) : (
+                            <input {...field} type={i.type === 'number' ? 'number' : 'text'} />
+                          )}
+                        </label>
+                      );
+                    })
                 )}
-              </>
+                <button className="pm-btn pm-primary" disabled={busy} type="submit">
+                  生成
+                </button>
+              </form>
+            ) : (
+              <p>この版の生成権限または入力形式を確認してください。</p>
             )}
           </>
         )}
@@ -253,26 +204,5 @@ function Catalog({ tenant }: { tenant: string }) {
         {result && <GeneratedFiles archive={result} dirty={result.input !== stamp} busy={busy} />}
       </div>
     </>
-  );
-}
-export function PublishedCatalog() {
-  const tenant = useAuthStore((s) => s.currentTenant);
-  const user = useAuthStore((s) => s.user);
-  return (
-    <div className="pm pm-admin rv">
-      <div className="pm-head">
-        <Link className="pm-ico" aria-label="ProMarkerへ戻る" to="/promarker">
-          <ArrowLeft />
-        </Link>
-        <h1>
-          公開カタログ <span>{tenant?.displayName}</span>
-        </h1>
-      </div>
-      {tenant && user ? (
-        <Catalog key={tenant.tenantId + ':' + user.userId} tenant={tenant.tenantId} />
-      ) : (
-        <p role="alert">テナントを選択してください。</p>
-      )}
-    </div>
   );
 }

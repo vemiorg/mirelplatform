@@ -153,4 +153,42 @@ describe('ProMarker 版管理・公開', () => {
     expect(screen.queryByText('版を確定')).toBeNull();
     expect(screen.queryByText('generated')).toBeNull();
   });
+  it('保存後も選択中のファイルと入力を保持し、保存したキーで試行する', async () => {
+    const key = { id: '/example', serial: '261219C', version: 'initial' };
+    const versions = {
+      work: [key],
+      live: [],
+      entries: [],
+      editable: true,
+      destinations: [{ scope: 'team:one', workflow: 'OFF', publisher: true }],
+    };
+    const files = {
+      'stencil-settings.yml': 'stencil: {dataElement: [{id: qty}], dataDomain: [{id: qty, type: number}]}',
+      'files/example.ftl': 'one',
+    };
+    http
+      .mockResolvedValueOnce(ok(versions))
+      .mockResolvedValueOnce(ok(versions))
+      .mockResolvedValueOnce(ok({ key, files }))
+      .mockResolvedValueOnce(ok({ ...key, version: 'updated' }))
+      .mockResolvedValueOnce(ok({ output: 'pin', outputs: { 'out.txt': '5' } }));
+    show();
+    fireEvent.click(await screen.findByText('編集中'));
+    fireEvent.click(await screen.findByText('テスト入力へ'));
+    fireEvent.change(screen.getByLabelText('qty'), { target: { value: '5' } });
+    fireEvent.click(screen.getByText('編集'));
+    fireEvent.change(screen.getByLabelText('ファイル'), { target: { value: 'files/example.ftl' } });
+    fireEvent.change(screen.getByLabelText('files/example.ftl'), { target: { value: 'two' } });
+    fireEvent.click(screen.getByText('作業版を保存'));
+    await screen.findByText(/の作業版を保存しました/);
+    expect(screen.getByLabelText('files/example.ftl')).toHaveValue('two');
+    fireEvent.click(screen.getByText('テスト入力へ'));
+    expect(screen.getByLabelText('qty')).toHaveValue(5);
+    fireEvent.click(screen.getByText('テストを実行'));
+    await screen.findByText('版を確定');
+    expect(JSON.parse(http.mock.calls.at(-1)![1].body)).toEqual({
+      key: { ...key, version: 'updated' },
+      inputs: { qty: 5 },
+    });
+  });
 });

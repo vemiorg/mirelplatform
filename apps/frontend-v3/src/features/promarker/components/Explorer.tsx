@@ -57,6 +57,8 @@ export function Explorer({
   catalog,
   selected,
   onSelect,
+  onlyPublished,
+  onPublishedFilter,
   disabled,
   filters,
 }: {
@@ -65,6 +67,8 @@ export function Explorer({
   selected?: string;
   onSelect: (item: StencilListItem) => void;
   disabled: boolean;
+  onlyPublished?: boolean;
+  onPublishedFilter?: (active: boolean) => void;
 }) {
   const { path, setPath, q, search, tab, choose, items, folders, tags, setTags, options } = filters;
   const results = useRef<HTMLDivElement>(null);
@@ -90,6 +94,15 @@ export function Explorer({
           ステンシル
           <span className="pm-count">{filters.count}</span>
         </h2>
+        {onPublishedFilter && (catalog.versions?.catalog || onlyPublished) && (
+          <button
+            className="pm-btn pm-filter-published"
+            aria-pressed={onlyPublished}
+            onClick={() => onPublishedFilter(!onlyPublished)}
+          >
+            公開版のみ
+          </button>
+        )}
         <div className="pm-search">
           <Search size={16} />
           <input
@@ -169,7 +182,9 @@ export function Explorer({
                   <Glyph name={iconKey(item)} />
                   <span>
                     <strong>{item.name}</strong>
-                    <small>{getUseCasePath(item).join(' / ')}</small>
+                    <small>
+                      {item.published ? '公開版　' + item.latestSerial : getUseCasePath(item).join(' / ')}
+                    </small>
                     <TagList tags={tagsOf(item)} />
                     <span className="pm-desc">{item.description}</span>
                   </span>

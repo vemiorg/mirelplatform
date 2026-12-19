@@ -2,6 +2,7 @@ package jp.vemi.mirel.foundation.mcp;
 
 import java.security.Principal;
 import jp.vemi.mirel.apps.mste.mcp.WorkingCopies;
+import jp.vemi.mirel.apps.mste.mcp.Audience;
 import org.springframework.beans.factory.annotation.Autowired;
 import java.util.*;
 import jp.vemi.mirel.apps.mste.mcp.DraftReviews;
@@ -30,6 +31,7 @@ public class DraftReviewController {
     private final ReviewConfirmation confirmation;
     private final boolean legacyApproval;
     private final String url;
+    private final String audienceClient;
     private final Map<String,Account> accounts = new HashMap<>();
     public record Account(String subject, String login, String password) {
         @Override public String toString() { return "ReviewAccount"; }
@@ -43,6 +45,8 @@ public class DraftReviewController {
     public DraftReviewController(McpIdentity identity, Environment env, StringRedisTemplate redis, EmailService mail) {
         this.identity = identity;
         legacyApproval = env.getProperty("promarker.review.legacy-approval",Boolean.class,false);
+        audienceClient = env.getProperty("promarker.review.access-enabled", Boolean.class,false)
+            ? env.getRequiredProperty("mirel.mcp.client.id") : null;
         confirmation = new ReviewConfirmation(redis, mail);
         url = env.getRequiredProperty("mirel.mcp.db.url");
         var logins = new HashSet<String>();
@@ -127,7 +131,46 @@ public class DraftReviewController {
             var scopes = reviews.destinations();
             if (scopes.isEmpty()) throw denied();
             return Map.of("entries",reviews.list(page),"live",reviews.live(),"destinations",scopes,"editable",work != null,
+                "managed", audienceClient == null ? List.of() : new Audience(reviews.db(),actor.owner()).scopes(),
                 "work",work == null ? List.of() : work.list(actor.owner()));
+        });
+    }
+
+    private Audience audience(DraftReviews reviews, String scope) {
+        if (audienceClient == null) throw denied();
+        var permissions = new Audience(reviews.db(),reviews.owner());
+        if (!permissions.scopes().contains(scope)) throw denied();
+        return permissions;
+    }
+
+    public record Member(String id, String name) {}
+
+    @GetMapping("/access")
+    public ResponseEntity<?> access(@RequestHeader("Authorization") String token, @RequestHeader("X-Tenant-ID") String tenant,
+            Principal principal, @RequestParam String scope) {
+        return run(token,tenant,principal,(reviews,actor) -> {
+            var permissions = audience(reviews,scope);
+            var ids = identity.memberships().findByTenantId(tenant).stream().filter(McpTokenVerifier::member)
+                .map(row -> row.getUserId()).distinct().toList();
+            var members = identity.users().findAllById(ids).stream()
+                .filter(u -> Boolean.TRUE.equals(u.getIsActive()) && Boolean.FALSE.equals(u.getDeleteFlag()))
+                .map(u -> new Member(u.getUserId(),u.getDisplayName()))
+                .sorted(Comparator.comparing(Member::id)).toList();
+            return Map.of("members",members,"client",audienceClient,"actor",actor.owner().subject(),
+                "snapshot",permissions.read(scope));
+        });
+    }
+
+    @PostMapping("/access")
+    public ResponseEntity<?> access(@RequestHeader("Authorization") String token, @RequestHeader("X-Tenant-ID") String tenant,
+            Principal principal, @RequestBody Audience.Change change) {
+        return run(token,tenant,principal,(reviews,actor) -> {
+            var permissions = audience(reviews,change.scope());
+            if (change.requested()!=Audience.Access.NONE) {
+                if (change.client()!=null && !audienceClient.equals(change.client())) throw denied();
+                if (!identity.allowed(new Owner(change.recipient(),tenant))) throw denied();
+            }
+            return Map.of("event",Long.toString(permissions.change(change)));
         });
     }
 

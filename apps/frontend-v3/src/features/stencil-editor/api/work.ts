@@ -14,6 +14,7 @@ export type Versions = {
   work: WorkKey[];
   destinations: Destination[];
   editable: boolean;
+  managed?: string[];
 };
 
 export function withSerial(files: Files, serial: string) {

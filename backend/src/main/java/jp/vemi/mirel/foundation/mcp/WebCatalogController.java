@@ -29,7 +29,14 @@ public class WebCatalogController {
         this.identity = identity;
         scopes = Set.copyOf(metadata.scopes());
         var catalog = PublishedStencils.web(store.db,scopes.contains(McpResourceMetadata.GENERATE));
-        gateway = new McpGateway(catalog.catalog(),catalog::permitted,new McpAuditSink(audit));
+        // The explorer needs every visible id/serial pair. Do not load or expose template bodies here.
+        var tools = new ArrayList<>(catalog.catalog());
+        tools.add(new Tool("promarker_index",McpResourceMetadata.READ,"List Web revisions",Map.of(),
+            (actor,args) -> Map.of("stencils",store.db.query("""
+                select stencil_id, serial from promarker_web_visible
+                where tenant_id=? and subject_id=? and client_id='web' order by stencil_id, serial desc
+                """,(rs,n) -> Map.of("id",rs.getString(1),"serial",rs.getString(2)),actor.tenant(),actor.subject()))));
+        gateway = new McpGateway(tools,catalog::permitted,new McpAuditSink(audit));
         limits = new McpRateLimit(redis,env.getRequiredProperty("mirel.mcp.namespace"),
             env.getProperty("mirel.mcp.limit.peer",Integer.class,60),
             env.getProperty("mirel.mcp.limit.tenant",Integer.class,30),
@@ -37,7 +44,7 @@ public class WebCatalogController {
             env.getProperty("mirel.mcp.limit.client",Integer.class,10),60);
     }
 
-    @PostMapping("/{op:search|describe|preview|generate}")
+    @PostMapping("/{op:index|search|describe|preview|generate}")
     public ResponseEntity<?> call(@RequestHeader("Authorization") String token,@RequestHeader("X-Tenant-ID") String tenant,
             Principal principal, @PathVariable String op, HttpServletRequest request) {
         var response = new HttpHeaders();
@@ -58,7 +65,7 @@ public class WebCatalogController {
         } catch (AccessDeniedException e) {
             return ResponseEntity.status(403).headers(response).build();
         } catch (Rejected e) {
-            if ("denied".equals(e.getMessage()) && "search".equals(op))
+            if ("denied".equals(e.getMessage()) && Set.of("search","index").contains(op))
                 return ResponseEntity.ok().headers(response).body(Map.of("stencils",List.of()));
             if (Set.of("invalid_inputs","unsupported_inputs","invalid").contains(e.getMessage()))
                 return ResponseEntity.unprocessableEntity().headers(response).body(e.body());

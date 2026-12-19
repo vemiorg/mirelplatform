@@ -268,3 +268,39 @@
   justify-self: start;
   min-width: 120px;
 }
+.rv-member {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--pm-line);
+  padding: 14px 8px;
+  margin: 6px 0;
+}
+.rv-member > div {
+  margin-right: auto;
+  min-width: 0;
+}
+.rv-member p {
+  color: var(--pm-muted);
+  font-size: 12px;
+}
+.rv-member[data-selected='true'] {
+  background: color-mix(in srgb, var(--pm-accent) 8%, var(--pm-card));
+}
+.rv-access h2 {
+  margin: 16px 0 8px;
+}
+.rv-access aside details,
+.rv-access label {
+  margin: 0;
+}
+.rv-access aside details p {
+  padding: 6px;
+}
+.rv-access select {
+  max-width: 100%;
+}
+.rv-access aside {
+  grid-template-columns: minmax(0, 1fr);
+}

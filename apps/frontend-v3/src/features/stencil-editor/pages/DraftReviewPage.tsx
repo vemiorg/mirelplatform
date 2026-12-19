@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
+import { WorkFiles } from '../components/WorkFiles';
+import { WorkInputs } from '../components/WorkInputs';
+import { AudiencePanel } from '../components/AudiencePanel';
 import { VersionChanges } from '../components/VersionChanges';
 import { review, type Detail, type Entry, type Target } from '../api/draftReviews';
 import { createWork, withSerial, type Files, type Versions, type Work, type WorkKey } from '../api/work';
@@ -32,9 +35,12 @@ type Selected = {
 };
 
 function Panel({ tenant, target, work, data, go }: Selected) {
-  const { scope, id, serial } = target;
+  const { scope, id } = target;
   const dest = data.destinations.find((d) => d.scope === scope);
   const [loaded, set] = useState<Loaded>();
+  const savedKey = loaded?.work?.key ?? work;
+  const serial = savedKey?.serial ?? target.serial;
+  const [saved, mark] = useState('');
   const [tab, show] = useState('変更内容');
   const [files, edit] = useState<Files>({});
   const [revision, number] = useState(serial);
@@ -96,11 +102,16 @@ function Panel({ tenant, target, work, data, go }: Selected) {
     void act('保存中', async () => {
       if (!/^[0-9]{6}[A-Z]$/.test(revision))
         throw Error('版番号は数字6桁と英大文字1文字で指定してください。');
-      await review(tenant, '/save', {
-        key: { ...work, serial: revision },
-        files: revision === serial ? files : withSerial(files, revision),
+      const source = revision === serial ? files : withSerial(files, revision);
+      const key = await review<WorkKey>(tenant, '/save', {
+        key: { ...savedKey, serial: revision },
+        files: source,
       });
-      go({ work: id, scope }, revision + ' の作業版を保存しました');
+      set({ ...loaded, work: { key, files: source } });
+      edit(source);
+      mark(key.serial + ' の作業版を保存しました');
+      block(false);
+      result(undefined);
     });
   }
   function run(confirm: boolean) {
@@ -109,12 +120,13 @@ function Panel({ tenant, target, work, data, go }: Selected) {
       let values;
       try {
         values = JSON.parse(inputs);
+        if (!values || typeof values !== 'object' || Array.isArray(values)) throw Error();
       } catch {
-        throw Error('テスト入力をJSONで指定してください。');
+        throw Error('テスト入力は JSON オブジェクトで指定してください。');
       }
       if (confirm) {
         await review(tenant, '/confirm', {
-          key: work,
+          key: savedKey,
           inputs: values,
           output: trial?.output,
         });
@@ -122,7 +134,7 @@ function Panel({ tenant, target, work, data, go }: Selected) {
       } else {
         block(false);
         result(undefined);
-        result(await review<Trial>(tenant, '/test', { key: work, inputs: values }));
+        result(await review<Trial>(tenant, '/test', { key: savedKey, inputs: values }));
       }
     });
   }
@@ -158,6 +170,11 @@ function Panel({ tenant, target, work, data, go }: Selected) {
   if (!loaded) return <p role="status">詳細を取得中…</p>;
   return (
     <>
+      {saved && !dirty && (
+        <p className="rv-note" role="status">
+          {saved}
+        </p>
+      )}
       <div className="rv-actions">
         <button className="pm-btn" disabled={!!busy} onClick={() => change({})}>
           一覧へ戻る
@@ -306,6 +323,19 @@ function Panel({ tenant, target, work, data, go }: Selected) {
                   ))}
                 </select>
               </label>
+              {work && (
+                <WorkFiles
+                  key={path}
+                  files={files}
+                  path={path}
+                  busy={!!busy}
+                  update={(next, file) => {
+                    edit(next);
+                    select(file);
+                    result(undefined);
+                  }}
+                />
+              )}
               <textarea
                 aria-label={path}
                 rows={20}
@@ -321,18 +351,16 @@ function Panel({ tenant, target, work, data, go }: Selected) {
           )}
           {tab === 'テスト生成' && (
             <>
-              <label>
-                テスト入力（JSON）
-                <textarea
-                  rows={5}
-                  disabled={!!busy}
-                  value={inputs}
-                  onChange={(e) => {
-                    input(e.target.value);
-                    result(undefined);
-                  }}
-                />
-              </label>
+              <WorkInputs
+                files={files}
+                value={inputs}
+                busy={!!busy}
+                change={(value) => {
+                  input(value);
+                  result(undefined);
+                }}
+              />
+              {trial && <h2>生成結果 {Object.keys(trial.outputs).length} 件</h2>}
               {dirty && <p>先に作業版を保存してください。</p>}
               {trial &&
                 Object.entries(trial.outputs).map(([name, text]) => (
@@ -346,6 +374,11 @@ function Panel({ tenant, target, work, data, go }: Selected) {
           {tab === '履歴・公開先' && (
             <>
               <h2>公開先</h2>
+              {data.managed?.includes(scope) && (
+                <button className="pm-btn" disabled={!!busy} onClick={() => change({ access: scope })}>
+                  公開先の利用権限
+                </button>
+              )}
               {data.destinations.map((d) => (
                 <p key={d.scope}>
                   {d.scope}
@@ -416,6 +449,7 @@ function Queue({ tenant }: { tenant: string }) {
     turn(next);
     refresh((v) => v + 1);
   }
+  const access = params.get('access');
   const item = data?.work.find((k) => k.id === params.get('work'));
   const id = item?.id ?? params.get('id');
   const serial = item?.serial ?? params.get('serial');
@@ -431,6 +465,8 @@ function Queue({ tenant }: { tenant: string }) {
         <p role="alert">{error}</p>
       ) : !data ? (
         <p role="status">一覧を取得中…</p>
+      ) : access ? (
+        <AudiencePanel key={access} scope={access} tenant={tenant} versions={data} navigate={go} />
       ) : id && serial && scope ? (
         <Panel
           key={JSON.stringify([id, serial, scope, item?.version])}
@@ -447,6 +483,11 @@ function Queue({ tenant }: { tenant: string }) {
               <RefreshCw size={14} />
               一覧を更新
             </button>
+            {data.managed?.[0] && (
+              <button className="pm-btn" onClick={() => go({ access: data.managed![0]! })}>
+                公開先の利用権限
+              </button>
+            )}
           </div>
           <div className="rv-list">
             <div>

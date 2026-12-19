@@ -19,7 +19,8 @@ import { useGenerate } from '../hooks/useGenerate';
 import { useReloadStencilMaster } from '../hooks/useReloadStencilMaster';
 import { useParameterForm } from '../hooks/useParameterForm';
 import { useExplorer } from '../hooks/useExplorer';
-import { useCatalog } from '../hooks/useCatalog';
+import { useWorkspaceCatalog } from '../hooks/useWorkspaceCatalog';
+import { PublishedForm } from './PublishedCatalog';
 import { McpAccess } from '../components/McpAccess';
 import { tagsOf } from '../utils/tags';
 import { TagList } from '../components/Tags';
@@ -38,12 +39,15 @@ import '../workspace.css';
 const empty = { items: [], selected: '' };
 type Values = Array<{ id: string; value: string }>;
 
-export function ProMarkerPage() {
+export function ProMarkerPage({ publishedOnly = false }: { publishedOnly?: boolean }) {
   const navigate = useNavigate();
   const [query, setQuery] = useSearchParams();
-  const catalog = useCatalog();
+  const tenant = useAuthStore((s) => s.currentTenant?.tenantId);
+  const [only, restrict] = useState(publishedOnly);
+  const catalog = useWorkspaceCatalog(tenant, only);
+  const [published, choosePublished] = useState<StencilListItem>();
   const admin = useAuthStore((s) => s.user?.roles?.includes('ADMIN'));
-  const filters = useExplorer(catalog);
+  const filters = useExplorer(catalog, publishedOnly);
   const { mutateAsync: suggest, isPending: fetching } = useSuggest();
   const generate = useGenerate();
   const reload = useReloadStencilMaster();
@@ -64,6 +68,7 @@ export function ProMarkerPage() {
   const category = categories.selected || '',
     id = stencils.selected || '',
     serial = serials.selected || '';
+  const hasSelection = !!(published || serial);
   const config = model?.stencil?.config;
   const item = catalog.stencils.find((x) => x.id === id);
   const current = config ? { ...config, id } : item;
@@ -95,6 +100,7 @@ export function ProMarkerPage() {
         if (values?.some((v) => !fields.some((f) => f.id === v.id)))
           throw Error('定義にないパラメータが含まれています。');
         fail('');
+        choosePublished(undefined);
         select(next);
         setParameters(
           fields.map((f) => ({ ...f, value: values?.find((v) => v.id === f.id)?.value ?? f.value })),
@@ -133,16 +139,27 @@ export function ProMarkerPage() {
 
   // In the single-pane layout the explorer would cover the active form or preview.
   useEffect(() => {
-    if (!serial || !window.matchMedia) return;
+    if (!hasSelection || !window.matchMedia) return;
     const narrow = window.matchMedia('(max-width: 1023px)');
     const collapse = () => {
       if (narrow.matches) toggle(false);
     };
     narrow.addEventListener('change', collapse);
     return () => narrow.removeEventListener('change', collapse);
-  }, [serial]);
+  }, [hasSelection]);
 
   const choose = async (entry: StencilListItem) => {
+    if (entry.published) {
+      ++request.current;
+      fail('');
+      select(undefined);
+      setArchive(undefined);
+      setPrevious(undefined);
+      choosePublished(entry);
+      if (window.innerWidth < 1024) toggle(false);
+      target.current?.closest('main')?.scrollTo({ top: 0 });
+      return;
+    }
     if (
       (entry.id === id && entry.latestSerial === serial) ||
       (await handle(entry.categoryId, entry.id, entry.latestSerial))
@@ -208,7 +225,7 @@ export function ProMarkerPage() {
   return (
     <div className="pm" ref={target}>
       <div className="pm-head">
-        {serial && (
+        {hasSelection && (
           <button
             className="pm-ico"
             aria-label="ステンシルエクスプローラーを切り替え"
@@ -219,17 +236,14 @@ export function ProMarkerPage() {
             <PanelLeft />
           </button>
         )}
-        <h1>
-          ProMarker <span>ワークスペース</span>
-        </h1>
+        <h1>ProMarker</h1>
         <div className="pm-tools">
-          {!serial && jsonButton}
-          {catalog.versions?.catalog && (
-            <button className="pm-btn" onClick={() => navigate('/promarker/catalog')}>
-              公開カタログ
-            </button>
-          )}
-          <McpAccess catalog={catalog} id={id} serial={serial} />
+          {!hasSelection && jsonButton}
+          <McpAccess
+            catalog={catalog}
+            id={published?.published?.id ?? id}
+            serial={published?.latestSerial ?? serial}
+          />
           <button
             className="pm-ico"
             title="マスタをリロード"
@@ -261,9 +275,45 @@ export function ProMarkerPage() {
           処理中…
         </div>
       )}
-      <div className={!serial ? 'pm-browser' : open ? 'pm-layout' : 'pm-closed'}>
-        {(!serial || open) && (
-          <Explorer filters={filters} catalog={catalog} selected={id} onSelect={choose} disabled={busy} />
+      {catalog.indexFailed && (
+        <div className="rv-actions" role="alert">
+          公開版を取得できません。
+          <button className="pm-btn" onClick={catalog.refresh}>
+            再読み込み
+          </button>
+        </div>
+      )}
+      <div className={!hasSelection ? 'pm-browser' : open ? 'pm-layout' : 'pm-closed'}>
+        {(!hasSelection || open) && (
+          <Explorer
+            filters={filters}
+            catalog={catalog}
+            selected={published?.id ?? id}
+            onSelect={choose}
+            disabled={busy}
+            onlyPublished={only}
+            onPublishedFilter={(v) => {
+              restrict(v);
+              filters.setPath([]);
+              filters.setTags([]);
+              filters.choose('一覧');
+            }}
+          />
+        )}
+        {published?.published && tenant && (
+          <div className="pm-work rv">
+            <PublishedForm
+              key={published.id}
+              tenant={tenant}
+              selected={published.published}
+              back={() => {
+                choosePublished(undefined);
+                toggle(true);
+                catalog.refresh();
+              }}
+              generated={() => catalog.update('recent', published.id)}
+            />
+          </div>
         )}
         {serial && (
           <div className="pm-work">
@@ -392,10 +442,15 @@ export function ProMarkerPage() {
     </div>
   );
 }
-export default function ProMarkerPageWithErrorBoundary() {
+export default function ProMarkerPageWithErrorBoundary({
+  publishedOnly = false,
+}: {
+  publishedOnly?: boolean;
+}) {
+  const key = useAuthStore((s) => JSON.stringify([s.currentTenant?.tenantId, s.user?.userId, publishedOnly]));
   return (
     <ErrorBoundary>
-      <ProMarkerPage />
+      <ProMarkerPage key={key} publishedOnly={publishedOnly} />
     </ErrorBoundary>
   );
 }

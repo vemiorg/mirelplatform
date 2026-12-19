@@ -149,3 +149,21 @@ ON、未設定、方針の取得失敗時は新たな公開・旧版復帰を停
 ### 公開までのブラウザ試験
 
 `packages/e2e/tests/specs/promarker-v3/publication.spec.ts` は実際に公開履歴を書き込む。使い捨てのローカル環境でだけ、最初の担当先が `team:demo` のテスト用ユーザーに Web 公開と生成の権限を付与し、方針を OFF にする。上記機能と隔離ワーカーを起動し、PROMARKER_PUBLICATION_TEST=disposable と PROMARKER_E2E_USER、PROMARKER_E2E_PASSWORD を試験プロセスに渡す。Playwright の baseURL は localhost または 127.0.0.1 を指定する。試験後にテスト用 DB を破棄する。
+
+## 公開先の利用権限を Web から管理する場合
+
+所有者が versions.sql の後に [audience.sql](../../backend/src/main/resources/mcp/audience.sql) をトランザクションで一度適用する。既存の利用許可は維持され、管理権限の既定値は false となる。既存の Web 担当者全員に下記のビューの参照権限を設定し、利用権限を管理する担当者だけに関数の実行権限と対象の公開先を設定する。
+
+```sql
+grant select on mirel_mcp.promarker_managed, mirel_mcp.promarker_permissions,
+  mirel_mcp.promarker_permissions_log to review_web_01;
+grant execute on function mirel_mcp.promarker_set_access(text,text,text,text,text,text,text,bigint)
+  to review_web_01;
+update mirel_mcp.promarker_reviewer set manage_audience=true
+where tenant_id='tenant' and scope_id='team:one' and login_name='review_web_01'
+  and subject_id='reviewer-user-id';
+```
+
+サーバーで `promarker.review.access-enabled=true` を設定する。利用者の設定画面は既存の公開先で利用できる。公開先自体の新設、管理権限の委任・解除、公開方法の変更は所有者が行う。MCP の新規許可・変更はこのサーバーの mirel.mcp.client.id に限る。無効な所属や旧クライアントの許可は取り消しだけが可能。自分への付与・変更・取消はできない。Web 操作の履歴は promarker_access_event に記録する。所有者の直接 SQL による変更はこの履歴に含まれない。
+
+複数利用者の E2E では、前節の使い捨て環境で最初の公開先 team:demo に /demo/order を公開し、担当者に管理を委任する。同一テナントの一般利用者 member と別テナントの一般利用者 visitor は利用許可なしで開始する。PROMARKER_TEST_MEMBER_PASSWORD と PROMARKER_TEST_VISITOR_PASSWORD をテストプロセスだけに渡す。公開先の確認、許可追加、生成への変更、別テナントの非表示、許可取消後の再生成拒否を確認する。

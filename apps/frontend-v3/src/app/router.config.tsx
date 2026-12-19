@@ -6,7 +6,6 @@ import { UiCatalogPage } from '@/features/catalog/pages/UiCatalogPage';
 import { SiteMapPage } from '@/features/sitemap/pages/SiteMapPage';
 import ProMarkerPageWithErrorBoundary from '@/features/promarker/pages/ProMarkerPage';
 import { StencilEditor } from '@/features/stencil-editor/components/StencilEditor';
-import { PublishedCatalog } from '@/features/promarker/pages/PublishedCatalog';
 import { DraftReviewPage } from '@/features/stencil-editor/pages/DraftReviewPage';
 import { StencilListPage } from '@/features/stencil-editor/pages/StencilListPage';
 import { SaaSStatusPage } from '@/features/saas-status';
@@ -248,7 +247,7 @@ export const router = createBrowserRouter([
           },
           {
             path: 'promarker/catalog',
-            element: <PublishedCatalog />,
+            element: <ProMarkerPageWithErrorBoundary publishedOnly />,
             handle: { title: 'ProMarker - 公開カタログ' },
           },
           {

@@ -1,6 +1,8 @@
 package jp.vemi.mirel.foundation.mcp;
 
 import static org.junit.jupiter.api.Assertions.*;
+import jp.vemi.mirel.apps.mste.mcp.Audience;
+import static jp.vemi.mirel.apps.mste.mcp.Audience.Access.*;
 import static org.mockito.Mockito.*;
 import java.time.Duration;
 import jp.vemi.mirel.foundation.abst.dao.entity.*;
@@ -83,7 +85,7 @@ class DraftReviewControllerTest {
             admin.execute("create table " + schema + ".oauth2_registered_client(client_id varchar(100) primary key)");
             admin.execute("create table " + schema + ".mcp_publication(tenant_id varchar,subject_id varchar,client_id varchar," +
                 "stencil_id varchar,serial varchar,stencil_name varchar,settings_sha256 varchar,revision_sha256 varchar)");
-            for (String file : List.of("drafts","catalog","web-review")) {
+            for (String file : List.of("drafts","catalog","web-review","versions","audience")) {
                 var sql = new org.springframework.core.io.ClassPathResource("mcp/" + file + ".sql")
                     .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
                 admin.execute(sql.replace("mirel_mcp",schema));
@@ -91,11 +93,16 @@ class DraftReviewControllerTest {
             admin.execute("grant usage on schema " + schema + " to " + role);
             admin.execute("grant select on " + schema + ".promarker_queue," + schema + ".promarker_review_log to " + role);
             admin.execute("grant execute on function " + schema + ".promarker_review," + schema + ".promarker_web_decide to " + role);
+            admin.execute("grant select on " + schema + ".promarker_managed," + schema + ".promarker_permissions,"
+                + schema + ".promarker_permissions_log to " + role);
+            admin.execute("grant execute on function " + schema + ".promarker_set_access to " + role);
+            admin.execute("insert into " + schema + ".oauth2_registered_client values ('cli')");
             admin.update("insert into " + schema + ".promarker_reviewer values ('tenant','team:one',?,'bob',true,false)",role);
             String pin = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
             admin.update("insert into " + schema + ".promarker_draft values ('tenant','/example','261219A',?,?,?,?,"
                 + "'org/app','alice',now(),convert_to('{}','UTF8'))",pin,pin,pin,pin);
-            var env = new MockEnvironment().withProperty("promarker.review.legacy-approval","true").withProperty("mirel.mcp.db.url",url).withProperty("mirel.mcp.db.user","runtime")
+            var env = new MockEnvironment().withProperty("promarker.review.access-enabled","true")
+                .withProperty("mirel.mcp.client.id","cli").withProperty("promarker.review.legacy-approval","true").withProperty("mirel.mcp.db.url",url).withProperty("mirel.mcp.db.user","runtime")
                 .withProperty("promarker.review.accounts[0].subject","bob").withProperty("promarker.review.accounts[0].login",role)
                 .withProperty("promarker.review.accounts[0].password",password);
             var identity = mock(McpIdentity.class,RETURNS_DEEP_STUBS);
@@ -141,6 +148,35 @@ class DraftReviewControllerTest {
             assertEquals("bob",admin.queryForObject("select actor from " + schema + ".promarker_history",String.class));
             var publish = new Decision(key,pin,null,"1","publish","CI-123");
             assertEquals(403,api.challenge("Bearer web","tenant",()->"bob",publish).getStatusCode().value());
+            var grant = new Audience.Change("team:one","alice",null,NONE,READ,"0");
+            var recipient = new Owner("alice","tenant");
+            when(identity.allowed(recipient)).thenReturn(true);
+            assertEquals(403,api.access("Bearer web","tenant",()->"bob",grant).getStatusCode().value());
+            admin.execute("update " + schema + ".promarker_reviewer set manage_audience=true");
+            assertEquals(403,api.access("Bearer web","tenant",()->"bob","team:two").getStatusCode().value());
+            assertEquals(403,api.access("Bearer web","other",()->"bob",grant).getStatusCode().value());
+            assertEquals(403,api.access("Bearer web","tenant",()->"bob",
+                new Audience.Change("team:one","bob",null,NONE,READ,"0")).getStatusCode().value());
+            assertEquals(403,api.access("Bearer web","tenant",()->"bob",
+                new Audience.Change("team:one","alice","unknown",NONE,READ,"0")).getStatusCode().value());
+            assertEquals(200,api.access("Bearer web","tenant",()->"bob",grant).getStatusCode().value());
+            assertEquals(409,api.access("Bearer web","tenant",()->"bob",grant).getStatusCode().value());
+            var cli = new Audience.Change("team:one","alice","cli",NONE,GENERATE,"1");
+            assertEquals(200,api.access("Bearer web","tenant",()->"bob",cli).getStatusCode().value());
+            var view = (Map<?,?>)api.access("Bearer web","tenant",()->"bob","team:one").getBody();
+            var snapshot = (Audience.Snapshot)view.get("snapshot");
+            assertEquals(2,snapshot.grants().size());
+            assertEquals("bob",snapshot.history().getFirst().actor());
+            when(identity.allowed(recipient)).thenReturn(false);
+            assertEquals(403,api.access("Bearer web","tenant",()->"bob",
+                new Audience.Change("team:one","alice",null,READ,GENERATE,"2")).getStatusCode().value());
+            assertEquals(200,api.access("Bearer web","tenant",()->"bob",
+                new Audience.Change("team:one","alice",null,READ,NONE,"2")).getStatusCode().value());
+            assertEquals(1,admin.queryForObject("select count(*) from "+schema+".promarker_audience",Integer.class));
+            assertEquals(0,admin.queryForObject("select count(*) from "+schema+".promarker_web_audience",Integer.class));
+            when(identity.allowed(recipient)).thenReturn(true);
+            assertEquals(409,api.access("Bearer web","tenant",()->"bob",grant).getStatusCode().value());
+            assertEquals(3,admin.queryForObject("select count(*) from "+schema+".promarker_access_event",Integer.class));
             member.setRoleInTenant("MEMBER");
             assertEquals(403,api.list("Bearer web","tenant",()->"bob",0).getStatusCode().value());
         } finally {
