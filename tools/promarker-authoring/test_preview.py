@@ -72,6 +72,24 @@ class PreviewTests(unittest.TestCase):
             with patch.object(sys, "argv", args + confirm), self.assertRaises(ValueError):
                 preview.main()
 
+    def test_submission_transport_and_replay(self):
+        raw, plan = preview.snapshot(self.draft,self.case)
+        proposal = preview.submission(plan,"team","org/repo@"+"c"*40,"261219A",plan["requestSha256"],"b"*64)
+        with patch.dict(os.environ,PROMARKER_AUTHOR_TOKEN="test"), patch("http.client.HTTPSConnection") as http:
+            response = http.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = json.dumps(dict(data=dict(proposal,mode="submitted",id="/demo",replayed=True))).encode()
+            self.assertTrue(preview.submit(self.url,raw,proposal)["replayed"])
+            method,path,body,headers = http.return_value.request.call_args.args
+            self.assertEqual((method,path,body),("POST","/mipla2/apps/mste/authoring/drafts",raw))
+            self.assertEqual(headers["X-Tenant-ID"],"team")
+            self.assertEqual(headers["X-ProMarker-Request"],preview.digest(body))
+            self.assertEqual(headers["X-ProMarker-Output"],"b"*64)
+            self.assertEqual(headers["Accept"],"application/json")
+            response.status = 409
+            with self.assertRaisesRegex(ValueError,"409"):
+                preview.submit(self.url,raw,proposal)
+
     def test_strict_source(self):
         for file in [".env", "files/app.java", "files/.private.ftl"]:
             path = self.draft / file

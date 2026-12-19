@@ -122,7 +122,7 @@ def post(url, raw, submission=None):
         raise ValueError("PROMARKER_AUTHOR_TOKEN missing")
     connection = http.client.HTTPSConnection(target.hostname, target.port, timeout=25)
     try:
-        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
+        headers = {"Content-Type": "application/json", "Accept": "application/json", "Authorization": "Bearer " + token}
         path = target.path
         if submission:
             path = path.removesuffix("/preview") + "/drafts"
@@ -210,12 +210,17 @@ def output_digest(outputs):
     return digest(encode({k: digest(v) for k, v in outputs.items()}))
 
 
-def submission(plan, tenant, source, serial, request_hash, output_hash):
+def check_destination(tenant, source, serial):
     if not (re.fullmatch(r"[A-Za-z0-9_.-]{1,36}", tenant or "") and
             re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@([0-9a-f]{40}|[0-9a-f]{64})", source or "")
-            and len(source) <= 256 and re.fullmatch(r"[0-9]{6}[A-Z]", serial or "") and
-            request_hash == plan["requestSha256"] and re.fullmatch("[a-f0-9]{64}", output_hash or "")):
-        raise ValueError("review the final serial, source, tenant, request and output before submission")
+            and len(source) <= 256 and re.fullmatch(r"[0-9]{6}[A-Z]", serial or "")):
+        raise ValueError("review the source, tenant and final serial before submission")
+
+
+def submission(plan, tenant, source, serial, request_hash, output_hash):
+    check_destination(tenant, source, serial)
+    if request_hash != plan["requestSha256"] or not re.fullmatch("[a-f0-9]{64}", output_hash or ""):
+        raise ValueError("review the request and output before submission")
     return dict(tenant=tenant, source=source, serial=serial, requestSha256=request_hash,
                 outputSha256=output_hash, stencilSha256=plan["stencilSha256"])
 

@@ -34,12 +34,14 @@ public class DraftPreviewController {
         this.json = json;
     }
 
-    @PostMapping(value = "/apps/mste/authoring/preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "/apps/mste/authoring/preview", consumes = MediaType.APPLICATION_JSON_VALUE,
+        produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<JsonNode>> preview(HttpServletRequest request, Principal principal) throws IOException {
         return run(request, principal, null);
     }
 
-    @PostMapping(value = "/apps/mste/authoring/drafts", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "/apps/mste/authoring/drafts", consumes = MediaType.APPLICATION_JSON_VALUE,
+        produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<JsonNode>> submit(HttpServletRequest request, Principal principal,
             @RequestHeader("X-Tenant-ID") String tenant, @RequestHeader("X-ProMarker-Source") String source,
             @RequestHeader("X-ProMarker-Serial") String serial, @RequestHeader("X-ProMarker-Request") String digest,

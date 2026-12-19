@@ -1,6 +1,12 @@
 package jp.vemi.mirel.apps.mste.application.controller;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.test.util.ReflectionTestUtils;
+import jp.vemi.mirel.apps.mste.mcp.DraftRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -55,5 +61,28 @@ class DraftPreviewControllerTest {
             assertEquals(new int[]{504,422,200}[i], response.getStatusCode().value());
             assertEquals("no-store", response.getHeaders().getCacheControl());
         }
+    }
+
+    @Test void submissionHttpChecksMembershipBeforeWorkerAndReturnsOnlyReceipt() throws Exception {
+        var registry = mock(DraftRegistry.class);
+        var httpController = new Config().controller();
+        ReflectionTestUtils.setField(httpController,"registry",registry);
+        var mvc = MockMvcBuilders.standaloneSetup(httpController).build();
+        var request = post("/apps/mste/authoring/drafts").principal(() -> "alice")
+            .contentType("application/json").content("{}")
+            .header("X-Tenant-ID","tenant").header("X-ProMarker-Source","org/app@"+"a".repeat(40))
+            .header("X-ProMarker-Serial","261219A").header("X-ProMarker-Request","b".repeat(64))
+            .header("X-ProMarker-Output","c".repeat(64));
+        int before = calls.get();
+        mvc.perform(request).andExpect(status().isForbidden());
+        assertEquals(before,calls.get());
+        when(registry.allowed(any())).thenReturn(true);
+        when(registry.submit(any(),any(),any())).thenThrow(new DraftRegistry.Conflict())
+            .thenReturn(new ObjectMapper().createObjectNode().put("mode","submitted"));
+        mvc.perform(request).andExpect(status().isConflict());
+        mvc.perform(request).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(content().contentTypeCompatibleWith("application/json"))
+            .andExpect(jsonPath("$.data.mode").value("submitted")).andExpect(jsonPath("$.data.outputs").doesNotExist());
+        assertEquals(before+2,calls.get());
     }
 }
