@@ -17,7 +17,9 @@
 
 - [MCP の構造化パラメータと Excel 入力](05_STRUCTURED_INPUTS.md)
 
-- [未登録版のサーバー試行と公開前の検証](../../tools/promarker-authoring/README.md)
+- [未登録版の試行・下書き登録・人による承認と配布](../../tools/promarker-authoring/README.md)
+
+- [管理者向け MCP のセットアップ](../../tools/promarker-authoring/ADMIN_MCP.md)
 
 ## 関連ドキュメント
 
