@@ -1,0 +1,68 @@
+{
+  "source": "1fe6d7884944522bec7d4d193468d14e328ad616",
+  "master": "427b6572b8cae691c61f4c9fdb15e9771f198002",
+  "candidate": "ea4036ace05cfb03c07faebfca0b5478783fbcb5",
+  "history": "4158a300b812003121c4e3a15a657702018e04bd",
+  "base": "/api/admin/organizations/{organizationId}/settings",
+  "shared": [
+    "GET /",
+    "GET /company"
+  ],
+  "lost": [
+    "GET /period",
+    "POST /",
+    "POST /company",
+    "PUT /company/{settingsId}",
+    "PUT /{settingsId}"
+  ],
+  "added": [
+    "GET /company/period"
+  ],
+  "plans": {
+    "427b6572": {
+      "handwritten": {
+        "OrganizationSettingsController.java": "conflict",
+        "OrganizationSettingsControllerReadTest.java": "create"
+      },
+      "newTest": {
+        "OrganizationSettingsControllerReadTest.java": "create"
+      },
+      "identical": {
+        "OrganizationSettingsController.java": "unchanged",
+        "OrganizationSettingsControllerReadTest.java": "unchanged"
+      },
+      "historical": {
+        "FeatureFlagService.java": "conflict"
+      },
+      "upgrade": false
+    },
+    "ea4036ac": {
+      "handwritten": {
+        "OrganizationSettingsController.java": "conflict",
+        "OrganizationSettingsControllerReadTest.java": "create"
+      },
+      "newTest": {
+        "OrganizationSettingsControllerReadTest.java": "create"
+      },
+      "identical": {
+        "OrganizationSettingsController.java": "unchanged",
+        "OrganizationSettingsControllerReadTest.java": "unchanged"
+      },
+      "historical": {
+        "FeatureFlagService.java": "conflict"
+      },
+      "upgrade": true,
+      "updateTests": [
+        "test_already_matching_addition_is_not_owned_or_removed_by_undo",
+        "test_archive_identity_and_history_path",
+        "test_edited_deleted_and_preexisting_paths_block_overwrite",
+        "test_late_failure_restores_changed_and_removed_files",
+        "test_link_and_cross_archive_alias_rejected",
+        "test_new_inputs_or_new_target_invalidate_approval",
+        "test_three_way_conflict_blocks_entire_update",
+        "test_undo_conflict_after_hand_edit",
+        "test_update_and_undo_preserve_local_only_edit_and_permissions"
+      ]
+    }
+  }
+}

@@ -1,0 +1,38 @@
+# 画面に表示する機能を切り替えるため、選んだフラグを真偽値で返す Java クラスを生成する。
+# 表示候補の取得には、共通基盤の FeatureVisibilityService を注入する。
+stencil:
+  config:
+    id: /mirel/java-application/feature-view
+    categoryId: /mirel/java-application
+    categoryName: Java アプリケーション
+    serial: 261219A
+    name: 機能の表示項目
+  dataElement:
+    - id: moduleName
+    - id: viewName
+    - id: applicationId
+    - id: fields
+  dataDomain:
+    - id: moduleName
+      name: アプリのパッケージ
+      type: text
+      validation:
+        required: true
+        pattern: '^[a-z][a-z0-9]{0,40}$'
+    - id: viewName
+      name: 表示対象
+      type: text
+      validation:
+        required: true
+        pattern: '^[A-Z][a-zA-Z0-9]{0,50}$'
+    - id: applicationId
+      name: アプリ ID
+      type: text
+      validation:
+        required: true
+        pattern: '^[a-z][a-z0-9_-]{0,49}$'
+    - id: fields
+      name: 選択済みの機能キーと表示項目
+      type: textarea
+      validation:
+        required: true

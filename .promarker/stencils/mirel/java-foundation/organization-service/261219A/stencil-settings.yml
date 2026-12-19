@@ -1,0 +1,23 @@
+# 組織設定を検索し、公開項目だけを応答用 DTO に転記する Service を生成する。
+stencil:
+  config:
+    id: /mirel/java-foundation/organization-service
+    categoryId: /mirel/java-foundation
+    categoryName: Java 共通基盤
+    serial: 261219A
+    name: 組織管理の設定照会 Service
+  dataElement:
+    - id: stem
+    - id: contract
+  dataDomain:
+    - id: stem
+      name: 出力クラスの基底名
+      type: text
+      validation:
+        required: true
+        pattern: '^[A-Z][A-Za-z0-9]{0,63}$'
+    - id: contract
+      name: 選択した検索条件・公開項目の JSON
+      type: textarea
+      validation:
+        required: true

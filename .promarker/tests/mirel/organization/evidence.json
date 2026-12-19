@@ -1,0 +1,84 @@
+{
+  "domain": {
+    "files": {
+      "dto": {
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/dto/CompanySettingsReadDto.java": "30ade9b96807e7d434df058f7406ecc2c95dfa7d244c95cc180d704de39d1910"
+      },
+      "repository": {
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/repository/CompanySettingsReadRepository.java": "7af84735888e386e5cbef6a5a8427ecc83256c31053a488c473e7b45abc8fe0f"
+      },
+      "service": {
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/service/CompanySettingsReadService.java": "23d87bf8492c71b1837801b48952145e9bc422ae673e176b1140d8d5933b17e9"
+      },
+      "chain": {
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/dto/CompanySettingsReadDto.java": "30ade9b96807e7d434df058f7406ecc2c95dfa7d244c95cc180d704de39d1910",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/repository/CompanySettingsReadRepository.java": "53db6c96d1b373b54c7beb52dc5e861fcbcc59a52cad44afa9eee5ee73348536",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/service/CompanySettingsReadService.java": "9445b0269dabfc7859995f7a03f5ee762382fb93a0926a9ddbf3a76d61f9fbb4",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/dto/OrganizationSettingsReadDto.java": "23cb9c62d521abfe0ea17dd94cebdf6b5a23286276fd23454344e47c8d7748f6",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/repository/OrganizationSettingsReadRepository.java": "7c435919b291ccae47a4817493c354019dc32c3eb8477cbd0485ff4a30697b74",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/service/OrganizationSettingsReadService.java": "3e07d1d3d0502de3fe5cb91235df316aeadd528500fe105769cd90d3249a5d0e",
+        "backend/src/main/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsQueryController.java": "d8eb7cc02bdb1402c74edd8e512f2b30d0fefec7e06c972661e64b7599469fa0",
+        "backend/src/test/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsQueryControllerReadTest.java": "6083a45e3093441a1555f8a022b35c29865b6ae4efc237ae46c8d27d27359721"
+      }
+    },
+    "rejected": 5,
+    "samples": {
+      "CompanySettingsReadDto.java": "package jp.vemi.mirel.foundation.organization.dto;\n\n\n/** Fields explicitly selected for the read response. */\npublic class CompanySettingsReadDto {\n    private String id;\n    private String organizationId;\n    private String periodCode;\n    private Integer fiscalYearStart;\n    private String currencyCode;\n    private String timezone;\n    private String locale;\n\n    public String getId() {\n        return id;\n    }\n\n    public void setId(String value) {\n        this.id = value;\n    }\n\n    public String getOrganizationId() {\n        return organizationId;\n    }\n\n    public void setOrganizationId(String value) {\n        this.organizationId = value;\n    }\n\n    public String getPeriodCode() {\n        return periodCode;\n    }\n\n    public void setPeriodCode(String value) {\n        this.periodCode = value;\n    }\n\n    public Integer getFiscalYearStart() {\n        return fiscalYearStart;\n    }\n\n    public void setFiscalYearStart(Integer value) {\n        this.fiscalYearStart = value;\n    }\n\n    public String getCurrencyCode() {\n        return currencyCode;\n    }\n\n    public void setCurrencyCode(String value) {\n        this.currencyCode = value;\n    }\n\n    public String getTimezone() {\n        return timezone;\n    }\n\n    public void setTimezone(String value) {\n        this.timezone = value;\n    }\n\n    public String getLocale() {\n        return locale;\n    }\n\n    public void setLocale(String value) {\n        this.locale = value;\n    }\n}\n",
+      "CompanySettingsReadRepository.java": "package jp.vemi.mirel.foundation.organization.repository;\n\nimport java.util.List;\nimport java.util.Optional;\nimport org.springframework.data.repository.Repository;\nimport jp.vemi.mirel.foundation.organization.model.CompanySettings;\n\npublic interface CompanySettingsReadRepository extends Repository<CompanySettings, String> {\n    List<CompanySettings> findByOrganizationId(String organizationId);\n    Optional<CompanySettings> findByOrganizationIdAndPeriodCode(String organizationId, String periodCode);\n}\n",
+      "CompanySettingsReadService.java": "package jp.vemi.mirel.foundation.organization.service;\n\nimport java.util.List;\nimport java.util.Optional;\nimport org.springframework.stereotype.Service;\nimport org.springframework.transaction.annotation.Transactional;\nimport jp.vemi.mirel.foundation.organization.dto.CompanySettingsReadDto;\nimport jp.vemi.mirel.foundation.organization.model.CompanySettings;\nimport jp.vemi.mirel.foundation.organization.repository.CompanySettingsReadRepository;\n\n@Service\n@Transactional(readOnly = true)\npublic class CompanySettingsReadService {\n    private final CompanySettingsReadRepository repository;\n\n    public CompanySettingsReadService(CompanySettingsReadRepository repository) {\n        this.repository = repository;\n    }\n\n    public List<CompanySettingsReadDto> findByOrganizationId(String organizationId) {\n        return repository.findByOrganizationId(organizationId).stream()\n                .map(this::toDto)\n                .toList();\n    }\n\n    public Optional<CompanySettingsReadDto> findByOrganizationIdAndPeriodCode(String organizationId, String periodCode) {\n        return repository.findByOrganizationIdAndPeriodCode(organizationId, periodCode)\n                .map(this::toDto);\n    }\n\n    private CompanySettingsReadDto toDto(CompanySettings entity) {\n        var dto = new CompanySettingsReadDto();\n        dto.setId(entity.getId());\n        dto.setOrganizationId(entity.getOrganizationId());\n        dto.setPeriodCode(entity.getPeriodCode());\n        dto.setFiscalYearStart(entity.getFiscalYearStart());\n        dto.setCurrencyCode(entity.getCurrencyCode());\n        dto.setTimezone(entity.getTimezone());\n        dto.setLocale(entity.getLocale());\n        return dto;\n    }\n}\n"
+    }
+  },
+  "revision": "1fe6d7884944522bec7d4d193468d14e328ad616",
+  "snapshot": "23df3a1cfc3aa0301f15f6b120a7ff4b7aa3cdca446b3ea2724d2b0f61fe4058",
+  "results": {
+    "drivers": "JUnit 9/9 passed",
+    "existing": "JUnit 6/6 passed",
+    "pair": "JUnit 4/4 passed",
+    "period": "JUnit 3/3 passed",
+    "combined": "JUnit 9/9 passed",
+    "wrongId": "JUnit 2/4 passed",
+    "wrongValue": "JUnit 3/4 passed",
+    "service": "JUnit 2/2 passed",
+    "chain": "JUnit 13/13 passed"
+  },
+  "runs": {
+    "existing": [
+      "backend/src/test/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsControllerListTest.java",
+      "backend/src/test/java/jp/vemi/mirel/foundation/web/api/organization/UserOrganizationControllerListTest.java"
+    ],
+    "pair": [
+      "backend/src/main/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsController.java",
+      "backend/src/test/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsControllerListTest.java"
+    ],
+    "period": [
+      "backend/src/main/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsController.java",
+      "backend/src/test/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsControllerPeriodTest.java"
+    ],
+    "combined": [
+      "backend/src/main/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsController.java",
+      "backend/src/test/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsControllerReadTest.java",
+      "backend/src/main/java/jp/vemi/mirel/foundation/web/api/organization/UserOrganizationController.java",
+      "backend/src/test/java/jp/vemi/mirel/foundation/web/api/organization/UserOrganizationControllerListTest.java"
+    ]
+  },
+  "samples": {
+    "OrganizationSettingsController.java": "package jp.vemi.mirel.foundation.web.api.organization;\n\nimport java.util.List;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.RequestParam;\nimport org.springframework.web.bind.annotation.GetMapping;\nimport org.springframework.web.bind.annotation.PathVariable;\nimport org.springframework.web.bind.annotation.RequestMapping;\nimport org.springframework.web.bind.annotation.RestController;\nimport jp.vemi.mirel.foundation.organization.dto.CompanySettingsDto;\nimport jp.vemi.mirel.foundation.organization.service.CompanySettingsService;\nimport jp.vemi.mirel.foundation.organization.dto.OrganizationSettingsDto;\nimport jp.vemi.mirel.foundation.organization.service.OrganizationSettingsService;\n\n@RestController\n@RequestMapping(\"/api/admin/organizations/{organizationId}/settings\")\npublic class OrganizationSettingsController {\n    private final CompanySettingsService companySettingsService;\n    private final OrganizationSettingsService organizationSettingsService;\n\n    public OrganizationSettingsController(\n            CompanySettingsService companySettingsService,\n            OrganizationSettingsService organizationSettingsService) {\n        this.companySettingsService = companySettingsService;\n        this.organizationSettingsService = organizationSettingsService;\n    }\n\n    @GetMapping(\"/company\")\n    public List<CompanySettingsDto> getCompanySettings(@PathVariable String organizationId) {\n        return companySettingsService.findByOrganizationId(organizationId);\n    }\n\n    @GetMapping\n    public List<OrganizationSettingsDto> getOrganizationSettings(@PathVariable String organizationId) {\n        return organizationSettingsService.findByOrganizationId(organizationId);\n    }\n\n    @GetMapping(\"/company/period\")\n    public ResponseEntity<CompanySettingsDto> getCompanySettingsByPeriod(\n            @PathVariable String organizationId, @RequestParam String periodCode) {\n        return companySettingsService.findByOrganizationIdAndPeriodCode(organizationId, periodCode)\n                .map(ResponseEntity::ok)\n                .orElse(ResponseEntity.notFound().build());\n    }\n}\n",
+    "UserOrganizationController.java": "package jp.vemi.mirel.foundation.web.api.organization;\n\nimport java.util.List;\nimport org.springframework.web.bind.annotation.GetMapping;\nimport org.springframework.web.bind.annotation.PathVariable;\nimport org.springframework.web.bind.annotation.RequestMapping;\nimport org.springframework.web.bind.annotation.RestController;\nimport jp.vemi.mirel.foundation.organization.dto.UserOrganizationDto;\nimport jp.vemi.mirel.foundation.organization.service.UserOrganizationService;\n\n@RestController\n@RequestMapping(\"/api/users/{userId}/organizations\")\npublic class UserOrganizationController {\n    private final UserOrganizationService userOrganizationService;\n\n    public UserOrganizationController(\n            UserOrganizationService userOrganizationService) {\n        this.userOrganizationService = userOrganizationService;\n    }\n\n    @GetMapping\n    public List<UserOrganizationDto> findByUserId(@PathVariable String userId) {\n        return userOrganizationService.findByUserId(userId);\n    }\n}\n",
+    "OrganizationSettingsControllerReadTest.java": "package jp.vemi.mirel.foundation.web.api.organization;\n\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.ValueSource;\nimport org.springframework.test.web.servlet.MockMvc;\nimport static org.mockito.Mockito.mock;\nimport static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;\nimport jp.vemi.mirel.foundation.organization.dto.CompanySettingsDto;\nimport jp.vemi.mirel.foundation.organization.service.CompanySettingsService;\nimport jp.vemi.mirel.foundation.organization.dto.OrganizationSettingsDto;\nimport jp.vemi.mirel.foundation.organization.service.OrganizationSettingsService;\n\nclass OrganizationSettingsControllerReadTest {\n    private final CompanySettingsService companySettings = mock(CompanySettingsService.class);\n    private final OrganizationSettingsService organizationSettings = mock(OrganizationSettingsService.class);\n    private final MockMvc mvc = standaloneSetup(new OrganizationSettingsController(\n            companySettings, organizationSettings)).build();\n\n    @ParameterizedTest\n    @ValueSource(booleans = {true, false})\n    void getCompanySettings(boolean empty) throws Exception {\n        ReadContract.list(mvc, \"company.list\", companySettings, CompanySettingsDto.class,\n                CompanySettingsService::findByOrganizationId, empty);\n    }\n\n    @ParameterizedTest\n    @ValueSource(booleans = {true, false})\n    void getOrganizationSettings(boolean empty) throws Exception {\n        ReadContract.list(mvc, \"organization.list\", organizationSettings, OrganizationSettingsDto.class,\n                OrganizationSettingsService::findByOrganizationId, empty);\n    }\n\n    @ParameterizedTest\n    @ValueSource(ints = {400, 404, 200})\n    void getCompanySettingsByPeriod(int status) throws Exception {\n        ReadContract.period(mvc, \"company.period\", companySettings, CompanySettingsDto.class,\n                CompanySettingsService::findByOrganizationIdAndPeriodCode, status);\n    }\n}\n",
+    "UserOrganizationControllerListTest.java": "package jp.vemi.mirel.foundation.web.api.organization;\n\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.ValueSource;\nimport org.springframework.test.web.servlet.MockMvc;\nimport static org.mockito.Mockito.mock;\nimport static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;\nimport jp.vemi.mirel.foundation.organization.dto.UserOrganizationDto;\nimport jp.vemi.mirel.foundation.organization.service.UserOrganizationService;\n\nclass UserOrganizationControllerListTest {\n    private final UserOrganizationService userOrganization = mock(UserOrganizationService.class);\n    private final MockMvc mvc = standaloneSetup(new UserOrganizationController(\n            userOrganization)).build();\n\n    @ParameterizedTest\n    @ValueSource(booleans = {true, false})\n    void findByUserId(boolean empty) throws Exception {\n        ReadContract.list(mvc, \"membership.list\", userOrganization, UserOrganizationDto.class,\n                UserOrganizationService::findByUserId, empty);\n    }\n}\n"
+  },
+  "outputs": [
+    "64d95dede819ec2228c91bbc1654ec9a39acef451c04a904c2d19e321d992dab",
+    "9e902f0b48d40e5706f4d2489ad546d59a127be2d1fdc92d542bbc56fd8a89d5",
+    "848219909a9d691e6ff59929995900ed20c6c1046e25e1bb8a9624183fbb5f48",
+    "64d95dede819ec2228c91bbc1654ec9a39acef451c04a904c2d19e321d992dab",
+    "8fe9eb0f3932621858cc32d0e944f3770320ab4d54a92ff720aecdb46c3b64ec",
+    "1bfd4741dda097348ebb12f541f529a2a176dcc10598031a1ce323b71935212c",
+    "333b91032042fceca74a8c86d7b6cea962a6e6471afd766b2dc885ce14f475b4",
+    "e2464b1cdfbad86fdbdd60bc6aa063fe6a9fc2a9c4b06703aac108ba7f247273",
+    "49777022c895e57e78d36b3fd9612548159e0eb270007e6ec6a685987806f524",
+    "9e902f0b48d40e5706f4d2489ad546d59a127be2d1fdc92d542bbc56fd8a89d5"
+  ],
+  "passes": 2,
+  "rejected": 7
+}

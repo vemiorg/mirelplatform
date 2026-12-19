@@ -1,0 +1,19 @@
+{
+  "revision": "1fe6d7884944522bec7d4d193468d14e328ad616",
+  "snapshot": "359acdb0396fd89c1a969d3b240cce9bcaf8b1cd2ab3d702ca57cbf094032884",
+  "results": "JUnit 5/5 passed",
+  "rejected": 7,
+  "passes": 2,
+  "files": [
+    "apps/mste/application/feature/GenerationFeatures.java",
+    "apps/mste/application/feature/EditorFeatures.java"
+  ],
+  "samples": {
+    "GenerationFeatures.java": "package jp.vemi.mirel.apps.mste.application.feature;\n\nimport jp.vemi.mirel.foundation.featureflag.service.FeatureVisibilityService;\nimport org.springframework.stereotype.Component;\n\n@Component\npublic class GenerationFeatures {\n    private static final String APPLICATION_ID = \"promarker\";\n    private final FeatureVisibilityService visibility;\n\n    public GenerationFeatures(FeatureVisibilityService visibility) {\n        this.visibility = visibility;\n    }\n\n    public record View(boolean basic, boolean multipleFiles) {}\n\n    public View current() {\n        var keys = visibility.visibleKeys(APPLICATION_ID);\n        return new View(\n                keys.contains(\"promarker.basic_generation\"),\n                keys.contains(\"promarker.multi_file_generation\"));\n    }\n}\n",
+    "EditorFeatures.java": "package jp.vemi.mirel.apps.mste.application.feature;\n\nimport jp.vemi.mirel.foundation.featureflag.service.FeatureVisibilityService;\nimport org.springframework.stereotype.Component;\n\n@Component\npublic class EditorFeatures {\n    private static final String APPLICATION_ID = \"promarker\";\n    private final FeatureVisibilityService visibility;\n\n    public EditorFeatures(FeatureVisibilityService visibility) {\n        this.visibility = visibility;\n    }\n\n    public record View(boolean editor, boolean upload) {}\n\n    public View current() {\n        var keys = visibility.visibleKeys(APPLICATION_ID);\n        return new View(\n                keys.contains(\"promarker.stencil_editor\"),\n                keys.contains(\"promarker.custom_stencil_upload\"));\n    }\n}\n"
+  },
+  "hashes": [
+    "72153c4c154d7426190a2484290b0853ab2983d0194d05f6385e0c07bc0ddc55",
+    "748c00424ef70c710501cae0c2ebee10948b353bbd1753f792603d4ffb688cb4"
+  ]
+}

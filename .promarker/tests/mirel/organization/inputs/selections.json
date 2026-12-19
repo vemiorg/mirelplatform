@@ -1,0 +1,69 @@
+{
+  "serial": "261219A",
+  "extra": [
+    {
+      "id": "company.period",
+      "owner": "OrganizationSettings",
+      "argument": "organizationId",
+      "type": "CompanySettings",
+      "action": "getCompanySettingsByPeriod",
+      "method": "findByOrganizationIdAndPeriodCode",
+      "suffix": "/company/period"
+    }
+  ],
+  "runs": [
+    {
+      "id": "existing",
+      "ids": [
+        "company.list",
+        "organization.list",
+        "membership.list"
+      ],
+      "parts": [
+        "test"
+      ],
+      "access": "isolated",
+      "tests": 6
+    },
+    {
+      "id": "pair",
+      "ids": [
+        "company.list",
+        "organization.list"
+      ],
+      "parts": [
+        "api",
+        "test"
+      ],
+      "access": "isolated",
+      "tests": 4
+    },
+    {
+      "id": "period",
+      "ids": [
+        "company.period"
+      ],
+      "parts": [
+        "api",
+        "test"
+      ],
+      "access": "isolated",
+      "tests": 3
+    },
+    {
+      "id": "combined",
+      "ids": [
+        "company.list",
+        "organization.list",
+        "company.period",
+        "membership.list"
+      ],
+      "parts": [
+        "api",
+        "test"
+      ],
+      "access": "isolated",
+      "tests": 9
+    }
+  ]
+}

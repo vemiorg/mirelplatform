@@ -1,0 +1,223 @@
+{
+  "revision": "1fe6d7884944522bec7d4d193468d14e328ad616",
+  "headline": "ID で絞る一覧 API と、その HTTP 試験を別々に作る",
+  "lead": "組織管理の3操作を、既存の2つの Controller に合わせてまとめる。まずは HTTP 試験を単独で作り、新規 API のときだけ Controller を組み合わせる。Service と DTO は既存の型を使う。",
+  "history": [
+    {
+      "title": "ユーザー所属",
+      "sha": "0f973d98adbc5b75b4c5154cca48da3f934568e1",
+      "base": "cfc2835dda360eba857bc19b2cdd5e35cb9d9807",
+      "A": [
+        "backend/src/main/java/jp/vemi/mirel/foundation/web/api/organization/UserOrganizationController.java",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/service/UserOrganizationService.java",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/dto/UserOrganizationDto.java",
+        "apps/frontend-v3/src/features/organization/api.ts"
+      ],
+      "note": "所属一覧と割り当ては同じ Controller。GET は userId を渡して配列を返す。POST は別の入力と副作用を持つ。"
+    },
+    {
+      "title": "会社設定・組織設定",
+      "sha": "329a40e5be31d74baa8a5674e78e42a97e604933",
+      "base": "e5b7b44f7d0812b0431092db849747bd9aa03f02",
+      "A": [
+        "backend/src/main/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationSettingsController.java",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/service/CompanySettingsService.java",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/dto/CompanySettingsDto.java",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/service/OrganizationSettingsService.java",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/dto/OrganizationSettingsDto.java"
+      ],
+      "M": [
+        "apps/frontend-v3/src/features/organization/api.ts",
+        "apps/frontend-v3/src/features/organization/types.ts",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/service/UserOrganizationService.java",
+        "backend/src/main/java/jp/vemi/mirel/foundation/organization/dto/UserOrganizationDto.java"
+      ],
+      "note": "1つの Controller が2つの Service を呼び分ける。既存の所属 Service・DTO と共有の api.ts も更新。操作ごとにファイルを作り直すと他の変更が消える。"
+    },
+    {
+      "title": "Mira Playground",
+      "sha": "9675fa99f0f04a7027a687a010aabb0b538578fd",
+      "base": "ffa61685be28c4bf731822c78484630697d19cc1",
+      "A": [
+        "backend/src/main/java/jp/vemi/mirel/apps/mira/application/controller/admin/MiraPlaygroundController.java",
+        "backend/src/main/java/jp/vemi/mirel/apps/mira/application/controller/admin/MiraDebuggerController.java",
+        "backend/src/main/java/jp/vemi/mirel/apps/mira/domain/service/MiraDebuggerService.java",
+        "apps/frontend-v3/src/features/mira/components/pages/MiraPlaygroundPage.tsx",
+        "apps/frontend-v3/src/features/mira/components/parts/playground/PlaygroundIndexDebuggerPanel.tsx"
+      ],
+      "M": [
+        "backend/src/main/java/jp/vemi/mirel/apps/mira/domain/service/MiraChatService.java",
+        "apps/frontend-v3/src/app/router.config.tsx"
+      ],
+      "note": "画面本体は設定取得とチャット、子パネルはデバッガー API を呼ぶ。既存のチャット処理と新規デバッガーが同居し、画面数から Service 数を決められない。"
+    }
+  ],
+  "owners": [
+    {
+      "id": "OrganizationSettings",
+      "base": "/api/admin/organizations/{organizationId}/settings"
+    },
+    {
+      "id": "UserOrganization",
+      "base": "/api/users/{userId}/organizations"
+    }
+  ],
+  "operations": [
+    {
+      "id": "company.list",
+      "label": "会社設定",
+      "owner": "OrganizationSettings",
+      "suffix": "/company",
+      "argument": "organizationId",
+      "type": "CompanySettings",
+      "method": "findByOrganizationId",
+      "action": "getCompanySettings",
+      "field": "currencyCode",
+      "client": "getCompanySettings"
+    },
+    {
+      "id": "organization.list",
+      "label": "組織設定",
+      "owner": "OrganizationSettings",
+      "suffix": "",
+      "argument": "organizationId",
+      "type": "OrganizationSettings",
+      "method": "findByOrganizationId",
+      "action": "getOrganizationSettings",
+      "field": "maxMemberCount",
+      "client": "getOrganizationSettings"
+    },
+    {
+      "id": "membership.list",
+      "label": "ユーザー所属",
+      "owner": "UserOrganization",
+      "suffix": "",
+      "argument": "userId",
+      "type": "UserOrganization",
+      "method": "findByUserId",
+      "action": "findByUserId",
+      "field": "jobTitle",
+      "client": "getUserOrganizations"
+    }
+  ],
+  "scenarios": [
+    {
+      "title": "既存に試験を追加",
+      "ids": [
+        "company.list",
+        "organization.list",
+        "membership.list"
+      ],
+      "parts": [
+        "test"
+      ],
+      "mode": "fixed",
+      "access": "isolated",
+      "expected": 2,
+      "note": "既存の2クラスに対し、試験だけを別ファイルで所有。Service を差し替え、Spring MVC 単体で URL・引数・JSON を検証する。実際の認可や DB 接続は試験範囲外。"
+    },
+    {
+      "title": "新規に2操作を追加",
+      "ids": [
+        "company.list",
+        "organization.list"
+      ],
+      "parts": [
+        "api",
+        "test"
+      ],
+      "mode": "simulation",
+      "access": "fixture",
+      "expected": 2,
+      "note": "仮想例。Service と DTO を用意し、設定 Controller のみ未作成と仮定。隔離試験用の権限条件を置く。既存版に含まれる期間指定や更新系は含めない。"
+    },
+    {
+      "title": "既存に同名で追加",
+      "ids": [
+        "company.list",
+        "organization.list"
+      ],
+      "parts": [
+        "api",
+        "test"
+      ],
+      "mode": "fixed",
+      "access": "fixture",
+      "expected": 0,
+      "reason": "既存パス",
+      "note": "同じ計画を調査版に戻すと Controller が衝突する。試験だけの部分適用も止め、既存 API への追加は別の選択として扱う。"
+    },
+    {
+      "title": "権限が未決",
+      "ids": [
+        "membership.list"
+      ],
+      "parts": [
+        "api"
+      ],
+      "mode": "simulation",
+      "access": "pending",
+      "expected": 0,
+      "reason": "権限未決",
+      "note": "仮想例。所属 Controller が未作成でも、誰がどの利用者の所属を照会できるか決まるまで保留。URL からアクセス範囲を推定しない。"
+    }
+  ],
+  "comparison": [
+    [
+      "HTTP 試験",
+      "第1候補",
+      "3操作で同じ GET・引数・配列の検査。既存の画面向け試験は HTTP の対応付けを通らない。",
+      "Controller ごとに試験を1つ。空配列と値の異なる2件を比較し、渡した ID も照合。",
+      "N01",
+      "T01",
+      "T02"
+    ],
+    [
+      "Controller",
+      "第2候補",
+      "同じ3操作で Service への委譲が反復。複数の操作が1ファイルを共有する。",
+      "新規クラスだけ。パス・権限・DTO の公開項目を決め、同じ試験に通す。既存への追記は個別にレビュー。",
+      "R01",
+      "R03",
+      "R05"
+    ],
+    [
+      "Service・DTO",
+      "既存を利用",
+      "設定は組織 ID、所属は利用者 ID で検索。DTO の組み立てや所属先の解決は共通化していない。",
+      "新しい業務判定が必要なら、検索範囲・例外・期待値を別の業務試験で定義してから部品を切り出す。",
+      "B01",
+      "B03"
+    ],
+    [
+      "Web クライアント",
+      "個別に追記",
+      "組織管理は共有の api.ts に集約。Mira の画面は共通の apiClient を直接利用する。",
+      "既存の型と URL を再利用。呼び出し元が決まり、独立ファイルを所有できるときに再評価。",
+      "F02",
+      "R02"
+    ],
+    [
+      "画面・ルート",
+      "見送り",
+      "所属・設定の3関数は調査版のフロント内で定義以外の名前参照が見当たらない。Mira は1画面から複数 API を使う。",
+      "一覧の行、空表示、権限別操作の実例が揃うまで画面構成を固定しない。ルーターの編集は手動。",
+      "U01",
+      "P01"
+    ]
+  ],
+  "trial": "空配列と2件の応答を各1回、3操作で計6例。会社設定なら ID が org-01 のときに currencyCode が JPY、USD の順で返る例を置く。2件目を JPY に変えるか、別の ID を Service に渡すと試験が落ちること。新規の設定2操作でも同じ4例を通す。",
+  "decision": "まず試験で共通の判定を手書きし、台帳の行を増やすだけで済むなら試験ステンシルは見送る。型ごとの依存の組み立てやメソッド呼び出しが繰り返し残る部分だけを生成する。Controller は機能担当者が閲覧範囲と返却項目を決め、基盤担当者が認可・テナント境界を結合試験するまで公開対象に含めない。",
+  "common": [
+    "apps/frontend-v3/src/lib/api/client.ts",
+    "backend/src/main/java/jp/vemi/mirel/WebSecurityConfig.java",
+    "backend/src/test/java/jp/vemi/mirel/foundation/web/api/admin/controller/AdminFeatureFlagControllerTest.java"
+  ],
+  "commonNote": "Web は共通クライアントが /mapi を補う。Spring MVC の単体試験では Controller の /api から始める。認証設定は環境で変わるため、単体試験の成功だけでは公開できない。",
+  "lookup": {
+    "title": "単件照会の次候補　会社設定を期間で引く",
+    "observation": "組織設定には GET /period があり、組織 ID と期間コードに一致する設定を1件返す。該当なしは 404。会社設定の Service にも同じ2項目で検索するメソッドがあるが、この Controller に会社設定の期間指定 GET はない。",
+    "proposal": "利用部門に期間別の参照需要がある場合、既存 Controller に GET /company/period を追加する案。会社設定の Service と DTO を再利用し、既存クラスへの追記は手作業にする。画面は利用者と表示項目が決まってから検討する。",
+    "cases": "単件照会では、期間コードの欠落、該当なし、1件の応答を分ける。既存の組織設定と同じ契約を選ぶ場合の期待値は 400・404・200。一覧の空配列を判定する部品は適用しない。"
+  }
+}

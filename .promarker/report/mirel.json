@@ -1,0 +1,2183 @@
+{
+  "featureAddition": true,
+  "organizationTrial": true,
+  "targetArchitecture": true,
+  "maintenanceGate": true,
+  "project": "mirelplatform",
+  "revision": "1fe6d7884944522bec7d4d193468d14e328ad616",
+  "date": "2026-12-19",
+  "url": "https://github.com/vemiorg/mirelplatform",
+  "summary": "読取 API の契約試験で、通知の 0 件、モデル詳細の項目 ID、モデル一覧の 2 件目までを検証。正常な空配列と欠落の違いは、画面への変換前に判定する必要があります。",
+  "decision": "画面の読取契約は共通判定と台帳で再利用。組織管理では Controller と HTTP 試験を個別に生成し、4構成の延べ22例が通りました。",
+  "impact": "Studio の 2 画面で合成データによる描画エラーを再現しました。実利用への影響と改修時期は Studio 側の課題に記録しています。",
+  "scope": "指定版で実装経路と参照関係を静的に調べました。お知らせ・Studio の応答は合成データで検証し、Mira・Studio の選定試験15件と適用ツールの15件が成功しました。全機能の妥当性、実データの画面操作、本番稼働と DB の分離は未評価です。",
+  "webRoot": "apps/frontend-v3/src/",
+  "webAliases": {
+    "@mirel/ui": "packages/ui/src/index.ts"
+  },
+  "inventorySubtrees": {
+    "apps/frontend-v3/src/features/": "Web / "
+  },
+  "inventoryGroups": {
+    "backend/src/main/java/jp/vemi/mirel/apps/announcement/": "アプリ / announcement",
+    "backend/src/main/java/jp/vemi/mirel/apps/auth/": "アプリ / auth",
+    "backend/src/main/java/jp/vemi/mirel/apps/mira/": "アプリ / mira",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/": "アプリ / selenade",
+    "backend/src/main/java/jp/vemi/mirel/apps/studio/": "アプリ / studio",
+    "backend/src/main/java/jp/vemi/mirel/apps/mste/": "アプリ / mste",
+    "backend/src/main/java/jp/vemi/mirel/foundation/": "基盤 / foundation",
+    "backend/src/main/java/jp/vemi/mirel/security/": "基盤 / security",
+    "backend/src/main/java/jp/vemi/framework/": "基盤 / framework",
+    "backend/src/main/java/jp/vemi/extension/": "基盤 / extension",
+    "backend/src/main/java/jp/vemi/ste/": "基盤 / ste",
+    "backend/src/main/java/jp/vemi/": "起動・設定など",
+    "backend/src/test/java/": "Java 試験配下 / src/test",
+    "backend/test/java/": "Java 試験配下 / test",
+    "backend/src/test/resources/": "試験リソース",
+    "backend/src/main/resources/": "設定・リソース",
+    "backend/src/main/resources/promarker/": "同梱ステンシル",
+    "backend/src/main/resources/db/": "DB 移行・データ",
+    "backend/src/main/resources/prompts/": "プロンプト",
+    "packages/e2e/": "E2E",
+    "packages/ui/": "UI パッケージ",
+    "apps/frontend-v3/": "Web 共通・設定",
+    "tools/mcp/": "MCP ツール",
+    "tools/promarker-workspace/": "ワークスペース",
+    "scripts/": "ビルド・運用",
+    "gradle/": "Gradle",
+    "docs/": "資料",
+    ".github/": "GitHub"
+  },
+  "inventoryNote": "Java 645 件のうち本体は 557 件。Gradle の試験ソースは backend/src/test/java の 84 件です。別配置の backend/test/java にある 4 件は対象外です。",
+  "areas": [
+    {
+      "name": "サーバー",
+      "paths": [
+        "backend/"
+      ]
+    },
+    {
+      "name": "Web アプリ",
+      "paths": [
+        "apps/frontend-v3/"
+      ]
+    },
+    {
+      "name": "共通 UI",
+      "paths": [
+        "packages/ui/"
+      ]
+    },
+    {
+      "name": "E2E",
+      "paths": [
+        "packages/e2e/"
+      ]
+    },
+    {
+      "name": "利用ツール",
+      "paths": [
+        "tools/"
+      ]
+    },
+    {
+      "name": "ビルド",
+      "paths": [
+        "scripts/",
+        "gradle/"
+      ]
+    },
+    {
+      "name": "資料・CI",
+      "paths": [
+        "docs/",
+        ".github/"
+      ]
+    },
+    {
+      "name": "その他・開発環境",
+      "paths": []
+    }
+  ],
+  "diagram": [
+    {
+      "name": "お知らせ",
+      "pattern": "共有",
+      "columns": [
+        [
+          {
+            "title": "通知ベル",
+            "detail": "NotificationPopover",
+            "source": "pop"
+          },
+          {
+            "title": "管理画面",
+            "detail": "AnnouncementEditPage",
+            "source": "edit"
+          }
+        ],
+        [
+          {
+            "title": "未読件数",
+            "detail": "getUnreadCount",
+            "source": "user"
+          },
+          {
+            "title": "配信内容・対象",
+            "detail": "get + getTargets",
+            "source": "admin"
+          }
+        ],
+        [
+          {
+            "title": "共通 Service",
+            "detail": "AnnouncementService",
+            "source": "notice"
+          }
+        ],
+        [
+          {
+            "title": "未読数",
+            "detail": "配信対象の未読のみ",
+            "source": "notice"
+          },
+          {
+            "title": "管理用の詳細",
+            "detail": "本体 ＋ 配信対象",
+            "source": "admin"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "Studio",
+      "pattern": "集約",
+      "columns": [
+        [
+          {
+            "title": "データブラウザ",
+            "detail": "listModel",
+            "source": "browser"
+          }
+        ],
+        [
+          {
+            "title": "モデル詳細",
+            "detail": "ModelService.getModel",
+            "source": "model"
+          }
+        ],
+        [
+          {
+            "title": "ヘッダー・項目",
+            "detail": "StuModelService",
+            "source": "header"
+          },
+          {
+            "title": "フロー",
+            "detail": "FlowManageService",
+            "source": "flow"
+          }
+        ],
+        [
+          {
+            "title": "1つの応答に集約",
+            "detail": "header / fields / flows",
+            "source": "modelCtrl"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "ProMarker",
+      "pattern": "経路別",
+      "columns": [
+        [
+          {
+            "title": "Web",
+            "detail": "useGenerate",
+            "source": "genHook"
+          },
+          {
+            "title": "MCP",
+            "detail": "promarker_generate",
+            "source": "published"
+          }
+        ],
+        [
+          {
+            "title": "生成 API",
+            "detail": "ApiController.generate",
+            "source": "genCtrl"
+          },
+          {
+            "title": "実行権限の判定",
+            "detail": "McpGateway",
+            "source": "gateway"
+          }
+        ],
+        [
+          {
+            "title": "生成・台帳は任意",
+            "detail": "GenerateServiceImp",
+            "source": "genSvc"
+          },
+          {
+            "title": "公開版の解決・生成",
+            "detail": "PublishedStencils",
+            "source": "published"
+          }
+        ],
+        [
+          {
+            "title": "ファイル ID → ZIP",
+            "detail": "プレビューと保存",
+            "source": "genView"
+          },
+          {
+            "title": "ZIP ＋ ファイル一覧",
+            "detail": "archiveBase64",
+            "source": "archive"
+          }
+        ]
+      ]
+    }
+  ],
+  "mapNote": "お知らせは2つの入口が1つの処理を共有し、Studio は1つの要求から複数の取得先へ分かれます。ProMarker の Web と MCP は同じステンシルでも入力と受け渡し方法が異なります。",
+  "java": {
+    "src": "backend/src/main/java/",
+    "tests": "backend/src/test/java/",
+    "apps": "jp/vemi/mirel/apps/",
+    "features": "apps/frontend-v3/src/features/",
+    "references": {
+      "base": "jp.vemi.",
+      "prefixes": [
+        "mirel.foundation",
+        "framework",
+        "ste",
+        "mirel.security",
+        "extension"
+      ],
+      "reverse": "mirel.foundation"
+    }
+  },
+  "examples": [
+    {
+      "name": "お知らせ",
+      "flow": "対象外の既読は未読数に影響しない",
+      "fact": "公開中の2件のうち、読めるのは1件だけ。対象外を既読にしたときも未読数は1のままです。対象内を既読にすると0になります。",
+      "result": "テナント・利用者・ロールの3条件で再現。単純に既読総数を引くと、3条件すべてで試験が失敗しました。",
+      "takeaway": "共通化できるのは対象内外を切り替える試験の組み立て。配信先未指定時の扱いは、お知らせ固有の判断です。",
+      "related": [
+        "P01",
+        "R01",
+        "R04",
+        "F03"
+      ],
+      "sources": [
+        "user",
+        "notice",
+        "query",
+        "home"
+      ]
+    },
+    {
+      "name": "Studio",
+      "flow": "サーバーが返す fields と画面が読む modelers",
+      "fact": "現行のデータブラウザとエンティティ編集は modelerApi.listModel を通ります。モデル詳細 API は header・fields・flows を data にまとめ、クライアントは項目名を変えずに渡します。",
+      "result": "合成応答を実際のクライアントと 2 画面に渡すと、0 件・1 件とも描画に失敗しました。配列名だけを変えた試験では、項目 ID が空欄になりました。",
+      "takeaway": "配列の有無に加えて、各項目の pk.fieldId と画面が読む fieldId の対応が必要です。",
+      "related": [
+        "R02",
+        "B01",
+        "F02"
+      ],
+      "sources": [
+        "routes",
+        "modelCtrl",
+        "calls",
+        "browser",
+        "entity",
+        "recordGrid",
+        "fieldType",
+        "fieldKey"
+      ]
+    },
+    {
+      "name": "ProMarker",
+      "flow": "同じ4ファイルでも、生成と受け渡しは別の経路",
+      "fact": "Web はファイル ID を ZIP に交換します。MCP は公開版の利用条件を満たす場合に ZIP と明細を直接返します。Web のファイル入力を MCP にそのまま渡すことはできません。",
+      "result": "既存の StencilArchiveTest で同梱例1版の生成結果を照合し、Web エンジンと MCP で展開後の4ファイルのパスと内容が一致しました。",
+      "takeaway": "共通の期待値は展開後のパスと内容。ZIP のバイト列、認可、入力の制約は経路ごとに扱います。",
+      "related": [
+        "P02",
+        "R03",
+        "R05",
+        "F01"
+      ],
+      "sources": [
+        "genHook",
+        "genSvc",
+        "published",
+        "archive",
+        "zipTest"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "共通基盤",
+      "summary": "既存の仕組みに任せる処理と、アプリで決める処理"
+    },
+    {
+      "name": "対象と互換性",
+      "summary": "対象の決め方と出力先の所有者"
+    },
+    {
+      "name": "サーバー",
+      "summary": "何を再利用し、どこで処理を分けるか"
+    },
+    {
+      "name": "画面と共通 UI",
+      "summary": "表示や操作の責務をどこに置くか"
+    },
+    {
+      "name": "配置・依存・試験",
+      "summary": "新しいファイルを置く前に決めること"
+    }
+  ],
+  "sources": {
+    "user": "backend/src/main/java/jp/vemi/mirel/apps/announcement/controller/AnnouncementController.java",
+    "admin": "backend/src/main/java/jp/vemi/mirel/apps/announcement/controller/AnnouncementAdminController.java",
+    "notice": "backend/src/main/java/jp/vemi/mirel/apps/announcement/domain/service/AnnouncementService.java",
+    "model": "backend/src/main/java/jp/vemi/mirel/apps/studio/domain/service/ModelService.java",
+    "data": "backend/src/main/java/jp/vemi/mirel/apps/studio/application/controller/DataController.java",
+    "generate": "backend/src/main/java/jp/vemi/mirel/apps/mste/domain/api/GenerateApi.java",
+    "published": "backend/src/main/java/jp/vemi/mirel/apps/mste/mcp/PublishedStencils.java",
+    "guide": ".github/copilot-instructions.md",
+    "server": ".github/copilot/backend.md",
+    "front": ".github/copilot/frontend.md",
+    "ui": ".github/copilot/ui-package.md",
+    "security": "backend/src/main/java/jp/vemi/mirel/WebSecurityConfig.java",
+    "otp": "backend/src/main/java/jp/vemi/mirel/apps/auth/api/OtpController.java",
+    "context": "backend/src/main/java/jp/vemi/mirel/foundation/context/ExecutionContextFilter.java",
+    "mira": "backend/src/main/java/jp/vemi/mirel/apps/mira/application/controller/MiraStreamController.java",
+    "selenade": "backend/src/main/java/jp/vemi/mirel/apps/selenade/application/controller/SelenadeApiController.java",
+    "apply": "tools/promarker-workspace/README.md",
+    "jdbc": "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpJdbcGrants.java",
+    "routes": "apps/frontend-v3/src/app/router.config.tsx",
+    "client": "apps/frontend-v3/src/lib/api/client.ts",
+    "vite": "apps/frontend-v3/vite.config.ts",
+    "store": "apps/frontend-v3/src/features/studio/stores/useFlowDesignerStore.ts",
+    "authstore": "apps/frontend-v3/src/stores/authStore.ts",
+    "exports": "packages/ui/src/index.ts",
+    "uiName": "packages/ui/package.json",
+    "ci": ".github/workflows/ci-ui-package.yml",
+    "gradle": "backend/build.gradle",
+    "ciDb": "backend/src/main/resources/config/application-ci.yml",
+    "devDb": "backend/src/main/resources/config/application-dev.yml",
+    "legacy": "backend/test/java/jp/vemi/ste/domain/engine/command/ListResourceCommandTest.java",
+    "binary": "backend/src/test/java/jp/vemi/mirel/apps/mira/domain/model/ReDoSCheck.class",
+    "api": "apps/frontend-v3/src/lib/api/announcement.ts",
+    "pop": "apps/frontend-v3/src/components/header/NotificationPopover.tsx",
+    "edit": "apps/frontend-v3/src/features/admin/pages/AnnouncementEditPage.tsx",
+    "home": "apps/frontend-v3/src/features/home/components/NotificationList.tsx",
+    "query": "backend/src/main/java/jp/vemi/mirel/apps/announcement/domain/repository/AnnouncementRepository.java",
+    "calls": "apps/frontend-v3/src/features/studio/modeler/api/modelerApi.ts",
+    "browser": "apps/frontend-v3/src/features/studio/data/pages/DataBrowserPage.tsx",
+    "entity": "apps/frontend-v3/src/features/studio/modeler/pages/EntityEditPage.tsx",
+    "modelCtrl": "backend/src/main/java/jp/vemi/mirel/apps/studio/application/controller/ModelController.java",
+    "header": "backend/src/main/java/jp/vemi/mirel/apps/studio/modeler/domain/service/StuModelService.java",
+    "flow": "backend/src/main/java/jp/vemi/mirel/apps/studio/domain/service/FlowManageService.java",
+    "wrap": "backend/src/main/java/jp/vemi/mirel/foundation/web/api/dto/ApiResponse.java",
+    "mcpcfg": "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpConfiguration.java",
+    "gateway": "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpGateway.java",
+    "archive": "backend/src/main/java/jp/vemi/mirel/apps/mste/mcp/StencilArchive.java",
+    "genHook": "apps/frontend-v3/src/features/promarker/hooks/useGenerate.ts",
+    "genPage": "apps/frontend-v3/src/features/promarker/pages/ProMarkerPage.tsx",
+    "genView": "apps/frontend-v3/src/features/promarker/components/GeneratedFiles.tsx",
+    "genSvc": "backend/src/main/java/jp/vemi/mirel/apps/mste/domain/service/GenerateServiceImp.java",
+    "button": "packages/ui/src/components/Button.tsx",
+    "applyTool": "tools/promarker-workspace/workspace.py",
+    "applyTest": "tools/promarker-workspace/test_workspace.py",
+    "zipTest": "backend/src/test/java/jp/vemi/mirel/apps/mste/mcp/StencilArchiveTest.java",
+    "gateTest": "backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpGatewayTest.java",
+    "def": "backend/src/main/java/jp/vemi/mirel/apps/studio/modeler/domain/entity/StuModelHeader.java",
+    "genCtrl": "backend/src/main/java/jp/vemi/mirel/apps/mste/application/controller/ApiController.java",
+    "boot": "backend/src/main/java/jp/vemi/mirel/MiplaApplication.java",
+    "webRoot": "apps/frontend-v3/src/App.tsx",
+    "layout": "apps/frontend-v3/src/layouts/RootLayout.tsx",
+    "nav": "apps/frontend-v3/src/app/navigation.schema.ts",
+    "menuApi": "apps/frontend-v3/src/lib/api/menu.ts",
+    "menu": "backend/src/main/java/jp/vemi/mirel/foundation/menu/controller/MenuController.java",
+    "menuLogic": "backend/src/main/java/jp/vemi/mirel/foundation/menu/service/MenuService.java",
+    "flagCtrl": "backend/src/main/java/jp/vemi/mirel/foundation/web/api/feature/controller/FeatureController.java",
+    "flag": "backend/src/main/java/jp/vemi/mirel/foundation/web/api/admin/service/FeatureFlagService.java",
+    "lic": "backend/src/main/java/jp/vemi/mirel/foundation/security/license/LicenseCheckAspect.java",
+    "roleCtx": "backend/src/main/java/jp/vemi/mirel/foundation/context/ExecutionContext.java",
+    "thread": "backend/src/main/java/jp/vemi/mirel/foundation/feature/TenantContext.java",
+    "org": "backend/src/main/java/jp/vemi/mirel/foundation/web/api/organization/OrganizationController.java",
+    "approval": "backend/src/main/java/jp/vemi/mirel/foundation/organization/service/ApprovalRouteResolver.java",
+    "tenantAdmin": "backend/src/main/java/jp/vemi/mirel/foundation/web/api/admin/controller/AdminTenantController.java",
+    "rate": "backend/src/main/java/jp/vemi/mirel/foundation/service/RateLimitService.java",
+    "otpSvc": "backend/src/main/java/jp/vemi/mirel/foundation/service/OtpService.java",
+    "smtp": "backend/src/main/java/jp/vemi/mirel/foundation/service/impl/SmtpEmailServiceImpl.java",
+    "azMail": "backend/src/main/java/jp/vemi/mirel/foundation/service/impl/AzureEmailServiceImpl.java",
+    "exception": "backend/src/main/java/jp/vemi/mirel/foundation/web/exception/GlobalExceptionHandler.java",
+    "selenadeContract": "backend/src/main/java/jp/vemi/mirel/apps/selenade/domain/api/SelenadeApi.java",
+    "msteContract": "backend/src/main/java/jp/vemi/mirel/apps/mste/domain/api/MsteApi.java",
+    "storeFile": "backend/src/main/java/jp/vemi/mirel/foundation/feature/files/service/FileRegisterServiceImpl.java",
+    "getFile": "backend/src/main/java/jp/vemi/mirel/foundation/web/api/DownloadController.java",
+    "storage": "backend/src/main/java/jp/vemi/framework/storage/StorageAutoConfiguration.java",
+    "aiProvider": "backend/src/main/java/jp/vemi/mirel/apps/mira/infrastructure/ai/AiProviderClient.java",
+    "miraCtx": "backend/src/main/java/jp/vemi/mirel/apps/mira/domain/service/MiraTenantContextManager.java",
+    "mcpEntry": "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpConfiguration.java",
+    "threadRestore": "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpGateway.java",
+    "testConfig": "backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpConfigurationTest.java",
+    "testStorage": "backend/src/test/java/jp/vemi/mirel/foundation/feature/files/service/FileRegisterServiceImplTest.java",
+    "testOtp": "backend/src/test/java/jp/vemi/mirel/foundation/service/OtpServiceTest.java",
+    "testFlag": "backend/src/test/java/jp/vemi/mirel/foundation/web/api/admin/service/FeatureFlagServiceTest.java",
+    "ctxResolve": "backend/src/main/java/jp/vemi/mirel/foundation/context/ExecutionContextFilter.java",
+    "cfg": "backend/src/main/resources/config/application.yml",
+    "validationCall": "backend/src/main/java/jp/vemi/mirel/apps/mste/domain/service/GenerateServiceImp.java",
+    "engineValidation": "backend/src/main/java/jp/vemi/ste/domain/engine/TemplateEngineProcessor.java",
+    "authRegistration": "backend/src/main/java/jp/vemi/mirel/WebSecurityConfig.java",
+    "authResolver": "backend/src/main/java/jp/vemi/mirel/security/CookieOrHeaderBearerTokenResolver.java",
+    "actionCall": "backend/src/main/java/jp/vemi/mirel/apps/selenade/domain/service/RunTestServiceImp.java",
+    "actionParser": "backend/src/main/java/jp/vemi/extension/function_resolver/main/FunctionResolver.java",
+    "landing": "backend/src/main/java/jp/vemi/mirel/foundation/web/controller/HomeController.java",
+    "indexView": "backend/src/main/java/jp/vemi/mirel/foundation/web/controller/IndexController.java",
+    "authEndpoint": "backend/src/main/java/jp/vemi/mirel/apps/auth/api/OtpController.java",
+    "streamHook": "apps/frontend-v3/src/hooks/useMiraChatStream.ts",
+    "genInterface": "backend/src/main/java/jp/vemi/mirel/apps/mste/domain/service/GenerateService.java",
+    "genType": "backend/src/main/java/jp/vemi/mirel/apps/mste/domain/service/GenerateServiceImp.java",
+    "mcpRegister": "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpConfiguration.java",
+    "permissionTest": "backend/src/test/java/jp/vemi/mirel/foundation/mcp/McpBrowserTest.java",
+    "rateTest": "backend/src/test/java/jp/vemi/mirel/apps/mira/domain/service/MiraRateLimitServiceTest.java",
+    "rerankTest": "backend/src/test/java/jp/vemi/mirel/apps/mira/domain/service/RerankerServiceTest.java",
+    "rerank": "backend/src/main/java/jp/vemi/mirel/apps/mira/domain/service/RerankerService.java",
+    "schemaTest": "backend/src/test/java/jp/vemi/mirel/apps/studio/domain/service/SchemaManageServiceTest.java",
+    "csvTest": "backend/src/test/java/jp/vemi/mirel/apps/studio/domain/service/DynamicEntityServiceCsvTest.java",
+    "playwright": "packages/e2e/playwright.config.ts",
+    "skipSpec": "packages/e2e/tests/specs/promarker-v3/homepage-layout.spec.ts",
+    "buttonTest": "packages/ui/src/components/__tests__/Button.test.tsx",
+    "uiAlias": "apps/frontend-v3/tsconfig.app.json",
+    "prBuild": ".github/workflows/pr-build-verify.yml",
+    "buildScript": "scripts/build-backend.sh",
+    "recordGrid": "apps/frontend-v3/src/features/studio/modeler/components/RecordGrid.tsx",
+    "fieldType": "apps/frontend-v3/src/features/studio/modeler/types/modeler.ts",
+    "fieldKey": "backend/src/main/java/jp/vemi/mirel/apps/studio/modeler/domain/entity/StuModel.java",
+    "choiceList": "backend/src/main/java/jp/vemi/mirel/apps/studio/application/controller/ModelController.java",
+    "choiceAdapter": "apps/frontend-v3/src/features/studio/modeler/api/modelerApi.ts",
+    "choiceSelector": "apps/frontend-v3/src/features/studio/modeler/components/ModelSelector.tsx",
+    "choiceConsumer": "apps/frontend-v3/src/features/studio/data/pages/DataBrowserPage.tsx"
+  },
+  "rules": [
+    {
+      "id": "P01",
+      "level": "条件付き",
+      "group": "共通基盤",
+      "scope": "利用者・テナント",
+      "title": "操作の入口ごとに、テナントの取得元と有効期間を定める",
+      "fact": "お知らせはリクエスト単位の ExecutionContext、Studio のモデル取得はスレッド単位の TenantContext を参照します。MCP は実行前にテナントを設定し、終了時に元へ戻します。",
+      "proposal": "ステンシルの入力には操作と既存の文脈の取得元を対応付けます。業務入力でテナントを上書きする処理は生成しません。",
+      "exception": "Web のリクエストと MCP 呼び出しを同一の寿命として扱いません。取得元が不明な操作ではテナントを推測せず、該当部分の生成を保留します。",
+      "check": "利用者 u1、テナント t1、ロール2件が未読数の取得にそのまま渡ること。MCP では処理の前後で元のテナントが一致し、前の呼び出しの値が残らないこと。",
+      "sources": [
+        "roleCtx",
+        "ctxResolve",
+        "user",
+        "header",
+        "threadRestore",
+        "gateTest"
+      ]
+    },
+    {
+      "id": "P02",
+      "level": "条件付き",
+      "group": "共通基盤",
+      "scope": "ファイルの受け渡し",
+      "title": "保存が必要な成果物だけを共通のファイル管理に登録する",
+      "fact": "Web では実体の保存とファイル ID の発行を共通サービスが担います。MCP の生成ツールは ZIP と明細を直接返します。",
+      "proposal": "成果物の内容と受け渡し方法を分けます。Web の生成部品は共通の登録処理を呼び、ダウンロード先の組み立てや保存先の選択を重複させません。",
+      "exception": "MCP の応答に Web 用の ID や保存先 URL を追加しません。公開可否、入力型、上限は経路ごとの条件です。",
+      "check": "Web ではファイル実体と管理情報のパスが一致し、返された ID で同じ内容を取得できること。MCP では ZIP 展開後の各パスと内容が明細に一致すること。",
+      "sources": [
+        "storeFile",
+        "getFile",
+        "genHook",
+        "archive",
+        "testStorage"
+      ]
+    },
+    {
+      "id": "R01",
+      "group": "対象と互換性",
+      "level": "必須案",
+      "title": "共有 Service の変更範囲を操作ごとに分ける",
+      "scope": "お知らせの機能追加",
+      "fact": "通知ベルは getUnreadCount、管理画面は get と getTargets を呼びます。2つの Controller は同じ AnnouncementService を使います。",
+      "proposal": "既存の操作で足りる場合、生成先を新しい試験ファイルに限定します。既存の Controller・Service・Repository は参照先として渡します。",
+      "exception": "両経路で共有する取得条件を変える場合は、利用者用と管理用の差分を同じレビューに含めます。",
+      "check": "未読数の試験だけを追加した差分に、管理用 API や既存 Service の書き換えが1件でもあれば適用を止めます。",
+      "sources": [
+        "edit",
+        "pop",
+        "admin",
+        "user",
+        "notice",
+        "genInterface",
+        "genType"
+      ]
+    },
+    {
+      "id": "R02",
+      "group": "対象と互換性",
+      "level": "必須案",
+      "title": "画面が読む項目名と型までを API の契約に含める",
+      "scope": "既存 API の利用",
+      "fact": "未読件数は JSON 直下の count、モデル詳細は data.fields です。Studio の画面では data.modelers を参照しています。",
+      "proposal": "操作ごとに JSON 上の位置、クライアントの変換、画面で使う型と項目名を対応付け、同一の合成応答を両側の試験に使います。",
+      "exception": "任意項目の省略は仕様に従います。必須配列の欠落を空配列に変換すると、契約のずれを見逃します。",
+      "check": "0 件と 1 件を区別し、必須キーの欠落や型違いで試験失敗。項目があるときは、グリッドの列と編集画面の ID が応答の pk.fieldId と一致すること。",
+      "sources": [
+        "api",
+        "calls",
+        "modelCtrl",
+        "browser",
+        "entity",
+        "recordGrid",
+        "fieldType",
+        "fieldKey"
+      ]
+    },
+    {
+      "id": "R03",
+      "group": "対象と互換性",
+      "level": "必須案",
+      "title": "認可は入口と実行時に分け、一覧に出たことを許可とみなさない",
+      "scope": "認証済み操作・MCP",
+      "fact": "未読件数は未認証なら Controller が 401 を返します。MCP は一覧取得時と呼び出し時の両方でスコープとポリシーを評価します。",
+      "proposal": "実行時のユーザーとテナントは認証済みの文脈から渡します。MCP は要求されたツールを実行直前の権限で判定します。",
+      "exception": "ログイン前の OTP は専用の条件を持ちます。未読件数の 401 を全経路に当てはめる根拠はありません。",
+      "check": "未認証で未読件数を要求した場合は 401、Service 呼び出しは0回。MCP の権限失効後は一覧にあったツールでも実行を拒否します。",
+      "sources": [
+        "user",
+        "gateway",
+        "gateTest",
+        "otp"
+      ]
+    },
+    {
+      "id": "R04",
+      "group": "対象と互換性",
+      "level": "条件付き",
+      "title": "配信対象を絞ってから、その中の既読分を除く",
+      "scope": "お知らせの配信判定",
+      "fact": "公開開始は現在時刻を含み、期限は現在時刻を含みません。配信先を指定すると、全体・テナント・個人・ロールのいずれかの一致で対象になります。",
+      "proposal": "公開中の ID と配信対象の ID の共通部分から、その人の既読 ID を引きます。異なる判定を持つ操作には計算式を流用しません。",
+      "exception": "配信先が空なら現行実装はお知らせ側のテナント指定に従い、指定もなければ全員を対象とします。業務要件としての採否は保留です。",
+      "check": "対象内外各1件で、既読なし・対象外だけ既読・対象内だけ既読の期待値は順に 1、1、0。公開開始時刻には表示し、期限ちょうどには表示しません。時刻の境界は未試験です。",
+      "sources": [
+        "query",
+        "notice",
+        "context"
+      ]
+    },
+    {
+      "id": "R05",
+      "group": "対象と互換性",
+      "level": "必須案",
+      "title": "出力先の衝突が1件でもあれば、全体を適用しない",
+      "scope": "複数部品の組み合わせ",
+      "fact": "適用ツールは生成物と既存内容を create・unchanged・conflict に分けます。同じ名前に正規化されるパスの重複も拒否します。",
+      "proposal": "部品ごとに出力パスを列挙し、結合前に重複を検出します。適用直前に再比較し、差分が変わった計画は使いません。",
+      "exception": "同じ内容の既存ファイルは変更不要です。別部品が同じパスを所有する場合は、出力元を一つに絞ります。",
+      "check": "新規1件と衝突1件を同じ計画に入れると、追加は0件、既存内容は不変。既存ツールの試験でこの条件を再現しました。",
+      "sources": [
+        "applyTool",
+        "applyTest"
+      ]
+    },
+    {
+      "id": "B01",
+      "group": "サーバー",
+      "level": "条件付き",
+      "title": "同じ「詳細取得」でも、キーと応答を操作ごとに定義する",
+      "scope": "Studio の取得系 API",
+      "fact": "モデル詳細は modelId だけで3種類の情報を返します。データ詳細は modelId と id を受け、動的な項目の Map を返します。",
+      "proposal": "必要なキー、必須項目、複数件を許す項目を先に定義します。モデル用の固定 DTO とレコード用の動的な値を別の契約にします。",
+      "exception": "ID が不足したときに既定値や別の ID で補わない方針です。対象そのものがない場合の応答は、操作ごとの仕様決定が必要です。",
+      "check": "モデル取得にレコード ID を要求せず、データ詳細で id がない場合は生成前に停止。fields と flows の0件は主対象の欠落と区別します。",
+      "sources": [
+        "modelCtrl",
+        "model",
+        "data"
+      ]
+    },
+    {
+      "id": "B02",
+      "group": "サーバー",
+      "level": "条件付き",
+      "title": "集約処理では関連0件と依存先の失敗を区別する",
+      "scope": "複数の取得先を持つ詳細",
+      "fact": "ModelService は5つの依存を受け取ります。getModel で使うのは StuModelService と FlowManageService の2つ。前者はテナントとモデル ID、後者の呼び出しはモデル ID を渡します。",
+      "proposal": "試験の準備ではコンストラクタに必要な依存と、操作で戻り値を設定する依存を分けます。複数の取得先に同じ検索条件を補いません。",
+      "exception": "引数の違いだけでデータの分離可否は決まりません。モデル ID の一意性と DB での制約は別の調査対象です。",
+      "check": "関連0件ならヘッダーを保持し、フロー取得の例外は空の成功に置き換えません。手書き試験で正常・空・例外の3経路を再現しました。",
+      "sources": [
+        "model",
+        "header",
+        "flow",
+        "def"
+      ]
+    },
+    {
+      "id": "B03",
+      "group": "サーバー",
+      "level": "推奨案",
+      "title": "置換理由の異なる固定値を分ける",
+      "scope": "新規ロジックの設計案",
+      "fact": "モデル作成では初期状態 DRAFT、初期バージョン 1、テナントの固定値が同じ組み立て処理にあります。それぞれ値が変わる理由が違います。",
+      "proposal": "業務上固定の初期値は既存の共有定義を優先し、局所のものは非公開の Constants に集約します。テナントは実行時の依存から渡す設計を候補とします。",
+      "exception": "現在の固定値を他の機能の既定値にはしません。既存クラスの定数への一括置換も対象外です。",
+      "check": "異なる2つのテナントを与えると、保存先だけが変わり、初期状態と初期版は同じ値になります。これは新規実装向けの期待値です。",
+      "sources": [
+        "model",
+        "header"
+      ]
+    },
+    {
+      "id": "F01",
+      "group": "画面と共通 UI",
+      "level": "必須案",
+      "title": "入力変更後の ZIP 保存を止め、再生成後に有効にする",
+      "scope": "ProMarker の生成画面",
+      "fact": "入力のスナップショットと現在値が違うと dirty になり、生成中または dirty の間は保存ボタンが無効です。保存には保持済みの Blob を使います。",
+      "proposal": "プレビューと保存に同じ取得結果を渡します。入力変更後は古い結果を新しい入力の成果物として保存させません。",
+      "exception": "16 MiB を超える ZIP や展開できない ZIP はプレビューを省略します。保存可能かどうかと内容を表示できるかは独立です。",
+      "check": "生成直後は保存可、入力変更後は不可、再生成完了後は再び可。保存操作による生成 API の再呼び出しは0回です。",
+      "sources": [
+        "genHook",
+        "genPage",
+        "genView"
+      ]
+    },
+    {
+      "id": "F02",
+      "group": "画面と共通 UI",
+      "level": "条件付き",
+      "title": "URL の接頭辞は通信方式に合わせて一度だけ付ける",
+      "scope": "ブラウザーの API 通信",
+      "fact": "共有クライアントは baseURL に /mapi を持ち、通知 API は /api から指定します。Studio の modelerApi は fetch に /mapi を含めます。",
+      "proposal": "共有クライアントを使う部品はアプリ内の経路だけを受け取り、直接 fetch する部品はブラウザー向けの経路を持ちます。",
+      "exception": "開発時の転送先 /mipla2 はプロキシの責務です。本番環境の転送経路は今回の調査外です。",
+      "check": "ブラウザーからの要求は /mapi/api/announcements/unread-count と /mapi/api/studio/models/a。二重の /mapi や接頭辞の欠落は失敗です。",
+      "sources": [
+        "client",
+        "vite",
+        "api",
+        "calls",
+        "streamHook"
+      ]
+    },
+    {
+      "id": "F03",
+      "group": "画面と共通 UI",
+      "level": "推奨案",
+      "title": "既読操作が成功したら、一覧とベルを同時に更新対象にする",
+      "scope": "通知の状態管理",
+      "fact": "ホームの一覧とヘッダーのベルは別々のキーを購読します。既読化・解除の成功時は両方のキーを無効化します。",
+      "proposal": "操作と更新対象の組を定義します。通知では announcements と unread-count の両方を再取得対象にします。",
+      "exception": "一方しか表示されていない場合も、次に表示した時点で古い状態を使わないことが目的です。即時の通信回数は固定しません。",
+      "check": "未読1件から既読化して一覧の既読表示とベルの0件を照合。解除後は両方が未読1件に戻り、失敗時は成功状態を確定しません。",
+      "sources": [
+        "pop",
+        "home"
+      ]
+    },
+    {
+      "id": "U01",
+      "group": "画面と共通 UI",
+      "level": "条件付き",
+      "title": "共通ボタンと通知固有の表示ルールを分ける",
+      "scope": "通知ボタン",
+      "fact": "通知ベルは共通 Button に icon サイズと「通知」という名前を渡し、件数バッジを呼び出し側で組み立てます。",
+      "proposal": "共通側は操作と属性を引き受け、件数の条件分岐は通知機能が持ちます。通知固有の引数を共通 Button に追加せず実装できます。",
+      "exception": "同じ表示条件が複数機能で必要になった場合、件数バッジだけを独立させる余地があります。",
+      "check": "0件は非表示、1件と99件は件数、100件は 99+。数値が変わってもキーボードから操作でき、ボタン名は「通知」のままです。",
+      "sources": [
+        "pop",
+        "button",
+        "exports",
+        "buttonTest",
+        "uiAlias",
+        "uiName"
+      ]
+    },
+    {
+      "id": "N01",
+      "level": "条件付き",
+      "group": "配置・依存・試験",
+      "title": "入口の宣言と返却形式から試験の種類を選ぶ",
+      "scope": "Web の入口を追加・変更するとき",
+      "fact": "ガイドの応答統一案に対し、40 件の Controller のうち 2 件は画面を返します。REST 38 件のうち 23 件は application/controller 階層の外です。Mira のチャットはイベントを逐次返します。",
+      "proposal": "既存の入口に合わせて配置と命名を決めます。操作単位で HTTP メソッド、パス、応答の種類を記録し、JSON・画面・逐次受信の試験を分けます。",
+      "exception": "同じクラス内に複数の返却形式が混在し得ます。拡張子やクラス名だけで判断できない操作は設計者が指定します。",
+      "check": "/home を JSON の試験に渡した場合と、Mira のストリームを一括 JSON と指定した場合は拒否。通知の未読件数では count の型まで検証します。",
+      "sources": [
+        "server",
+        "user",
+        "landing",
+        "indexView",
+        "authEndpoint",
+        "mira",
+        "streamHook"
+      ]
+    },
+    {
+      "id": "D01",
+      "level": "推奨案",
+      "group": "配置・依存・試験",
+      "title": "アプリ固有の処理と基盤への登録を分ける",
+      "scope": "MCP の提供元を追加するとき",
+      "fact": "1fe6d788 の foundation の Java 204 件中、アプリの明示 import は McpConfiguration の 1 件です。PublishedStencils から一覧と許可判定を渡す接続点です。",
+      "proposal": "ツール定義と固有の処理は提供元に置きます。基盤担当者は登録と HTTP 受付で必要な依存を個別に審査します。",
+      "exception": "後続版 427b6572 では StructuredWeb からアップロードを渡す経路も加わりました。基盤側のアプリ参照を登録の 1 件に限定する案は保留です。",
+      "check": "既存ツールの一覧と権限が変わらず、読み取り権限だけで生成を呼ぶと拒否されること。審査した境界以外から新規にアプリを参照する差分はレビューに戻します。",
+      "sources": [
+        "mcpcfg",
+        "mcpRegister",
+        "published",
+        "permissionTest",
+        "gateTest"
+      ]
+    },
+    {
+      "id": "T01",
+      "level": "必須案",
+      "group": "配置・依存・試験",
+      "title": "試験の配置、収集、実行結果を別々に記録する",
+      "scope": "試験を追加するとき",
+      "fact": "Gradle の test ソース集合は backend/src/test/java の 84 件。backend/test/java の 4 件は含まれません。Playwright にはグループ単位で実行を外した仕様があります。",
+      "proposal": "新規試験の配置先を実行設定から決め、指定したケース名と実際の結果を照合します。対象パッケージは定義名を使います。",
+      "exception": "対象外の既存試験を移動する判断は保守担当者に残します。ビルド成功だけでは、目的のケースが実行されたか分かりません。",
+      "check": "指定したケースが 0 件、全件除外、失敗、対象パッケージ不一致なら不合格。任意の除外は理由と件数を出し、必須ケースの未実行を区別します。",
+      "sources": [
+        "gradle",
+        "legacy",
+        "playwright",
+        "skipSpec",
+        "ci",
+        "uiName",
+        "prBuild",
+        "buildScript"
+      ]
+    },
+    {
+      "id": "T02",
+      "level": "条件付き",
+      "group": "配置・依存・試験",
+      "title": "依存の組み立てと後始末を試験ごとに決める",
+      "scope": "Service の単体試験",
+      "fact": "Mira のレート制限と Studio のスキーマ管理は @InjectMocks を使います。再順位付けは実物の NoOpReranker を含むリストを明示的に渡します。CSV 試験では静的モックを終了時に閉じます。",
+      "proposal": "既存試験の準備を優先し、新規試験でのみ依存の型、個数、実物と代替の選択、後始末を列挙します。",
+      "exception": "リストや同型の複数候補、静的な実行文脈を型名だけで解決しません。候補が確定しないときは試験作成者が組み立てます。",
+      "check": "再順位付けでリスト要素が未指定なら出力を止める。CSV 試験後に次の試験へテナントが残れば失敗。単純な注入は既存の Mockito で完結すれば生成を見送ります。",
+      "sources": [
+        "rateTest",
+        "schemaTest",
+        "rerank",
+        "rerankTest",
+        "csvTest"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "name": "ガイドとビルドの版",
+      "priority": "低",
+      "fact": "ガイドの Spring Boot 3.3 に対し、ビルド定義は 3.5.16。既存のビルド定義をそのまま参照できます。",
+      "trigger": "依存を更新するとき、またはガイドを改訂するとき。",
+      "sources": [
+        "server",
+        "gradle"
+      ]
+    },
+    {
+      "name": "環境ごとの DB",
+      "priority": "低",
+      "fact": "ガイドは開発 H2・CI MySQL を想定。設定では開発は PostgreSQL、CI は H2 です。実行環境での上書きは未確認です。",
+      "trigger": "DB を伴う試験や環境設定を変更するとき。",
+      "sources": [
+        "server",
+        "devDb",
+        "ciDb"
+      ]
+    },
+    {
+      "name": "共通 UI の名前",
+      "priority": "低",
+      "fact": "正式名は @mireljs/ui-core。CI に旧名 @mirel/ui の指定が残ります。アプリでは別名の解決もあり、CI の実行結果は未確認です。",
+      "trigger": "関連 CI の変更時、または対象が選ばれない事象を確認したとき。",
+      "sources": [
+        "uiName",
+        "ci",
+        "vite"
+      ]
+    },
+    {
+      "name": "Studio の検索条件",
+      "priority": "低",
+      "fact": "検索は引数を受け取りますが、調査版では全件取得に委譲しています。期待する絞り込み条件は未確定です。",
+      "trigger": "検索仕様を決めるとき。実害の報告がある場合は、Studio の担当者が影響を評価。",
+      "sources": [
+        "model"
+      ]
+    },
+    {
+      "name": "未指定・欠落時の挙動",
+      "priority": "低",
+      "fact": "配信先の指定がないお知らせと、ヘッダーがないモデル詳細。現在の動作を全機能の初期値とする根拠はありません。",
+      "trigger": "配信条件や詳細取得を変更するとき。対象と期待する応答を確認します。",
+      "sources": [
+        "notice",
+        "model"
+      ]
+    },
+    {
+      "name": "テスト資産の配置",
+      "priority": "低",
+      "fact": "Gradle の試験ソースに backend/test/java の 4 件は含まれません。標準の試験ディレクトリにはコンパイル済みファイルが 1 件あります。既存試験との重複と現行仕様への適合は未評価です。",
+      "trigger": "試験対象やビルドの整理時に、実行対象と由来を照合します。",
+      "sources": [
+        "legacy",
+        "binary",
+        "gradle"
+      ]
+    }
+  ],
+  "anchors": {
+    "pop": "queryFn: getUnreadCount",
+    "edit": "getAnnouncement(id!",
+    "home": "invalidateQueries({ queryKey: ['unread-count']",
+    "user": "@GetMapping(\"/unread-count\")",
+    "admin": "@GetMapping(\"/{id}\")",
+    "api": "const getUnreadCount",
+    "notice": "public long getUnreadCount",
+    "query": "a.publishAt <= :now",
+    "modelCtrl": "return ApiResponse.success(modelService.getModel",
+    "model": "public ModelDetailsDto getModel",
+    "calls": "listModel: async",
+    "browser": "setFields(modelerResponse.data.modelers)",
+    "entity": "setFields(response.data.modelers)",
+    "header": "findByPk_ModelIdAndTenantId",
+    "flow": "return flowRepository.findByModelId",
+    "routes": "element: <DataBrowserPage",
+    "wrap": "private T data;",
+    "mcpcfg": "new PublishedStencils",
+    "gateway": "!permitted(actor, tool)",
+    "archive": "\"archiveBase64\"",
+    "published": "\"file\".equals",
+    "genHook": "apiClient.post('/apps/mste/api/generate'",
+    "genCtrl": "@PostMapping(\"/generate\")",
+    "genPage": "const dirty =",
+    "genView": "const blocked =",
+    "genSvc": "engine.appendContext(data)",
+    "applyTool": "action = \"create\"",
+    "applyTest": "def test_one_conflict_blocks_entire_batch",
+    "zipTest": "void matchesWebEngineAndWorkspaceDigest",
+    "gateTest": "void revocationAndDirectCallAreCheckedAgain",
+    "client": "baseURL: '/mapi'",
+    "button": "asChild = false",
+    "security": "authz.anyRequest().authenticated()",
+    "def": "private String modelId;",
+    "boot": "@ComponentScan(basePackages",
+    "webRoot": "<QueryClientProvider",
+    "layout": "if (dynamicMenu && dynamicMenu.length > 0)",
+    "nav": "fetch('/mock/navigation.json')",
+    "menuApi": "'/api/v1/menus/tree'",
+    "menu": "return menuService.getMenuTree(roles)",
+    "menuLogic": "filter(menu -> isAccessible",
+    "flagCtrl": "featureFlagService.getAvailableFeatures(",
+    "flag": "featureFlagRepository.findEffectiveFeatures(",
+    "lic": "if (!executionContext.hasLicense",
+    "roleCtx": "@Scope(value = WebApplicationContext.SCOPE_REQUEST",
+    "thread": "private static final ThreadLocal",
+    "org": "@GetMapping(\"/tree\")",
+    "approval": "public List<ApprovalStep> resolveRoute",
+    "tenantAdmin": "@RequestMapping(\"/api/admin/tenants\")",
+    "rate": "return checkRateLimitRedis(",
+    "otpSvc": "rateLimitService.checkRateLimit(rateLimitKey",
+    "smtp": "@ConditionalOnProperty(name = \"email.provider\"",
+    "azMail": "@ConditionalOnProperty(name = \"email.provider\"",
+    "exception": "@ExceptionHandler(IllegalArgumentException.class)",
+    "selenadeContract": "interface SelenadeApi extends ApiIfBase",
+    "msteContract": "interface MsteApi extends ApiIfBase",
+    "storeFile": "storageService.saveFile(storagePath",
+    "getFile": "@RequestMapping(path = \"commons/download\"",
+    "storage": "public StorageService localStorageService(",
+    "aiProvider": "public interface AiProviderClient",
+    "miraCtx": "tenantId = executionContext.getCurrentTenantId();",
+    "mcpEntry": "@ConditionalOnProperty(prefix = \"mirel.mcp\"",
+    "threadRestore": "TenantContext.setTenantId(actor.tenant())",
+    "testConfig": "void requireCanonicalHttpsIssuer()",
+    "testStorage": "void register_savesFileManagementEntity",
+    "testOtp": "void testRequestOtp_RateLimitExceeded",
+    "testFlag": "class FeatureFlagServiceTest",
+    "ctxResolve": "context.setCurrentTenant(tenant)",
+    "cfg": "context-path: /mipla2",
+    "otp": "String requestId = otpService.requestOtp(",
+    "devDb": "driver-class-name: org.postgresql.Driver",
+    "ciDb": "org.h2.Driver",
+    "validationCall": "var errors = engine.validateInputs()",
+    "engineValidation": "return StencilInputs.validate(",
+    "authRegistration": ".bearerTokenResolver(new CookieOrHeaderBearerTokenResolver())",
+    "authResolver": "public String resolve(HttpServletRequest request)",
+    "actionCall": "FunctionResolver.resolveSingleFunction(locator)",
+    "actionParser": "public static Function resolveSingleFunction(",
+    "landing": "@GetMapping(\"/home\")",
+    "indexView": "@GetMapping(\"/index\")",
+    "authEndpoint": "@RequestMapping(\"/auth/otp\")",
+    "streamHook": "response.body.getReader()",
+    "mira": "produces = MediaType.TEXT_EVENT_STREAM_VALUE",
+    "server": "ApiResponse<T>",
+    "genInterface": "interface GenerateService",
+    "genType": "implements GenerateService",
+    "mcpRegister": "new McpGateway(stencils.catalog()",
+    "permissionTest": "live.call(owner, \"promarker_generate\", request)",
+    "gradle": "useJUnitPlatform()",
+    "legacy": "void testParse()",
+    "rateTest": "@InjectMocks",
+    "rerankTest": "new RerankerService(",
+    "rerank": "List<Reranker> rerankers",
+    "schemaTest": "@InjectMocks",
+    "csvTest": "tenantContextMock.close()",
+    "playwright": "testDir:",
+    "skipSpec": "test.describe.skip(",
+    "buttonTest": "buttonVariants(",
+    "ci": "--filter @mirel/ui",
+    "uiName": "\"name\": \"@mireljs/ui-core\"",
+    "uiAlias": "\"@mirel/ui\":",
+    "prBuild": "--filter frontend-v3 build",
+    "buildScript": "if ./gradlew backend:build",
+    "recordGrid": "accessorKey:",
+    "fieldType": "fieldId: string;",
+    "fieldKey": "private PK pk;",
+    "choiceList": "return ApiResponse.success(modelService.search(q, status))",
+    "choiceAdapter": "const models = (result.data || []).map",
+    "choiceSelector": "value={model.value}",
+    "choiceConsumer": "setModels(res.data.models)"
+  },
+  "investigation": {
+    "included": "共通基盤、API と画面の契約、試験の配置と依存構築に関する提案です。",
+    "outside": "Mira は逐次受信と一部の試験、認証・Selenade は入口と基盤の接点まで。業務更新のトランザクション、障害復旧、本番の権限設計は未評価です。"
+  },
+  "dependencies": "6アプリが foundation を参照しています。1fe6d788 で逆向きの参照は1ファイル。McpConfiguration が mste の PublishedStencils を登録する箇所です。新しい提供元を加えるときは、この登録先も変更候補になります。",
+  "next": [
+    {
+      "rank": "既存試験を拡張",
+      "name": "読取 API の契約試験",
+      "artifact": "未読件数、モデル詳細、モデル一覧を共通の判定で照合。操作ごとの試験ファイルは作りません。",
+      "common": "必須パスと型、要求先、変換前後の値と配列順。",
+      "local": "入力の準備、通信の代役、一覧の表示や通知の上限は各機能の試験に残します。",
+      "gate": "別の操作で同じ準備コードを繰り返し、試験用の共通関数でも吸収できない場合に限り、試験担当者が生成単位を再検討します。",
+      "related": [
+        "P01",
+        "R02",
+        "B01",
+        "F02",
+        "F03",
+        "U01",
+        "N01",
+        "T01",
+        "R01",
+        "R03",
+        "B02",
+        "T02"
+      ]
+    },
+    {
+      "rank": "一括生成は保留",
+      "name": "既存 Service の試験準備",
+      "artifact": "既存のコンストラクタを使うテストの初期設定。",
+      "common": "依存型の一覧と、実物・モックの選択。出力は新規試験ファイル1件。",
+      "local": "配信条件・関連取得の順序・期待値は手書きで残します。",
+      "gate": "Mira と Studio の 15 試験で、単純な注入、実物を含む組み立て、静的モックの後始末を比較。共通出力は見送り、異なる操作で同じ準備が繰り返された時点で再評価します。",
+      "related": [
+        "R01",
+        "R04",
+        "B02",
+        "B03",
+        "P01",
+        "T02"
+      ]
+    },
+    {
+      "rank": "別工程",
+      "name": "生成結果と適用先の照合",
+      "artifact": "Web と MCP の出力を展開して、書き込み前に差分を出す処理。",
+      "common": "パスと内容の対応、出力先の重複、既存ファイルとの衝突。",
+      "local": "認可、Excel の読込、ZIP の取得は経路別に残します。",
+      "gate": "既存ツールで検出できない部品間の衝突があれば、その判定だけを追加候補にします。既存試験で足りれば見送ります。",
+      "related": [
+        "R03",
+        "R05",
+        "F01",
+        "P02",
+        "D01"
+      ]
+    }
+  ],
+  "metaEvidence": [
+    "mcpcfg"
+  ],
+  "diagramHeaders": [
+    "呼び出し元",
+    "入口・操作",
+    "処理の分担",
+    "結果"
+  ],
+  "note": {
+    "owner": "運用責任者",
+    "when": "障害やセキュリティ上の懸念が判明した場合",
+    "request": "利用者への影響をもとに、対応の要否と時期を別途判断してください。"
+  },
+  "system": {
+    "intro": "6つのアプリが1つの Spring Boot アプリケーション内で、認証、組織、ファイル管理などの基盤を共有しています。",
+    "runtime": "Spring Boot",
+    "root": "MiplaApplication",
+    "source": "boot",
+    "channels": [
+      {
+        "name": "ブラウザー",
+        "icon": "browser",
+        "client": "React ・ 共通 UI ・ ルーター",
+        "path": "開発時　/mapi → /mipla2",
+        "entry": "Web API",
+        "detail": "認証 ・ リクエスト文脈 ・ 例外処理",
+        "focus": "identity",
+        "sources": [
+          "webRoot",
+          "client",
+          "vite",
+          "cfg",
+          "security",
+          "ctxResolve"
+        ]
+      },
+      {
+        "name": "AI エージェント",
+        "icon": "terminal",
+        "client": "MCP クライアント",
+        "path": "HTTP　/mcp（有効時）",
+        "entry": "MCP ゲートウェイ",
+        "detail": "認可 ・ 監査 ・ 公開版の選択",
+        "focus": "mcp",
+        "sources": [
+          "mcpEntry",
+          "gateway",
+          "mcpcfg"
+        ]
+      }
+    ],
+    "apps": [
+      {
+        "key": "announcement",
+        "name": "お知らせ",
+        "focus": "identity",
+        "source": "user"
+      },
+      {
+        "key": "auth",
+        "name": "認証",
+        "focus": "login",
+        "source": "otp"
+      },
+      {
+        "key": "mira",
+        "name": "Mira",
+        "focus": "identity",
+        "source": "miraCtx"
+      },
+      {
+        "key": "selenade",
+        "name": "Selenade",
+        "focus": "responses",
+        "source": "selenadeContract"
+      },
+      {
+        "key": "studio",
+        "name": "Studio",
+        "focus": "identity",
+        "source": "header"
+      },
+      {
+        "key": "mste",
+        "name": "ProMarker",
+        "focus": "files",
+        "source": "genSvc"
+      }
+    ],
+    "resources": [
+      {
+        "icon": "database",
+        "name": "リレーショナル DB",
+        "detail": "開発 PostgreSQL ／ CI H2",
+        "focus": "admin",
+        "sources": [
+          "devDb",
+          "ciDb"
+        ]
+      },
+      {
+        "icon": "folder",
+        "name": "ファイル保存先",
+        "detail": "ローカル ／ R2 ／ GCS",
+        "focus": "files",
+        "sources": [
+          "storage"
+        ]
+      },
+      {
+        "icon": "stack",
+        "name": "Redis",
+        "detail": "OTP の要求回数を集計",
+        "focus": "login",
+        "sources": [
+          "rate"
+        ]
+      },
+      {
+        "icon": "cloud",
+        "name": "外部サービス",
+        "detail": "メール配信 ／ AI プロバイダー",
+        "focus": "login",
+        "sources": [
+          "smtp",
+          "azMail",
+          "aiProvider"
+        ]
+      }
+    ],
+    "caption": "Web の各機能は HTTP API を使います。MCP は有効時に ProMarker の公開ツールを提供します。保存先と外部連携は設定で変わります。"
+  },
+  "platform": {
+    "package": "backend/src/main/java/jp/vemi/mirel/foundation/",
+    "groups": [
+      {
+        "label": "共通 API",
+        "paths": [
+          "web",
+          "api"
+        ]
+      },
+      {
+        "label": "永続化・ドメイン",
+        "paths": [
+          "abst",
+          "domain"
+        ]
+      },
+      {
+        "label": "組織・メニュー",
+        "paths": [
+          "organization",
+          "menu"
+        ]
+      },
+      {
+        "label": "認証・実行環境",
+        "paths": [
+          "context",
+          "security",
+          "service"
+        ]
+      },
+      {
+        "label": "MCP",
+        "paths": [
+          "mcp"
+        ]
+      },
+      {
+        "label": "ファイル・テナント",
+        "paths": [
+          "feature"
+        ]
+      },
+      {
+        "label": "構成・ログ・例外",
+        "paths": [
+          "config",
+          "log",
+          "exception"
+        ]
+      }
+    ],
+    "features": [
+      {
+        "id": "identity",
+        "label": "利用者・テナント",
+        "kind": "リクエスト共通",
+        "title": "リクエストから利用者とテナントをどう特定するか",
+        "flow": "Spring Security → ExecutionContextFilter → お知らせ",
+        "fact": "認証済みユーザーを照会し、現在のテナントと有効ライセンスをリクエスト単位の ExecutionContext に設定します。お知らせは利用者 ID とテナント ID、ロールを受け取り、配信先を判定します。",
+        "boundary": "Mira は独自の管理クラスからこの文脈を参照します。Studio のモデル取得は別の ThreadLocal である TenantContext を参照します。両者の同期を前提にすると、試験データの渡し先を誤ります。",
+        "evidence": "MockMvc で利用者・テナント・ロールの3引数とライセンス1件の設定を再現。未認証時は 401 で業務処理の呼び出しは0回でした。",
+        "sources": [
+          "ctxResolve",
+          "roleCtx",
+          "user",
+          "miraCtx",
+          "header",
+          "thread"
+        ],
+        "related": [
+          "P01",
+          "R04"
+        ],
+        "example": "お知らせ"
+      },
+      {
+        "id": "login",
+        "label": "認証コード・メール",
+        "kind": "サービス呼び出し",
+        "title": "認証コードの発行と送信はどこが担うか",
+        "flow": "OtpController → OtpService → 回数制限・メール配信",
+        "fact": "認証アプリの入口から、基盤の OtpService に処理を渡します。要求回数は RateLimitService が Redis で集計し、メールは EmailService を経由します。",
+        "boundary": "アプリ側に配信処理を増やすと、回数制限や再送の扱いが分かれます。メールの実装は設定で SMTP または Azure を選択します。Mira の AI 呼び出しは別のアプリ内インターフェースです。",
+        "evidence": "既存の OTP 試験で発行・回数超過・再送・期限切れデータの削除を含む13件が成功。実メール送信は対象外です。",
+        "sources": [
+          "otp",
+          "otpSvc",
+          "rate",
+          "smtp",
+          "azMail",
+          "testOtp",
+          "aiProvider"
+        ],
+        "related": [
+          "R03"
+        ],
+        "example": null
+      },
+      {
+        "id": "admin",
+        "label": "組織・ライセンス",
+        "kind": "基盤の管理 API",
+        "title": "組織情報と利用権をどこまで共用できるか",
+        "flow": "管理 API → テナント・所属組織・有効ライセンス",
+        "fact": "基盤がテナントの状態、組織ツリー、所属メンバーを扱います。承認経路を組み立てる ApprovalRouteResolver は、申請者の所属から組織階層をたどります。",
+        "boundary": "組織を取得できることと操作の許可は別です。ライセンス判定は RequireLicense の付いた対象で働きます。組織図やアプリ名だけから、承認経路や許可条件を補う根拠はありません。",
+        "evidence": "対象版のアプリ6つで RequireLicense の直接付与例を発見できず、承認経路の呼び出しも未確定です。既存機能に強制される規則には含めません。",
+        "sources": [
+          "tenantAdmin",
+          "org",
+          "approval",
+          "lic",
+          "ctxResolve"
+        ],
+        "related": [
+          "R03",
+          "P01"
+        ],
+        "example": null
+      },
+      {
+        "id": "menu",
+        "label": "メニュー・機能フラグ",
+        "kind": "表示の選択",
+        "title": "利用者ごとに表示するメニューはどう決まるか",
+        "flow": "RootLayout → メニュー API → MenuService",
+        "fact": "ログイン後は共通レイアウトがメニューを取得します。サーバーがユーザーのロールと照合し、表示対象を選んでツリーにします。結果が空なら画面は初期ナビゲーションを使います。",
+        "boundary": "機能フラグは別の API で利用者とテナントを基に取得します。メニューの表示、機能の提供可否、操作の実行権限を同一の真偽値で決めることはできません。",
+        "evidence": "機能フラグの既存試験は17件成功。メニューの初期値への切替は実装を追跡し、画面操作は未実施です。",
+        "sources": [
+          "layout",
+          "nav",
+          "menuApi",
+          "menu",
+          "menuLogic",
+          "flagCtrl",
+          "flag",
+          "testFlag"
+        ],
+        "related": [
+          "R03",
+          "F03"
+        ],
+        "example": null
+      },
+      {
+        "id": "responses",
+        "label": "応答・例外",
+        "kind": "共通の型と例外処理",
+        "title": "どの応答まで同じ型にできるか",
+        "flow": "各 Controller → 個別の成功応答 ／ 共通の例外処理",
+        "fact": "ProMarker と Selenade には共通の ApiIfBase を継承する入口があります。Studio の詳細は ApiResponse.data に入り、お知らせの未読数は count を直接返します。",
+        "boundary": "共通の例外処理があっても成功応答は一様ではありません。バリデーション失敗などは GlobalExceptionHandler が HTTP ステータスとエラー配列に変換します。",
+        "evidence": "未読件数の試験で、不正な引数の例外を HTTP 400 と errors 配列に変換できました。通常の成功時は count のままです。",
+        "sources": [
+          "msteContract",
+          "selenadeContract",
+          "wrap",
+          "exception",
+          "user",
+          "modelCtrl"
+        ],
+        "related": [
+          "R02",
+          "B01"
+        ],
+        "example": "Studio"
+      },
+      {
+        "id": "files",
+        "label": "ファイル管理",
+        "kind": "共通サービスと保存先",
+        "title": "生成した ZIP はどこに残るか",
+        "flow": "GenerateServiceImp → FileRegisterService → StorageService",
+        "fact": "Web は ZIP の実体を保存して、ID・パス・期限を FileManagement に登録します。画面は ID を /commons/download に渡し、共通のダウンロード処理から受け取ります。",
+        "boundary": "ストレージ実装の選択は framework 側、ファイルの登録と期限は foundation 側、生成条件は ProMarker 側です。MCP の生成結果はファイル ID の取得を経由しません。",
+        "evidence": "登録5件とローカル保存8件の試験が成功。R2・GCS と実際に接続した結果ではありません。",
+        "sources": [
+          "genSvc",
+          "storeFile",
+          "storage",
+          "getFile",
+          "genHook",
+          "testStorage",
+          "archive"
+        ],
+        "related": [
+          "P02",
+          "R05",
+          "F01"
+        ],
+        "example": "ProMarker"
+      },
+      {
+        "id": "mcp",
+        "label": "MCP・監査",
+        "kind": "設定で有効化",
+        "title": "MCP の操作を追加するときの境界はどこか",
+        "flow": "McpConfiguration → McpGateway → PublishedStencils",
+        "fact": "共通基盤で認証主体とツールの利用条件を照合し、監査を開始します。実行中だけ主体のテナントを設定し、終了時に元の値へ戻します。公開版の選択と入力の制約は ProMarker 側にあります。",
+        "boundary": "mirel.mcp.enabled と生成許可は別の設定です。検索できても生成可能とは限りません。MCP に業務操作を加える際は、登録先と許可の条件を提供側の実装と対にします。",
+        "evidence": "構成3件・ゲートウェイ6件の試験が成功。監査開始の失敗時は処理を呼ばず、権限失効後は再実行を拒否するケースを含みます。",
+        "sources": [
+          "mcpEntry",
+          "mcpcfg",
+          "gateway",
+          "threadRestore",
+          "published",
+          "gateTest",
+          "testConfig"
+        ],
+        "related": [
+          "P01",
+          "P02",
+          "R03"
+        ],
+        "example": "ProMarker"
+      }
+    ],
+    "coverage": "基盤の既存試験52件と、共通処理からお知らせまでをつなぐ追加試験3件が成功。追加試験では認証状態を合成し、データ取得と業務処理にはモックを使用しました。実際のログインと本番データの分離は検証範囲外です。",
+    "headline": "認証後の情報や例外処理は、アプリから直接呼び出さなくても作用します。一方、組織の承認経路やライセンスの判定は、実装が存在するだけでは適用の有無を決められません。"
+  },
+  "inventoryFindings": [
+    {
+      "title": "生成前の入力検証",
+      "query": "TemplateEngineProcessor.java",
+      "fact": "ProMarker は ste に入力検証を委ね、エラーがあればファイルの読み込み前に処理を止めます。Excel のモデル名と入力項目の衝突は、読み込み後にアプリ側で検出します。",
+      "sources": [
+        "validationCall",
+        "engineValidation"
+      ]
+    },
+    {
+      "title": "リクエストの認証",
+      "query": "CookieOrHeaderBearerTokenResolver.java",
+      "fact": "WebSecurityConfig が security のトークン解決処理を登録します。対象外のパスを除き、ヘッダーを先に調べ、次に Cookie を使います。",
+      "sources": [
+        "authRegistration",
+        "authResolver"
+      ]
+    },
+    {
+      "title": "ブラウザー試験の操作",
+      "query": "FunctionResolver.java",
+      "fact": "Selenade は extension に操作対象の式を渡します。関数名と引数の解析は共通側、URL 遷移や XPath の分岐は試験実行側が担います。",
+      "sources": [
+        "actionCall",
+        "actionParser"
+      ]
+    }
+  ],
+  "inventoryRoles": {
+    "backend/src/main/java/jp/vemi/extension/function_resolver/api/ApiPluginAbstract.java": "API プラグイン",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/api/ApiResolver.java": "API 解決",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/api/ApiResolverCondition.java": "API 解決条件",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/api/plugin/DummyApiPlugin.java": "試験用プラグイン",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/api/plugin/LocatorXpathPlugin.java": "XPath プラグイン",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/dto/Api.java": "API データ型",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/function/Function.java": "関数式",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/function/Functions.java": "関数群の実行",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/main/FunctionResolver.java": "関数式の解析",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/main/FunctionResolverCondition.java": "関数解決条件",
+    "backend/src/main/java/jp/vemi/extension/function_resolver/main/TemplateParser.java": "テンプレート解析",
+    "backend/src/main/java/jp/vemi/framework/crypto/Crypto.java": "暗号処理の選択",
+    "backend/src/main/java/jp/vemi/framework/crypto/algos/DefaultJavaPassphraseEncoder.java": "照合用エンコーダー",
+    "backend/src/main/java/jp/vemi/framework/security/PatternRegistry.java": "パターン管理",
+    "backend/src/main/java/jp/vemi/mirel/ServletInitializer.java": "サーブレット初期化",
+    "backend/src/main/java/jp/vemi/mirel/apps/announcement/dto/AnnouncementSearchCondition.java": "検索条件",
+    "backend/src/main/java/jp/vemi/mirel/apps/mira/application/dto/debugger/MiraDebuggerAnalytics.java": "デバッグ分析",
+    "backend/src/main/java/jp/vemi/mirel/apps/mira/application/dto/debugger/MiraDebuggerStats.java": "デバッグ統計",
+    "backend/src/main/java/jp/vemi/mirel/apps/mira/domain/model/ModelCapabilityValidation.java": "モデル機能の検証結果",
+    "backend/src/main/java/jp/vemi/mirel/apps/mira/infrastructure/ai/tool/WebSearchTools.java": "Web 検索ツール",
+    "backend/src/main/java/jp/vemi/mirel/apps/mste/mcp/StencilArchive.java": "ステンシルアーカイブ",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/agent/SelenideAgent.java": "ブラウザー操作",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/dto/ArTestRun.java": "試験実行データ",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/dto/evidence/Evidence.java": "試験証跡",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/dto/evidence/QueryLog.java": "照会ログ",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/dto/yml/ArData.java": "試験入力",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/dto/yml/ArScenario.java": "試験シナリオ",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/dto/yml/ArSelenadePage.java": "試験対象画面",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/dto/yml/ArUsecase.java": "試験ユースケース",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/evidencve/EvidenceManager.java": "試験証跡の管理",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/locator/LocatorAbstract.java": "要素の特定",
+    "backend/src/main/java/jp/vemi/mirel/apps/selenade/locator/XpathLocator.java": "XPath による要素特定",
+    "backend/src/main/java/jp/vemi/mirel/apps/studio/modeler/domain/dto/model/dictionary/AbstractStuDictionaryTreeNode.java": "辞書ツリーの節点",
+    "backend/src/main/java/jp/vemi/mirel/apps/studio/modeler/domain/dto/model/dictionary/HierarchicalTopNode.java": "辞書ツリーの最上位",
+    "backend/src/main/java/jp/vemi/mirel/apps/studio/modeler/domain/dto/model/dictionary/PrimitiveElement.java": "基本要素",
+    "backend/src/main/java/jp/vemi/mirel/apps/studio/modeler/domain/dto/model/dictionary/StuElement.java": "辞書要素",
+    "backend/src/main/java/jp/vemi/mirel/config/RequestLoggingInterceptor.java": "リクエストログ",
+    "backend/src/main/java/jp/vemi/mirel/foundation/abst/dao/entity/TenantSystemMasterId.java": "テナントの複合キー",
+    "backend/src/main/java/jp/vemi/mirel/foundation/log/OneFilePerExceptionAppender.java": "例外ログの出力",
+    "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpAuditSink.java": "MCP 監査",
+    "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpAuthorization.java": "MCP 認可",
+    "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpDatabase.java": "MCP 永続化",
+    "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpJdbcGrants.java": "MCP 認可情報の管理",
+    "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpResourceMetadata.java": "MCP リソース情報",
+    "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpTokenVerifier.java": "MCP トークン検証",
+    "backend/src/main/java/jp/vemi/mirel/foundation/mcp/McpWeb.java": "MCP フィルター設定",
+    "backend/src/main/java/jp/vemi/mirel/foundation/organization/dto/ApprovalStep.java": "承認ステップ",
+    "backend/src/main/java/jp/vemi/mirel/foundation/service/oauth2/GitHubOAuth2UserInfo.java": "OAuth ユーザー情報",
+    "backend/src/main/java/jp/vemi/mirel/foundation/web/api/dto/node/ItemNode.java": "入力ツリーの項目",
+    "backend/src/main/java/jp/vemi/mirel/foundation/web/api/dto/node/Node.java": "入力ツリーの節点",
+    "backend/src/main/java/jp/vemi/mirel/foundation/web/api/dto/node/RootNode.java": "入力ツリーのルート",
+    "backend/src/main/java/jp/vemi/mirel/foundation/web/api/dto/node/StencilParameterPrototypeNode.java": "入力項目の原型",
+    "backend/src/main/java/jp/vemi/mirel/foundation/web/model/ValueText.java": "選択肢",
+    "backend/src/main/java/jp/vemi/mirel/foundation/web/model/ValueTextItems.java": "選択肢一覧",
+    "backend/src/main/java/jp/vemi/mirel/security/CookieOrHeaderBearerTokenResolver.java": "認証トークンの取得",
+    "backend/src/main/java/jp/vemi/mirel/security/LoginCookies.java": "ログイン Cookie",
+    "backend/src/main/java/jp/vemi/mirel/security/controller/AuthenticationStatus.java": "認証状態",
+    "backend/src/main/java/jp/vemi/mirel/security/device/DeviceAuthSession.java": "デバイス認証セッション",
+    "backend/src/main/java/jp/vemi/ste/domain/DictionaryMetaData.java": "辞書メタデータ",
+    "backend/src/main/java/jp/vemi/ste/domain/EngineBinds.java": "テンプレートへの値の割当",
+    "backend/src/main/java/jp/vemi/ste/domain/dto/yml/StencilSettingsYml.java": "ステンシル設定",
+    "backend/src/main/java/jp/vemi/ste/domain/dto/yml/ValidationRule.java": "入力検証規則",
+    "backend/src/main/java/jp/vemi/ste/domain/engine/SteExecutor.java": "生成処理の実行",
+    "backend/src/main/java/jp/vemi/ste/domain/engine/StencilInputs.java": "ステンシル入力検証",
+    "backend/src/main/java/jp/vemi/ste/domain/engine/StructureReader.java": "構造化データの読込",
+    "backend/src/main/java/jp/vemi/ste/domain/engine/TemplateEngineProcessor.java": "テンプレート展開",
+    "apps/frontend-v3/src/app/navigation.schema.ts": "ナビゲーション定義",
+    "apps/frontend-v3/src/features/admin/api.ts": "API クライアント",
+    "apps/frontend-v3/src/features/organization/api.ts": "API クライアント",
+    "apps/frontend-v3/src/features/organization/types.ts": "型定義",
+    "apps/frontend-v3/src/features/promarker/constants/toastMessages.ts": "通知文言",
+    "apps/frontend-v3/src/lib/auth/authBroadcast.ts": "認証状態の通知",
+    "packages/ui/src/lib/styles.ts": "スタイル",
+    "packages/ui/src/lib/utils.ts": "ユーティリティ",
+    "packages/ui/src/theme/tokens.ts": "デザイントークン",
+    "packages/ui/vitest.setup.ts": "試験支援",
+    "tools/mcp/check_browser.cjs": "ブラウザー動作検査",
+    "apps/frontend-v3/src/App.tsx": "アプリ起点",
+    "apps/frontend-v3/src/app/routes.tsx": "ルート定義",
+    "apps/frontend-v3/src/contexts/MobileHeaderContext.tsx": "モバイルヘッダーの状態",
+    "apps/frontend-v3/src/features/saas-status/SaaSStatusPage.tsx": "画面",
+    "apps/frontend-v3/src/features/studio/contexts/StudioContext.tsx": "Studio の共有状態",
+    "apps/frontend-v3/src/features/studio/guards/StudioGuard.tsx": "Studio のアクセス制御",
+    "apps/frontend-v3/src/main.tsx": "起動"
+  },
+  "comparisons": [
+    {
+      "id": "Q01",
+      "title": "Controller の名前と入口",
+      "scope": "Java 本体の *Controller.java",
+      "path": "^backend/src/main/java/.*Controller\\.java$",
+      "cases": [
+        {
+          "label": "REST・application/controller",
+          "when": {
+            "text": "^\\s*@RestController\\b",
+            "path": "/application/controller/"
+          }
+        },
+        {
+          "label": "REST・別階層",
+          "when": {
+            "text": "^\\s*@RestController\\b"
+          }
+        },
+        {
+          "label": "@Controller",
+          "when": {
+            "text": "^\\s*@Controller\\b"
+          }
+        }
+      ],
+      "otherwise": "注釈未検出",
+      "decision": "配置だけで API を選ぶと、お知らせや認証の入口が漏れます。",
+      "limit": "HomeController と IndexController は画面用です。REST の中にも Mira のストリーム応答があり、末尾名だけから JSON の形は決まりません。",
+      "related": [
+        "N01",
+        "B01",
+        "R02"
+      ],
+      "expected": {
+        "REST・application/controller": 15,
+        "REST・別階層": 23,
+        "@Controller": 2,
+        "注釈未検出": 0
+      }
+    },
+    {
+      "id": "Q02",
+      "title": "Service と実装型の関係",
+      "scope": "Java 本体の全ソース",
+      "path": "^backend/src/main/java/.*\\.java$",
+      "cases": [
+        {
+          "label": "Service で終わる interface",
+          "when": {
+            "text": "\\binterface\\s+\\w+Service\\b"
+          }
+        },
+        {
+          "label": "@Service・Imp / Impl",
+          "when": {
+            "text": "^\\s*@Service\\b",
+            "path": "Imp[l]?\\.java$"
+          }
+        },
+        {
+          "label": "他の @Service",
+          "when": {
+            "text": "^\\s*@Service\\b"
+          }
+        }
+      ],
+      "otherwise": "上記の宣言なし",
+      "decision": "GenerateService は実装と分かれ、AnnouncementService は具象クラスです。",
+      "limit": "型の宣言とファイル名を照合。接尾辞から実装の数や注入対象を推定せず、既存の利用箇所をたどります。",
+      "related": [
+        "R01",
+        "B02",
+        "T02"
+      ],
+      "expected": {
+        "Service で終わる interface": 12,
+        "@Service・Imp / Impl": 10,
+        "他の @Service": 66,
+        "上記の宣言なし": 469
+      }
+    },
+    {
+      "id": "Q03",
+      "title": "基盤が参照するアプリ",
+      "scope": "foundation の Java 本体",
+      "path": "^backend/src/main/java/jp/vemi/mirel/foundation/.*\\.java$",
+      "cases": [
+        {
+          "label": "アプリを import",
+          "when": {
+            "text": "^\\s*import\\s+(?:static\\s+)?jp\\.vemi\\.mirel\\.apps\\."
+          }
+        }
+      ],
+      "otherwise": "該当記述なし",
+      "decision": "1fe6d788 では MCP の登録箇所だけが具体的なアプリを import しています。",
+      "limit": "登録先と機能本体の変更は別に審査します。静的な import から依存性注入の全経路は決まりません。",
+      "related": [
+        "D01",
+        "P01"
+      ],
+      "expected": {
+        "アプリを import": 1,
+        "該当記述なし": 203
+      }
+    },
+    {
+      "id": "Q04",
+      "title": "試験の配置と注入方法",
+      "scope": "backend の試験用 Java ソース",
+      "path": "^backend/(?:src/)?test/java/.*\\.java$",
+      "cases": [
+        {
+          "label": "標準外",
+          "when": {
+            "path": "^backend/test/"
+          }
+        },
+        {
+          "label": "自動注入と静的モック",
+          "when": {
+            "text": "(?s)\\A(?=.*@InjectMocks\\b)(?=.*\\bmockStatic\\()"
+          }
+        },
+        {
+          "label": "自動注入",
+          "when": {
+            "text": "^\\s*@InjectMocks\\b"
+          }
+        },
+        {
+          "label": "Service の直接生成",
+          "when": {
+            "text": "\\bnew\\s+\\w+Service(?:Imp|Impl)?\\s*\\("
+          }
+        }
+      ],
+      "otherwise": "その他・試験支援",
+      "decision": "試験の配置を先に決め、実物を含む依存構築には専用の準備を残します。",
+      "limit": "標準外、静的モック併用、自動注入、直接生成の順で分類。Gradle の試験ソースは84件。Mira と Studio の4クラスで15件成功、スキップ0件。",
+      "related": [
+        "T01",
+        "T02",
+        "B02"
+      ],
+      "expected": {
+        "標準外": 4,
+        "自動注入と静的モック": 3,
+        "自動注入": 17,
+        "Service の直接生成": 13,
+        "その他・試験支援": 51
+      }
+    },
+    {
+      "id": "Q05",
+      "title": "通信手段と応答の読み方",
+      "scope": "Web の src 配下の TS・TSX",
+      "path": "^apps/frontend-v3/src/.*\\.tsx?$",
+      "cases": [
+        {
+          "label": "ストリーム読取",
+          "when": {
+            "text": "\\.getReader\\("
+          }
+        },
+        {
+          "label": "両方",
+          "when": {
+            "imports": "/lib/api/client\\.ts$",
+            "text": "\\bfetch\\s*\\("
+          }
+        },
+        {
+          "label": "共有 client",
+          "when": {
+            "imports": "/lib/api/client\\.ts$"
+          }
+        },
+        {
+          "label": "直接 fetch",
+          "when": {
+            "text": "\\bfetch\\s*\\("
+          }
+        }
+      ],
+      "otherwise": "直接記述なし",
+      "decision": "通知の JSON、Studio の直接取得、Mira の逐次受信では、成功を判定する位置が異なります。",
+      "limit": "ストリームの読取を優先。共有 client は解決した直接参照、fetch は文字列検索です。ラッパー経由の利用と実際のリクエスト数は含みません。",
+      "related": [
+        "F02",
+        "R02",
+        "N01"
+      ],
+      "expected": {
+        "ストリーム読取": 1,
+        "両方": 0,
+        "共有 client": 35,
+        "直接 fetch": 7,
+        "直接記述なし": 216
+      }
+    },
+    {
+      "id": "Q06",
+      "title": "UI の利用名と公開名",
+      "scope": "Web・共通 UI の src 配下の TS・TSX",
+      "path": "^(?:apps/frontend-v3|packages/ui)/src/.*\\.tsx?$",
+      "cases": [
+        {
+          "label": "UI 内の試験",
+          "when": {
+            "path": "^packages/ui/.*\\.test\\.tsx?$"
+          }
+        },
+        {
+          "label": "UI 内の定義等",
+          "when": {
+            "path": "^packages/ui/"
+          }
+        },
+        {
+          "label": "別名を利用",
+          "when": {
+            "text": "\\bfrom\\s+['\"]@mirel/ui['\"]"
+          }
+        },
+        {
+          "label": "公開名を利用",
+          "when": {
+            "text": "\\bfrom\\s+['\"]@mireljs/ui-core['\"]"
+          }
+        }
+      ],
+      "otherwise": "直接記述なし",
+      "decision": "UI の参照名と、ワークスペースで選択するパッケージ名を分けます。",
+      "limit": "利用側は from 句を照合し、別名を優先。Button のバリエーション試験だけでは通知ベルの件数や読み上げ名を保証できません。",
+      "related": [
+        "U01",
+        "T01"
+      ],
+      "expected": {
+        "UI 内の試験": 7,
+        "UI 内の定義等": 37,
+        "別名を利用": 131,
+        "公開名を利用": 0,
+        "直接記述なし": 128
+      }
+    },
+    {
+      "id": "Q07",
+      "title": "ブラウザー試験の実行条件",
+      "scope": "E2E の *.spec.ts",
+      "path": "^packages/e2e/tests/.*\\.spec\\.ts$",
+      "cases": [
+        {
+          "label": "グループに skip",
+          "when": {
+            "text": "^\\s*test\\.describe\\.skip\\s*\\("
+          }
+        },
+        {
+          "label": "個別の skip 等",
+          "when": {
+            "text": "^\\s*test\\.(?:skip|fixme)\\s*\\("
+          }
+        }
+      ],
+      "otherwise": "記述なし",
+      "decision": "ファイルが存在しても、テスト結果が得られない場合があります。",
+      "limit": "グループ指定を優先。指定があるファイル内にも実行可能なケースがあり、条件付き除外もあります。今回 E2E は未実行です。",
+      "related": [
+        "T01",
+        "F01"
+      ],
+      "expected": {
+        "グループに skip": 15,
+        "個別の skip 等": 5,
+        "記述なし": 11
+      }
+    },
+    {
+      "id": "Q08",
+      "title": "ビルドと試験の切り分け",
+      "scope": "GitHub のワークフローと scripts のシェル",
+      "path": "^(?:\\.github/workflows/.*\\.yml(?:\\.disabled)?|scripts/.*\\.sh)$",
+      "cases": [
+        {
+          "label": "無効な拡張子",
+          "when": {
+            "path": "\\.disabled$"
+          }
+        },
+        {
+          "label": "UI の別名で選択",
+          "when": {
+            "text": "--filter\\s+@mirel/ui\\b"
+          }
+        },
+        {
+          "label": "backend の build",
+          "when": {
+            "text": "backend:build\\b"
+          }
+        },
+        {
+          "label": "Web の build",
+          "when": {
+            "text": "(?:pnpm\\s+(?:--filter\\s+frontend-v3\\s+)?build\\b)"
+          }
+        }
+      ],
+      "otherwise": "他の処理",
+      "decision": "実行対象をコマンド名とパッケージ名の両方で特定します。",
+      "limit": "無効な拡張子、UI、backend、Web の順に文字列で分類。コメントや複合スクリプトも含むため、CI の成功や失敗は推定できません。",
+      "related": [
+        "T01",
+        "U01"
+      ],
+      "expected": {
+        "無効な拡張子": 1,
+        "UI の別名で選択": 1,
+        "backend の build": 5,
+        "Web の build": 5,
+        "他の処理": 14
+      }
+    },
+    {
+      "id": "Q09",
+      "title": "適用時の衝突と試験",
+      "scope": "tools 配下の Python",
+      "path": "^tools/.*\\.py$",
+      "cases": [
+        {
+          "label": "衝突の試験",
+          "when": {
+            "path": "/test_.*\\.py$",
+            "text": "conflict"
+          }
+        },
+        {
+          "label": "衝突への言及",
+          "when": {
+            "text": "conflict"
+          }
+        },
+        {
+          "label": "他の試験",
+          "when": {
+            "path": "/test_.*\\.py$"
+          }
+        }
+      ],
+      "otherwise": "他のツール",
+      "decision": "既存の適用ツールに一括停止の試験があります。",
+      "limit": "conflict の記述から実装と試験を特定しました。適用ツールの既存 15 試験は成功。複数部品を合成する前の出力先重複は別の判定です。",
+      "related": [
+        "R05"
+      ],
+      "expected": {
+        "衝突の試験": 1,
+        "衝突への言及": 1,
+        "他の試験": 2,
+        "他のツール": 4
+      }
+    }
+  ],
+  "followUp": {
+    "revision": "427b6572b8cae691c61f4c9fdb15e9771f198002",
+    "rule": "D01",
+    "counts": {
+      "Q02": {
+        "Service で終わる interface": 12,
+        "@Service・Imp / Impl": 10,
+        "他の @Service": 66,
+        "上記の宣言なし": 473
+      },
+      "Q03": {
+        "アプリを import": 2,
+        "該当記述なし": 203
+      },
+      "Q04": {
+        "標準外": 4,
+        "自動注入と静的モック": 3,
+        "自動注入": 17,
+        "Service の直接生成": 13,
+        "その他・試験支援": 52
+      },
+      "Q09": {
+        "衝突の試験": 2,
+        "衝突への言及": 2,
+        "他の試験": 2,
+        "他のツール": 5
+      }
+    },
+    "decision": "構造化入力への対応で、基盤からアプリを参照する箇所が 1 件から 2 件に増えました。登録処理に加えて StructuredWeb が PublishedStencils にアップロードを渡します。D01 は登録と HTTP 受付の両方を審査対象にします。",
+    "test": "MCP の入力契約では直接入力・Excel 原本・管理済みの版を扱います。一般の file 入力や旧 Web 生成への流用は対象外です。 StructuredHttpTest は Python CLI を含む 10 件と、隔離した PostgreSQL で別途実行した 1 件が成功しました。"
+  },
+  "review": {
+    "revision": "1fe6d7884944522bec7d4d193468d14e328ad616",
+    "date": "2026-12-19",
+    "operations": [
+      "未読件数",
+      "モデル詳細",
+      "モデル一覧"
+    ],
+    "headline": "共通化するのは、応答と画面の間で値が保たれるかを判定する部分",
+    "proposal": "3つの読取操作に同じ必須パス・型の判定を使い、一覧では変換前後の値と順序も比較。表示の条件とテスト用の応答準備は機能側に残します。",
+    "scope": "MockMvc 10 件と Vitest・jsdom 45 件が成功。既知の描画エラーを再現する試験を含みます。Service、通信、周辺 UI は代役。実データ、検索条件、本番権限は未評価です。",
+    "evidence": [
+      {
+        "case": "未読件数",
+        "input": "0 / 1 / 99 / 100 件",
+        "result": "通知バッジは非表示 / 1 / 99 / 99+。未認証時は 401、Service 呼出しは 0 回。",
+        "status": "適合"
+      },
+      {
+        "case": "モデル詳細",
+        "input": "現行の応答",
+        "result": "0 件・1 件とも data.modelers が未定義。データブラウザは filter、エンティティ編集は length の参照で描画に失敗。",
+        "status": "不一致"
+      },
+      {
+        "case": "モデル詳細",
+        "input": "配列名のみ変換",
+        "result": "0 件は表示可能。1 件では列が recordData.undefined になり、編集画面の項目 ID は空欄。",
+        "status": "不一致"
+      },
+      {
+        "case": "モデル詳細",
+        "input": "配列名と複合キーを変換",
+        "result": "data.fields を data.modelers に対応付け、pk の fieldId と modelId を各要素直下にも設定。0 件は空表示、1 件は列 recordData.itemId と編集欄 itemId を取得。",
+        "status": "試験内で適合"
+      },
+      {
+        "case": "モデル一覧",
+        "input": "0 / 1 / 2 件",
+        "status": "適合",
+        "result": "モデル ID と名前を選択肢の値・表示名へ変換。サーバーが返した順序で 2 件目まで一致しました。"
+      },
+      {
+        "case": "モデル一覧",
+        "input": "data 欠落・null を合成",
+        "status": "不一致",
+        "result": "どちらも画面側では正常な 0 件と同じ空配列になります。変換前の応答を検査すると欠落と型違いを検出できます。"
+      }
+    ],
+    "gate": "Studio 担当者が項目の変換場所と保存時の互換性を決めるまで、試験用の変換を本体に反映しない。",
+    "handoff": "今回の変更は試験用の台帳と判定処理に限定。API、画面、共通基盤のファイルは生成対象から外します。",
+    "rows": [
+      {
+        "id": "P01",
+        "label": "実行文脈",
+        "decisions": [
+          "個別",
+          "保留",
+          "保留"
+        ],
+        "why": "通知は利用者・テナント・ロールの引数を照合。Studio のテナント分離は Service を代替したため未検証。",
+        "when": "Studio 担当が実際の取得経路を含めて検証するとき"
+      },
+      {
+        "id": "P02",
+        "label": "生成物の保存",
+        "decisions": [
+          "対象外",
+          "対象外",
+          "対象外"
+        ],
+        "why": "3操作とも取得した JSON をメモリ上で照合し、成果物を登録しない。",
+        "when": "ファイル ID を返す操作を扱うとき"
+      },
+      {
+        "id": "R01",
+        "label": "出力の所有者",
+        "decisions": [
+          "適用",
+          "適用",
+          "適用"
+        ],
+        "why": "新規の試験と合成データだけを所有し、既存の Controller・Service・画面への差分は拒否。",
+        "when": "既存の実装変更を含めるとき"
+      },
+      {
+        "id": "R02",
+        "label": "応答と利用側の値",
+        "decisions": [
+          "適用",
+          "適用",
+          "適用"
+        ],
+        "why": "必須キーの位置と型を検査。0 と空配列は有効。欠落・null・型違いは不合格。",
+        "when": "必須・任意の区分や返却型を変えるとき"
+      },
+      {
+        "id": "R03",
+        "label": "認証・認可",
+        "decisions": [
+          "個別",
+          "保留",
+          "保留"
+        ],
+        "why": "通知は未認証なら 401、Service 呼出しは 0 回。Studio の認可は今回の単独 Controller 試験の外。",
+        "when": "基盤担当がフィルターを通した試験を追加するとき"
+      },
+      {
+        "id": "R04",
+        "label": "配信対象と既読",
+        "decisions": [
+          "個別",
+          "対象外",
+          "対象外"
+        ],
+        "why": "配信先と既読の判定は通知の業務試験に残す。モデルの項目数とは独立。",
+        "when": "通知の配信条件が変わるとき"
+      },
+      {
+        "id": "R05",
+        "label": "出力先の競合",
+        "decisions": [
+          "対象外",
+          "対象外",
+          "対象外"
+        ],
+        "why": "隔離した作業先だけを使い、利用側リポジトリへの出力を作らない。",
+        "when": "生成先を宣言するとき"
+      },
+      {
+        "id": "B01",
+        "label": "操作ごとの形",
+        "decisions": [
+          "個別",
+          "個別",
+          "個別"
+        ],
+        "why": "通知は count、詳細は複合キー、一覧は各行の ID と表示名を照合。",
+        "when": "API 担当がキー・階層を変更するとき"
+      },
+      {
+        "id": "B02",
+        "label": "空と失敗の区別",
+        "decisions": [
+          "個別",
+          "個別",
+          "個別"
+        ],
+        "why": "通知は 0 件と未認証、詳細と一覧は空配列とキー欠落を区別。依存先の失敗は Service 試験に残す。",
+        "when": "依存先の失敗を別の応答に変換するとき"
+      },
+      {
+        "id": "B03",
+        "label": "固定値の管理",
+        "decisions": [
+          "対象外",
+          "対象外",
+          "対象外"
+        ],
+        "why": "本体の既定値・定数の置き場は変更しない。",
+        "when": "業務処理の作成を対象とするとき"
+      },
+      {
+        "id": "F01",
+        "label": "ZIP 保存の可否",
+        "decisions": [
+          "対象外",
+          "対象外",
+          "対象外"
+        ],
+        "why": "いずれも ZIP を生成しない読取操作。",
+        "when": "生成結果の保存を対象とするとき"
+      },
+      {
+        "id": "F02",
+        "label": "要求先 URL",
+        "decisions": [
+          "適用",
+          "適用",
+          "適用"
+        ],
+        "why": "ブラウザーが要求する最終パスを照合。Axios の baseURL と fetch の組み立ては既存処理に任せる。",
+        "when": "プロキシやクライアントの切替時"
+      },
+      {
+        "id": "F03",
+        "label": "キャッシュ更新",
+        "decisions": [
+          "対象外",
+          "対象外",
+          "対象外"
+        ],
+        "why": "既読状態の変更と再取得は読取操作から切り離す。",
+        "when": "既読・未読の更新を扱うとき"
+      },
+      {
+        "id": "U01",
+        "label": "画面固有の表示",
+        "decisions": [
+          "個別",
+          "対象外",
+          "対象外"
+        ],
+        "why": "通知の 0・1・99・100 件を非表示・1・99・99+ に対応付ける。共通 Button の実装は対象外。",
+        "when": "通知の表示上限や操作性を変えるとき"
+      },
+      {
+        "id": "N01",
+        "label": "試験する入口",
+        "decisions": [
+          "適用",
+          "適用",
+          "適用"
+        ],
+        "why": "単発の GET と JSON 応答に限定。HTML、逐次応答、バイナリは別の試験に分ける。",
+        "when": "異なる形式の操作を追加するとき"
+      },
+      {
+        "id": "D01",
+        "label": "基盤からの参照",
+        "decisions": [
+          "対象外",
+          "対象外",
+          "対象外"
+        ],
+        "why": "既存の読取 API だけを使い、MCP の提供元や HTTP 受付には手を加えない。",
+        "when": "MCP に操作を追加するとき"
+      },
+      {
+        "id": "T01",
+        "label": "試験の実行判定",
+        "decisions": [
+          "適用",
+          "適用",
+          "適用"
+        ],
+        "why": "実行結果と期待件数を照合。未実行や除外を成功に数えず、現行の不一致を検出した試験を区別。",
+        "when": "ビルドや試験の収集条件が変わるとき"
+      },
+      {
+        "id": "T02",
+        "label": "試験の依存構築",
+        "decisions": [
+          "個別",
+          "個別",
+          "個別"
+        ],
+        "why": "通知の実行文脈、詳細の複合キー、一覧の順序付きヘッダー、画面の代役は手書きで維持。",
+        "when": "異なる操作でも同じ依存構築が繰り返されるとき"
+      }
+    ],
+    "issue": "https://nyask.vemi.jp/items/01a28c5b-63a6-7e19-bc35-e6646a1cc1e1",
+    "issueName": "MIREL#3578"
+  },
+  "pattern": {
+    "key": "read-contract",
+    "title": "モデル一覧では、変換前の欠落と 2 件目の取り違えを検出",
+    "result": "判定は共有。操作別の生成は 0 件",
+    "common": "工程3の必須パス・型の判定を再利用。今回、台帳から操作を選び、要求先と変換前後の値を順番に照合する処理を追加しました。",
+    "local": "一覧には操作 1 行と項目対応 2 行を追加。ヘッダーの準備と選択肢の表示試験は手書きです。新しい通信方式や画面の準備までは台帳から作れません。",
+    "counter": "2 件目の表示名だけを 1 件目と同じに変えた隔離試験では、0 件と 1 件は成功し、2 件だけが不合格になりました。",
+    "boundary": "検索条件を指定しない合成データを使用。並び順の規約は設けず、渡された順序が画面まで保たれることを検証しました。名前が空のモデルの扱いは未決です。",
+    "related": [
+      "R01",
+      "R02",
+      "F02",
+      "N01",
+      "T01"
+    ],
+    "sources": [
+      "choiceList",
+      "choiceAdapter",
+      "choiceConsumer",
+      "choiceSelector"
+    ],
+    "operations": [
+      "notice.unread",
+      "studio.detail",
+      "studio.choices"
+    ]
+  }
+}

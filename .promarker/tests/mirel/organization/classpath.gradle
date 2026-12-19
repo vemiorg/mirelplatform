@@ -1,0 +1,9 @@
+gradle.projectsEvaluated {
+    def backend = gradle.rootProject.project(':backend')
+    backend.tasks.register('trialClasspath') {
+        dependsOn backend.tasks.named('classes')
+        doLast {
+            new File(backend.rootDir, 'runtime.txt').text = backend.sourceSets.test.runtimeClasspath.asPath
+        }
+    }
+}

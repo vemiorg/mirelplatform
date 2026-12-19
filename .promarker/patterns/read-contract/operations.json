@@ -1,0 +1,54 @@
+{
+  "operations": [
+    {
+      "id": "notice.unread",
+      "url": "/mapi/api/announcements/unread-count",
+      "source": "count",
+      "target": "count",
+      "kind": "integer",
+      "columns": 0
+    },
+    {
+      "id": "studio.detail",
+      "url": "/mapi/api/studio/models/sample",
+      "source": "data.fields",
+      "target": "data.modelers",
+      "kind": "array",
+      "columns": 2
+    },
+    {
+      "id": "studio.choices",
+      "url": "/mapi/api/studio/models",
+      "source": "data",
+      "target": "data.models",
+      "kind": "array",
+      "columns": 2
+    }
+  ],
+  "columns": [
+    {
+      "operation": "studio.detail",
+      "source": "pk.modelId",
+      "target": "modelId",
+      "kind": "text"
+    },
+    {
+      "operation": "studio.detail",
+      "source": "pk.fieldId",
+      "target": "fieldId",
+      "kind": "text"
+    },
+    {
+      "operation": "studio.choices",
+      "source": "modelId",
+      "target": "value",
+      "kind": "text"
+    },
+    {
+      "operation": "studio.choices",
+      "source": "modelName",
+      "target": "text",
+      "kind": "text"
+    }
+  ]
+}

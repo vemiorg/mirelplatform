@@ -1,0 +1,107 @@
+[
+  {
+    "id": "featureflag",
+    "label": "機能フラグ",
+    "target": "featureflag.service",
+    "rule": "表示候補の判定は共通に1つ。利用側はアプリ ID と機能キーの対応だけを持つ。",
+    "state": "試作済み"
+  },
+  {
+    "id": "organization",
+    "label": "組織管理",
+    "target": "organization",
+    "rule": "設定の読取は Service・Repository・DTO を選択。承認経路と所属解決は個別に扱う。",
+    "state": "試作済み"
+  },
+  {
+    "id": "identity",
+    "label": "認証・セキュリティ",
+    "target": "security",
+    "rule": "JWT・OTP・OAuth2・鍵管理を共通の責務に集約。アプリには認証処理を複製しない。",
+    "state": "共通利用案"
+  },
+  {
+    "id": "context",
+    "label": "実行情報",
+    "target": "context",
+    "rule": "利用者とテナントはリクエストから取得。バッチ・MCP の主体は同じ前提で扱わない。",
+    "state": "参照済み"
+  },
+  {
+    "id": "tenant",
+    "label": "テナント",
+    "target": "tenant",
+    "rule": "所属・切替・招待の整合性を基盤側に置く。任意入力のテナント ID を信用しない。",
+    "state": "共通利用案"
+  },
+  {
+    "id": "account",
+    "label": "アカウント",
+    "target": "account",
+    "rule": "管理者向け更新と本人向け更新は別の入口にし、公開項目を分ける。",
+    "state": "設計案"
+  },
+  {
+    "id": "license",
+    "label": "ライセンス",
+    "target": "license",
+    "rule": "必要なライセンスを実行箇所で判定。機能フラグによる表示を許可の根拠にしない。",
+    "state": "共通利用案"
+  },
+  {
+    "id": "menu",
+    "label": "メニュー",
+    "target": "menu",
+    "rule": "ロール別のツリー構成を基盤で処理。表示と操作権限は独立に評価する。",
+    "state": "共通利用案"
+  },
+  {
+    "id": "files",
+    "label": "ファイル管理",
+    "target": "files / storage",
+    "rule": "ファイル登録と参照権限は files、保存先の切替は storage に集める。",
+    "state": "共通利用案"
+  },
+  {
+    "id": "audit",
+    "label": "監査",
+    "target": "audit",
+    "rule": "イベント名と操作の主体をアプリが渡し、保存・出力のポリシーは基盤が所有する。",
+    "state": "設計案"
+  },
+  {
+    "id": "mail",
+    "label": "メール",
+    "target": "mail",
+    "rule": "業務側は宛先とテンプレートを選ぶ。Azure・SMTP の選択は基盤の設定に集める。",
+    "state": "共通利用案"
+  },
+  {
+    "id": "mcp",
+    "label": "MCP",
+    "target": "mcp",
+    "rule": "通信・認証・監査は共通化。アプリがツールの入出力と実行対象を決める。",
+    "state": "共通利用案"
+  },
+  {
+    "id": "contract",
+    "label": "Web・例外",
+    "target": "web / exception",
+    "rule": "HTTP 型と例外変換を共通化。業務固有のノードは Web 基盤に追加しない。",
+    "state": "設計案"
+  },
+  {
+    "id": "operations",
+    "label": "運用・初期設定",
+    "target": "administration",
+    "rule": "統計・初期管理者・コード管理を分ける。運用専用 API を一般の CRUD に含めない。",
+    "state": "設計案"
+  },
+  {
+    "id": "runtime",
+    "label": "起動・設定",
+    "target": "config / support",
+    "rule": "共通設定と補助処理を分ける。起動クラスとアプリ固有設定の所有者はアプリ側に残す。",
+    "state": "設計案"
+  }
+]

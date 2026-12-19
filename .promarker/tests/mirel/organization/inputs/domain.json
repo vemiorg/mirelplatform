@@ -1,0 +1,73 @@
+{
+  "resources": [
+    {
+      "id": "CompanySettings",
+      "fields": [
+        "id",
+        "organizationId",
+        "periodCode",
+        "fiscalYearStart",
+        "currencyCode",
+        "timezone",
+        "locale"
+      ]
+    },
+    {
+      "id": "OrganizationSettings",
+      "fields": [
+        "id",
+        "organizationId",
+        "periodCode",
+        "allowFlexibleSchedule",
+        "requireApproval",
+        "maxMemberCount",
+        "extendedSettings"
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "id": "dto",
+      "ids": [
+        "company.list"
+      ],
+      "parts": [
+        "dto"
+      ]
+    },
+    {
+      "id": "repository",
+      "ids": [
+        "company.period"
+      ],
+      "parts": [
+        "repository"
+      ]
+    },
+    {
+      "id": "service",
+      "ids": [
+        "company.list",
+        "company.period"
+      ],
+      "parts": [
+        "service"
+      ]
+    },
+    {
+      "id": "chain",
+      "ids": [
+        "company.list",
+        "company.period",
+        "organization.list"
+      ],
+      "parts": [
+        "dto",
+        "repository",
+        "service",
+        "api",
+        "test"
+      ]
+    }
+  ]
+}

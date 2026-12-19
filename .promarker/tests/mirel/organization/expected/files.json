@@ -1,0 +1,20 @@
+{
+  "existing": [
+    "test/OrganizationSettingsControllerListTest",
+    "test/UserOrganizationControllerListTest"
+  ],
+  "pair": [
+    "main/OrganizationSettingsController",
+    "test/OrganizationSettingsControllerListTest"
+  ],
+  "period": [
+    "main/OrganizationSettingsController",
+    "test/OrganizationSettingsControllerPeriodTest"
+  ],
+  "combined": [
+    "main/OrganizationSettingsController",
+    "test/OrganizationSettingsControllerReadTest",
+    "main/UserOrganizationController",
+    "test/UserOrganizationControllerListTest"
+  ]
+}

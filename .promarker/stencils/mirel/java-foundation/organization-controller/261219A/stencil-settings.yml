@@ -1,0 +1,24 @@
+# 組織設定を一覧または期間指定で照会する GET API の Controller を生成する。
+# 同じ URL 配下の操作をまとめ、照会先の Service は操作ごとに選ぶ。
+stencil:
+  config:
+    id: /mirel/java-foundation/organization-controller
+    categoryId: /mirel/java-foundation
+    categoryName: Java 共通基盤
+    serial: 261219A
+    name: 組織管理の読取 Controller
+  dataElement:
+    - id: controllerName
+    - id: contract
+  dataDomain:
+    - id: controllerName
+      name: Controller の基底名
+      type: text
+      validation:
+        required: true
+        pattern: '^[A-Z][A-Za-z0-9]{0,63}$'
+    - id: contract
+      name: 選択済み操作の JSON
+      type: textarea
+      validation:
+        required: true

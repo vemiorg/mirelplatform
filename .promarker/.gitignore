@@ -1,0 +1,5 @@
+# Vim recovery files stay local while the editor is active.
+.*.sw[a-p]
+
+# Local apply receipts contain absolute workspace paths.
+/history/

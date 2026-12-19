@@ -1,0 +1,4 @@
+interface:
+  display_name: "ProMarker 開発標準の整理"
+  short_description: "既存リポジトリの規約と例外を調べ、変更単位からステンシルを設計する"
+  default_prompt: "$promarker-project-rules で対象リポジトリを俯瞰し、規約と反例からステンシルの候補を整理してください。"

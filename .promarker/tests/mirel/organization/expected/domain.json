@@ -1,0 +1,21 @@
+{
+  "dto": [
+    "CompanySettingsReadDto"
+  ],
+  "repository": [
+    "CompanySettingsReadRepository"
+  ],
+  "service": [
+    "CompanySettingsReadService"
+  ],
+  "chain": [
+    "CompanySettingsReadDto",
+    "CompanySettingsReadRepository",
+    "CompanySettingsReadService",
+    "OrganizationSettingsReadDto",
+    "OrganizationSettingsReadRepository",
+    "OrganizationSettingsReadService",
+    "OrganizationSettingsQueryController",
+    "OrganizationSettingsQueryControllerReadTest"
+  ]
+}

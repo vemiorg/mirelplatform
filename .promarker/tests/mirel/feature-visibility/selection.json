@@ -1,0 +1,34 @@
+{
+  "revision": "1fe6d7884944522bec7d4d193468d14e328ad616",
+  "serial": "261219A",
+  "moduleName": "mste",
+  "applicationId": "promarker",
+  "views": [
+    {
+      "name": "Generation",
+      "fields": [
+        {
+          "name": "basic",
+          "key": "promarker.basic_generation"
+        },
+        {
+          "name": "multipleFiles",
+          "key": "promarker.multi_file_generation"
+        }
+      ]
+    },
+    {
+      "name": "Editor",
+      "fields": [
+        {
+          "name": "editor",
+          "key": "promarker.stencil_editor"
+        },
+        {
+          "name": "upload",
+          "key": "promarker.custom_stencil_upload"
+        }
+      ]
+    }
+  ]
+}
