@@ -71,6 +71,36 @@ class DraftRegistryTest {
 
     @AfterEach void drop() { admin.execute("drop schema if exists " + schema + " cascade"); }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named="MCP_TEST_PODMAN", matches="true")
+    void isolatedPreviewAndRegistration() throws Exception {
+        var controller = new jp.vemi.mirel.apps.mste.application.controller.DraftPreviewController(json);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "registry", registry);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        var sample = sample(alice, "isolated");
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .post("/apps/mste/authoring/preview").principal(alice::subject)
+            .contentType("application/json").content(sample.raw());
+        var response = mvc.perform(request).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertEquals(sample.reply(), json.readTree(response.getContentAsByteArray()).required("data"));
+        assertEquals(0, count());
+        var submit = org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .post("/apps/mste/authoring/drafts").principal(alice::subject)
+            .contentType("application/json").content(sample.raw())
+            .header("X-Tenant-ID", alice.tenant()).header("X-ProMarker-Source", source)
+            .header("X-ProMarker-Serial", sample.submission().serial())
+            .header("X-ProMarker-Request", sample.submission().request())
+            .header("X-ProMarker-Output", sample.submission().output());
+        var receipt = mvc.perform(submit).andReturn().getResponse();
+        assertEquals(200, receipt.getStatus());
+        var data = json.readTree(receipt.getContentAsByteArray()).required("data");
+        assertEquals("submitted", data.required("mode").asText());
+        assertFalse(data.has("outputs"));
+        assertEquals(1, count());
+        assertEquals(sample.submission().output(), db.queryForObject("select output_sha256 from promarker_draft", String.class));
+    }
+
     @Test void immutableAndScoped() throws Exception {
         var sample = sample(alice,"abc");
         var proposal = sample.submission();

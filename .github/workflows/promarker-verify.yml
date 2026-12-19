@@ -48,22 +48,34 @@ jobs:
           for suite in mcp promarker-contract promarker-authoring promarker-workspace; do
             python -IB -m unittest discover -s "tools/$suite"
           done
+      - name: Build the isolated worker for controller and PostgreSQL tests
+        run: |
+          ./gradlew --max-workers=2 :backend:draftWorker
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          podman build -f tools/promarker-authoring/Containerfile -t localhost/promarker-draft:1 backend/build/draft-worker
       - name: Compare draft, MCP preview and ZIP and compile generated Java
         env:
           MCP_TEST_DATABASE: disposable
+          MCP_TEST_PODMAN: "true"
           DATABASE_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
           DATABASE_USER: postgres
           DATABASE_PASS: disposable
         run: |
           MCP_TEST_PYTHON="$(command -v python)"
           export MCP_TEST_PYTHON
-          ./gradlew --max-workers=2 :backend:draftWorker :backend:test \
+          ./gradlew --max-workers=2 :backend:test \
             --tests '*DraftWorkerTest' --tests '*DraftPreviewControllerTest' \
             --tests '*DraftRegistryTest' --tests '*DraftParityTest' --tests '*StencilArchiveTest' \
             --tests '*PublishedInputTest' --tests '*StructuredHttpTest'
+          python - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          tests = ET.parse(glob.glob('backend/build/test-results/test/*DraftRegistryTest.xml')[0])
+          smoke = tests.find(".//testcase[@name='isolatedPreviewAndRegistration()']")
+          if smoke is None or smoke.find('skipped') is not None:
+              raise SystemExit("Missing isolated preview and registration check")
+          PY
       - name: Test the isolated server image with synthetic data only
         run: |
-          podman build -f tools/promarker-authoring/Containerfile -t localhost/promarker-draft:1 backend/build/draft-worker
           python -IB tools/promarker-authoring/check_worker.py podman run --rm --pull=never -i \
             --network=none --read-only --read-only-tmpfs=false --cap-drop=all \
             --security-opt=no-new-privileges --user=65532:65532 --pids-limit=48 \
