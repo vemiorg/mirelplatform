@@ -19,7 +19,9 @@ from mcp.shared.exceptions import McpError
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "promarker-workspace"))
-import workspace  # noqa: E402 - resolve the sibling CLI under python -I
+import workspace
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from domain.profile import profile_request
 
 
 def save_archive(data, args, directory):
@@ -90,6 +92,11 @@ def rejected(data):
     if reason not in ("invalid_inputs", "unsupported_inputs"):
         return failure(1, "Tool result unavailable")
     result = failure(1, reason)
+    if isinstance(data.get("errors"), list):
+        result["errors"] = [
+            {key: item[key] for key in ("code", "field") if isinstance(item.get(key), str)}
+            for item in data["errors"][:100] if isinstance(item, dict)
+        ]
     if isinstance(data.get("diagnostics"), list):
         result["diagnostics"] = [
             {key: item[key] for key in ("code", "pointer", "cell") if isinstance(item.get(key), str)}
@@ -156,23 +163,46 @@ def main():
         if (not parsed.hostname or parsed.username is not None or parsed.query or parsed.fragment
                 or not (parsed.scheme == "https" or local and parsed.scheme == "http") or not token.strip()):
             raise ValueError
+        from_history = len(sys.argv) == 4 and sys.argv[1:3] == ["revision_status","--receipt"]
+        profiled = len(sys.argv) == 4 and sys.argv[2] == "--profile"
         raw = None
-        if len(sys.argv) == 3 and sys.argv[1] == "upload":
+        if from_history:
+            args = workspace.revision_request(Path.cwd(), sys.argv[3])
+        elif len(sys.argv) == 3 and sys.argv[1] == "upload":
             raw = read_workbook(sys.argv[2])
-        elif len(sys.argv) != 2 or sys.argv[1] not in ("search", "describe", "validate", "preview", "generate"):
+        elif (not profiled and len(sys.argv) != 2) or sys.argv[1] not in ("search", "describe", "validate", "preview", "generate"):
             raise ValueError
         if sys.argv[1] == "generate":
             directory = Path(os.environ["PROMARKER_OUTPUT"])
             if not directory.is_absolute() or not directory.is_dir():
                 raise ValueError
-        args = json.load(sys.stdin, object_pairs_hook=unique_keys)
+        if not from_history:
+            args = json.load(sys.stdin, object_pairs_hook=unique_keys)
         json.dumps(args, allow_nan=False)
         if not isinstance(args, dict):
             raise ValueError
+        if profiled:
+            try:
+                args, pinned = profile_request(Path.cwd(), sys.argv[3], sys.argv[1], args)
+            except (ValueError, RecursionError, OSError):
+                return failure(2, "Invalid project profile or input overrides")
     except (KeyError, ValueError, RecursionError, OSError):
-        return failure(2, "Expected MIREL_MCP_URL, MIREL_MCP_TOKEN, search|describe|validate|preview|generate|upload relative.xlsx and JSON object (generate requires PROMARKER_OUTPUT)")
+        return failure(2, "Expected MIREL_MCP_URL, MIREL_MCP_TOKEN, search|describe|validate|preview|generate [--profile NAME] or upload relative.xlsx and JSON object, or revision_status --receipt PATH (generate requires PROMARKER_OUTPUT)")
     try:
         result = asyncio.run(asyncio.wait_for(invoke(url, token, sys.argv[1], args, raw), timeout=30))
+        if from_history and result["ok"]:
+            data = result["data"]
+            active = data.get("activeSerials")
+            if (not args.items() <= data.items() or not isinstance(active, list)
+                    or not all(isinstance(v, str) and v for v in active)
+                    or data.get("state") != ("retired" if not active else
+                                             "current" if args["serial"] in active else "superseded")):
+                return failure(4, "Inconsistent revision status")
+        if profiled and result["ok"]:
+            data = result["data"]
+            if (data.get("id") != args["id"] or data.get("serial") != args["serial"]
+                    or (sys.argv[1] in ("preview", "generate") and data.get("stencilSha256") != pinned)):
+                return failure(4, "Project revision mismatch")
         if result["ok"] and sys.argv[1] == "generate":
             return save_archive(result["data"], args, directory)
         return result

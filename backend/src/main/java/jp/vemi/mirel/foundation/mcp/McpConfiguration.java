@@ -5,6 +5,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import jp.vemi.mirel.apps.mste.mcp.PublishedStencils;
+import jp.vemi.mirel.apps.mste.mcp.DraftRegistry;
 import jp.vemi.mirel.foundation.abst.dao.repository.*;
 import jp.vemi.mirel.security.jwt.JwtService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -68,6 +69,15 @@ class McpConfiguration {
             return RegisteredClient.from(configured).id(saved.getId()).build();
         });
         return new InMemoryRegisteredClientRepository(Objects.requireNonNull(registration));
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = {"promarker.authoring.enabled", "promarker.authoring.registration"}, havingValue = "true")
+    DraftRegistry draftRegistry(McpDatabase store, McpIdentity identity) {
+        return new DraftRegistry(store.db, owner -> identity.allowed(owner)
+            && identity.memberships().findByUserIdAndTenantId(owner.subject(), owner.tenant())
+                .filter(McpTokenVerifier::member)
+                .filter(row -> Set.of("OWNER", "MANAGER").contains(row.getRoleInTenant())).isPresent());
     }
 
     @Bean McpJdbcGrants mcpGrants(McpDatabase store, RegisteredClientRepository clients) {
@@ -136,7 +146,8 @@ class McpConfiguration {
         var verifier = new McpTokenVerifier(keys.decoder(), metadata.issuer(), metadata.resource(),
             identity.memberships(), profile::active);
         var sink = new McpAuditSink(audit);
-        var stencils = new PublishedStencils(store.db, metadata.scopes().contains(McpResourceMetadata.GENERATE));
+        var stencils = new PublishedStencils(store.db, metadata.scopes().contains(McpResourceMetadata.GENERATE),
+            env.getProperty("promarker.authoring.catalog", Boolean.class, false));
         var gateway = new McpGateway(stencils.catalog(), stencils::permitted, sink);
         var limiter = new McpRateLimit(redis, env.getRequiredProperty("mirel.mcp.namespace"),
             env.getProperty("mirel.mcp.limit.peer", Integer.class, 60),

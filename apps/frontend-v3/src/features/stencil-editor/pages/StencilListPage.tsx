@@ -1,6 +1,8 @@
+import { useAuthStore } from '@/stores/authStore';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  ClipboardCheck,
   Plus,
   ArrowLeft,
   Search,
@@ -76,6 +78,7 @@ function Versions({ item }: { item: StencilListItem }) {
 
 export function StencilListPage() {
   const catalog = useCatalog();
+  const admin = useAuthStore((state) => state.user?.roles?.includes('ADMIN'));
   const navigate = useNavigate();
   const [q, search] = useState('');
   const [category, filter] = useState('');
@@ -102,6 +105,12 @@ export function StencilListPage() {
         </button>
         <h1>ステンシル管理</h1>
         <div className="pm-tools">
+          {admin && (
+            <button className="pm-btn" onClick={() => navigate('/promarker/reviews')}>
+              <ClipboardCheck size={16} />
+              下書きレビュー
+            </button>
+          )}
           <McpAccess catalog={catalog} />
           <button className="pm-ico" title="一覧を更新" onClick={catalog.refresh}>
             <RefreshCw />

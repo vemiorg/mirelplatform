@@ -6,6 +6,7 @@ import { UiCatalogPage } from '@/features/catalog/pages/UiCatalogPage';
 import { SiteMapPage } from '@/features/sitemap/pages/SiteMapPage';
 import ProMarkerPageWithErrorBoundary from '@/features/promarker/pages/ProMarkerPage';
 import { StencilEditor } from '@/features/stencil-editor/components/StencilEditor';
+import { DraftReviewPage } from '@/features/stencil-editor/pages/DraftReviewPage';
 import { StencilListPage } from '@/features/stencil-editor/pages/StencilListPage';
 import { SaaSStatusPage } from '@/features/saas-status';
 import { 
@@ -243,6 +244,11 @@ export const router = createBrowserRouter([
             path: 'promarker',
             element: <ProMarkerPageWithErrorBoundary />,
             handle: { title: 'ProMarker - 払出画面' },
+          },
+          {
+            path: 'promarker/reviews',
+            element: <DraftReviewPage />,
+            handle: { title: 'ProMarker - 下書きレビュー' },
           },
           {
             path: 'promarker/stencils',

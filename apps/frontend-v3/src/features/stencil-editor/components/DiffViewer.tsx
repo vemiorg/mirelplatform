@@ -1,6 +1,7 @@
 /**
  * コード差分表示コンポーネント
  */
+import { diffLines } from 'diff';
 import React, { useMemo } from 'react';
 import ReactDiffViewer, { DiffMethod } from 'react-diff-viewer-continued';
 import { useTheme } from '@/lib/hooks/useTheme';
@@ -23,37 +24,21 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   // language, // 未使用のためコメントアウト
 }) => {
   const { isDark } = useTheme();
-  
-  // 差分がない場合の判定
-  const hasChanges = useMemo(() => {
-    return oldValue !== newValue;
-  }, [oldValue, newValue]);
 
-  // 変更行数のカウント
   const changeStats = useMemo(() => {
-    const oldLines = oldValue.split('\n');
-    const newLines = newValue.split('\n');
-    
+    if (oldValue === newValue) return;
+    const changes = diffLines(oldValue, newValue, { maxEditLength: 2000, timeout: 100 });
+    if (!changes) return;
     let additions = 0;
     let deletions = 0;
-    
-    // 簡易的な差分カウント（行単位）
-    const maxLines = Math.max(oldLines.length, newLines.length);
-    for (let i = 0; i < maxLines; i++) {
-      if (i >= oldLines.length) {
-        additions++;
-      } else if (i >= newLines.length) {
-        deletions++;
-      } else if (oldLines[i] !== newLines[i]) {
-        additions++;
-        deletions++;
-      }
+    for (const part of changes) {
+      if (part.added) additions += part.count;
+      if (part.removed) deletions += part.count;
     }
-    
     return { additions, deletions };
   }, [oldValue, newValue]);
 
-  if (!hasChanges) {
+  if (oldValue === newValue) {
     return (
       <div className="rounded border border-border bg-surface-subtle p-8 text-center">
         <p className="text-muted-foreground">変更はありません</p>
@@ -63,11 +48,12 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 
   return (
     <div className="diff-viewer-container">
-      {/* 変更統計 */}
-      <div className="mb-2 flex items-center gap-4 text-sm">
-        <span className="text-green-600 dark:text-green-400">+{changeStats.additions} 追加</span>
-        <span className="text-red-600 dark:text-red-400">-{changeStats.deletions} 削除</span>
-      </div>
+      {changeStats && (
+        <div className="mb-2 flex items-center gap-4 text-sm">
+          <span className="text-green-600 dark:text-green-400">+{changeStats.additions} 追加</span>
+          <span className="text-red-600 dark:text-red-400">-{changeStats.deletions} 削除</span>
+        </div>
+      )}
 
       {/* 差分表示 */}
       <div className="overflow-auto rounded border border-border">

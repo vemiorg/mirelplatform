@@ -1,0 +1,6 @@
+.env*
+*.local
+*.code-workspace
+__pycache__/
+runs/
+.DS_Store
