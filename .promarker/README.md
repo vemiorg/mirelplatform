@@ -28,7 +28,7 @@
 
 ## 本体更新時の検証
 
-作業ブランチに最新の `origin/develop` を取り込み、JDK 21 と Python 3.9 以上で次の順に実行する。
+本体の変更がステンシルに影響するときは、検証対象のコミットをチェックアウトし、JDK 21 と Python 3.9 以上で次の順に実行する。
 
 ```sh
 python3 -B .promarker/report/build.py --check
