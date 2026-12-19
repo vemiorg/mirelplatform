@@ -101,6 +101,50 @@ class DraftRegistryTest {
         assertEquals(sample.submission().output(), db.queryForObject("select output_sha256 from promarker_draft", String.class));
     }
 
+    private DraftReviews.Decision decision(DraftReviews.Entry e, String action) {
+        return new DraftReviews.Decision(e.target(),e.pin(),e.active(),e.event(),action,"CI-123");
+    }
+
+    @Test void reviewOfScopedDraftsAndStaleDecisions() throws Exception {
+        installCatalog();
+        installSql("web-review");
+        submit(sample(alice,"first"));
+        submit(sample(alice,"second","261219B"));
+        submit(sample(new Owner("alice","other"),"private"));
+        db.execute("insert into promarker_reviewer values ('tenant','team:one',session_user,'bob',true,true)");
+        var reviews = new DraftReviews(db,bob);
+        assertEquals(2,reviews.list(0).size());
+        assertTrue(new DraftReviews(db,alice).list(0).isEmpty());
+        assertTrue(new DraftReviews(db,new Owner("bob","other")).list(0).isEmpty());
+        var key = new DraftReviews.Target("team:one","/test/record","261219A");
+        assertThrows(AccessDeniedException.class, () -> reviews.detail(new DraftReviews.Target(
+            "team:forbidden",key.id(),key.serial())));
+        var first = reviews.detail(key);
+        assertTrue(first.current().isEmpty());
+        assertEquals("first ${value}",first.draft().get("files/value.txt.ftl"));
+        var approve = decision(first.entry(),"approve");
+        assertThrows(AccessDeniedException.class, () -> reviews.decide(decision(first.entry(),"publish")));
+        db.execute("update promarker_reviewer set subject_id='alice'");
+        assertThrows(AccessDeniedException.class, () -> reviews.decide(approve));
+        assertThrows(AccessDeniedException.class, () -> new DraftReviews(db,alice).decide(approve));
+        db.execute("update promarker_reviewer set subject_id='bob'");
+        reviews.decide(approve);
+        assertThrows(DraftReviews.Conflict.class, () -> reviews.decide(approve));
+        var ready = reviews.detail(key);
+        var publish = decision(ready.entry(),"publish");
+        assertThrows(DataAccessException.class, () -> db.queryForObject("""
+            select promarker_web_decide('bob','tenant','team:one','/test/record','261219A',?,'publish',null,'CI',0)
+            """,Long.class,publish.pin()));
+        reviews.decide(publish);
+        var detail = reviews.detail(new DraftReviews.Target(key.scope(),key.id(),"261219B"));
+        assertEquals("261219A",detail.entry().active());
+        assertEquals(first.draft(),detail.current());
+        assertEquals("second ${value}",detail.draft().get("files/value.txt.ftl"));
+        assertEquals(List.of("publish","approve"),detail.history().stream().map(DraftReviews.Event::operation).toList());
+        db.execute("update promarker_draft set source_files=convert_to('{}','UTF8') where serial='261219B'");
+        assertThrows(DraftReviews.Conflict.class, () -> reviews.detail(detail.entry().target()));
+    }
+
     @Test void immutableAndScoped() throws Exception {
         var sample = sample(alice,"abc");
         var proposal = sample.submission();

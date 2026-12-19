@@ -65,7 +65,7 @@ jobs:
           export MCP_TEST_PYTHON
           ./gradlew --max-workers=2 :backend:test \
             --tests '*DraftWorkerTest' --tests '*DraftPreviewControllerTest' \
-            --tests '*DraftRegistryTest' --tests '*DraftParityTest' --tests '*StencilArchiveTest' \
+            --tests '*DraftRegistryTest' --tests '*DraftReviewControllerTest' --tests '*DraftParityTest' --tests '*StencilArchiveTest' \
             --tests '*PublishedInputTest' --tests '*StructuredHttpTest'
           python - <<'PY'
           import glob, xml.etree.ElementTree as ET

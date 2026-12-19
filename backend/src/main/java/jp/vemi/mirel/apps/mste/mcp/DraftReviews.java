@@ -1,0 +1,102 @@
+package jp.vemi.mirel.apps.mste.mcp;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.*;
+import jp.vemi.mirel.foundation.mcp.McpIdentity.Owner;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.security.access.AccessDeniedException;
+
+/** A session uses a dedicated login mapped to a single web reviewer. Never use the MCP pool. */
+public record DraftReviews(JdbcOperations db, Owner owner) {
+    public record Target(String scope, String id, String serial) {}
+    public record Entry(Target target, String pin, String active, String event, String source, String author,
+                        Instant submitted, String request, String output, boolean approved, boolean published,
+                        boolean canApprove, boolean canPublish) {}
+    public record Event(String operation, String serial, String actor, String evidence, Instant at) {}
+    public record Detail(Entry entry, Map<String,String> current, Map<String,String> draft, List<Event> history) {}
+    public record Decision(Target target, String pin, String active, String event, String action, String evidence) {}
+    public static final class Conflict extends RuntimeException {}
+
+    private static final String QUEUE = "select * from promarker_queue where tenant_id=? and subject_id=? ";
+    private static final RowMapper<Entry> MAP = (rs, i) -> {
+        var key = new Target(rs.getString("scope_id"), rs.getString("stencil_id"), rs.getString("serial"));
+        var approved = rs.getBoolean("approved");
+        var published = rs.getBoolean("published");
+        var author = rs.getString("submitted_by");
+        return new Entry(key, rs.getString("revision_sha256"), rs.getString("active_serial"),
+            rs.getString("last_event"), rs.getString("source_ref"), author, rs.getTimestamp("submitted_at").toInstant(),
+            rs.getString("request_sha256"), rs.getString("output_sha256"), approved, published,
+            !approved && rs.getBoolean("can_approve") && !author.equals(rs.getString("subject_id")),
+            approved && !published && rs.getBoolean("can_publish"));
+    };
+
+    public List<Entry> list(int page) {
+        if (page < 0 || page > 1000000) throw new IllegalArgumentException();
+        return db.query(QUEUE + "order by submitted_at desc, scope_id, stencil_id, serial limit 30 offset ?",
+            MAP, owner.tenant(), owner.subject(), page * 30);
+    }
+
+    private Entry entry(Target key) {
+        if (key == null) throw new IllegalArgumentException();
+        return db.query(QUEUE + "and scope_id=? and stencil_id=? and serial=?", MAP, owner.tenant(),
+            owner.subject(), key.scope(), key.id(), key.serial()).stream().findFirst()
+            .orElseThrow(() -> new AccessDeniedException("unavailable"));
+    }
+
+    public Detail detail(Target key) throws Exception {
+        var e = entry(key);
+        var draft = files(key, e.pin());
+        var current = e.active() == null ? Map.<String,String>of() :
+            files(new Target(key.scope(), key.id(), e.active()), null);
+        var events = db.query("""
+            select * from promarker_review_log where tenant_id=? and subject_id=? and scope_id=? and stencil_id=?
+            order by event_id desc limit 50
+            """, (rs,i) -> new Event(rs.getString("operation"), rs.getString("serial"), rs.getString("actor"),
+                rs.getString("evidence"), rs.getTimestamp("recorded_at").toInstant()),
+            owner.tenant(), owner.subject(), key.scope(), key.id());
+        if (!entry(key).equals(e)) throw new Conflict();
+        return new Detail(e, current, draft, events);
+    }
+
+    private Map<String,String> files(Target key, String expected) throws Exception {
+        var row = db.queryForMap("select revision_sha256,source_files from promarker_review(?,?,?,?)",
+            owner.tenant(), key.scope(), key.id(), key.serial());
+        TreeMap<String,byte[]> files = new ObjectMapper().readValue((byte[]) row.get("source_files"), new TypeReference<>() {});
+        String pin = StencilArchive.fingerprint(files);
+        if (!pin.equals(row.get("revision_sha256")) || (expected != null && !pin.equals(expected))) throw new Conflict();
+        var text = new TreeMap<String,String>();
+        for (var file : files.entrySet())
+            text.put(file.getKey(), StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(file.getValue())).toString());
+        return text;
+    }
+
+    public void check(Decision d) {
+        if (d == null || d.evidence() == null || d.evidence().isBlank() || d.evidence().length() > 512 ||
+            d.evidence().chars().anyMatch(Character::isISOControl)) throw new IllegalArgumentException();
+        var e = entry(d.target());
+        if (!e.pin().equals(d.pin()) || !e.event().equals(d.event()) || !Objects.equals(e.active(), d.active()))
+            throw new Conflict();
+        if (!("approve".equals(d.action()) && e.canApprove() || "publish".equals(d.action()) && e.canPublish()))
+            throw new AccessDeniedException("decision denied");
+    }
+
+    public long decide(Decision d) throws Exception {
+        check(d);
+        var key = d.target();
+        files(key, d.pin());
+        try {
+            return db.queryForObject("select promarker_web_decide(?,?,?,?,?,?,?,?,?,?)", Long.class,
+                owner.subject(), owner.tenant(), key.scope(), key.id(), key.serial(), d.pin(), d.action(),
+                d.active(), d.evidence(), Long.valueOf(d.event()));
+        } catch (org.springframework.dao.DataAccessException ex) {
+            if (ex.getMostSpecificCause() instanceof java.sql.SQLException sql && "P0001".equals(sql.getSQLState()))
+                throw new Conflict();
+            throw ex;
+        }
+    }
+}

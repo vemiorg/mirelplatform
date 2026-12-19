@@ -76,3 +76,35 @@ select mirel_mcp.promarker_decide(:'tenant', :'scope', :'id', :'serial', :'pin',
 ## 配布後の状態照会
 
 カタログを有効にするときは catalog.sql 末尾の promarker_revision_state ビューも作り、MCP 実行ロールにこのビューの SELECT を許可する。既存の P1 環境には末尾の CREATE VIEW 文のみ追加する。ツール promarker_revision_status は promarker:read と現時点の対象テナント・利用者・クライアントの配布権限を確認し、過去に公開した ID・serial・指紋が一致したときだけスコープ内の現在の serial を返す。同じ版の既存個別許可が優先される場合は判定の対象から外す。
+
+## Webでの下書きレビュー（任意、既定無効）
+
+管理者は「ステンシル管理」→「下書きレビュー」（`/promarker/reviews`）から、選択中のテナントで担当する配布先ごとに操作する。通常の生成MCP・申請用CLI・AIに承認機能は追加しない。担当者本人が検証済みのメールを受け取れる環境に限定する。
+
+1. スキーマ所有者が catalog.sql の後で [web-review.sql](../../backend/src/main/resources/mcp/web-review.sql) をトランザクション内で一度適用する。担当者ごとに **Web専用の別ログイン** を作る。個人の直接操作用ログイン、MCP実行ロール、スキーマ所有者を流用しない。Web用に CREATE、テーブルへの直接権限、promarker_decide の実行権限を与えない。以下の review_web_01 は例。担当者に必要な権限だけを選ぶ。
+
+```sql
+grant usage on schema mirel_mcp to review_web_01;
+grant select on mirel_mcp.promarker_queue, mirel_mcp.promarker_review_log to review_web_01;
+grant execute on function mirel_mcp.promarker_review(text,text,text,text),
+  mirel_mcp.promarker_web_decide(text,text,text,text,text,text,text,text,text,bigint) to review_web_01;
+insert into mirel_mcp.promarker_reviewer
+  (tenant_id,scope_id,login_name,subject_id,can_approve,can_publish)
+  values ('tenant','team:one','review_web_01','reviewer-user-id',true,false);
+```
+
+2. 既存の mirel.mcp 設定と同一DBを使う。JDBC URLに認証情報を入れず、Redis（GETDEL対応）、メール送信、HTTPSを用意する。担当者は ADMIN かつ自テナントの OWNER または MANAGER とし、ログイン中のユーザーIDと subject_id を一致させる。次の設定をサーバーだけに供給し、認証情報はシークレット管理から渡す。URL、プロキシ、APM、リクエストログ等に確認コード、原本、トークンを残さない。
+
+```yaml
+promarker:
+  review:
+    enabled: true
+    accounts:
+      - subject: reviewer-user-id
+        login: review_web_01
+        password: ${REVIEW_WEB_01_PASSWORD}
+```
+
+3. 一覧は30件ずつ、操作履歴は同じ配布先・ステンシルの直近50件。初版はすべて追加、更新時は公開版と比較する。大きなファイルは原文を並べて確認する。申請者は自己承認できない。出所、全ファイル、指紋、CI結果を照合し、秘密を含まない証跡を入力する。CI結果の判定は担当者が行う。
+4. 確認コードは操作ごとに本人の検証済みアドレスに送られる。発行間隔は1分、期限は5分、照合は1回。同じテナントで再発行すると旧コードは失効する。コードはAIと共有しない。承認後、公開担当者が同様に照合して公開する。競合や通信断では一覧を更新し履歴と差分を再確認する。廃止・旧版復帰は前節の管理手順を使う。
+5. 担当を外す場合は該当する promarker_reviewer 行とWebログインの権限を取り消し、サーバーの設定から削除する。画面全体を無効にするには promarker.review.enabled を false にして再起動する。
