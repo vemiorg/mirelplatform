@@ -29,8 +29,7 @@ final class StencilArchive {
         return hash(manifest.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    static Map<String,Object> render(StencilSource source, String expected, String settingsHash,
-                                      Map<String,Object> model) throws Exception {
+    static SortedMap<String,byte[]> snapshot(StencilSource source, String settingsHash) throws Exception {
         var files = new TreeMap<String,byte[]>();
         int remaining = LIMIT;
         for (var entry : source.files().entrySet()) {
@@ -42,8 +41,15 @@ final class StencilArchive {
                 files.put(entry.getKey(), bytes);
             }
         }
-        if (!files.containsKey(StencilSource.SETTINGS) || !settingsHash.equals(hash(files.get(StencilSource.SETTINGS)))
-                || !expected.equals(fingerprint(files))) throw Rejected.unavailable();
+        if (!files.containsKey(StencilSource.SETTINGS) || !settingsHash.equals(hash(files.get(StencilSource.SETTINGS))))
+            throw Rejected.unavailable();
+        return files;
+    }
+
+    static Map<String,Object> render(StencilSource source, String expected, String settingsHash,
+                                      Map<String,Object> model) throws Exception {
+        var files = snapshot(source, settingsHash);
+        if (!expected.equals(fingerprint(files))) throw Rejected.unavailable();
         var loader = new StringTemplateLoader();
         var names = new TreeSet<String>();
         boolean nested = files.keySet().stream().anyMatch(n -> n.startsWith("files/"));
@@ -74,6 +80,8 @@ final class StencilArchive {
                 for (var value : model.entrySet()) {
                     String marker = "_" + value.getKey() + "_";
                     if (!path.contains(marker)) continue;
+                    if (!(value.getValue() instanceof String || value.getValue() instanceof Number
+                            || value.getValue() instanceof Boolean)) throw Rejected.unavailable();
                     String part = value.getValue().toString();
                     if (part.contains("/") || part.contains("\\")) throw Rejected.unavailable();
                     path = path.replace(marker, part);

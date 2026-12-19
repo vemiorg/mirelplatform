@@ -41,3 +41,39 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual(0, result["exitCode"])
             self.assertNotIn("archiveBase64", result["data"])
         self.assertEqual(2, len(list(self.root.glob("*.zip"))))
+
+    def test_structured_preview_must_match_before_writing(self):
+        payload = dict(self.artifact(), pin="a" * 64)
+        args = dict(self.args, pin=payload["pin"], previewFiles=payload["files"])
+        for bad in [dict(args, pin="b" * 64), dict(args, previewFiles=[]), self.args | {"pin": payload["pin"]}]:
+            self.assertEqual(4, mirel.save_archive(payload, bad, self.root)["exitCode"])
+        self.assertFalse(list(self.root.iterdir()))
+        self.assertEqual(0, mirel.save_archive(payload, args, self.root)["exitCode"])
+
+    def test_workbook_must_be_explicit_local_file(self):
+        import contextlib
+        with contextlib.chdir(self.root):
+            raw = b"PK\x03\x04original"
+            Path("ledger.xlsx").write_bytes(raw)
+            Path("lfs.xlsx").write_text("version https://git-lfs.github.com/spec/v1")
+            Path("other.xlsx").symlink_to("ledger.xlsx")
+            Path("alias").symlink_to(".", target_is_directory=True)
+            for invalid in ["../ledger.xlsx", str(self.root / "ledger.xlsx"), "lfs.xlsx",
+                            "other.xlsx", "alias/ledger.xlsx", "ledger.xlsm", "missing.xlsx"]:
+                with self.assertRaises(ValueError):
+                    mirel.read_workbook(invalid)
+            with patch.object(mirel.subprocess, "run") as status, patch("sys.stderr", new_callable=io.StringIO) as err:
+                status.return_value.returncode = 0
+                status.return_value.stdout = b" M ledger.xlsx"
+                self.assertEqual(raw, mirel.read_workbook("ledger.xlsx"))
+                self.assertIn("local changes", err.getvalue())
+                self.assertNotIn("ledger.xlsx", err.getvalue())
+
+    def test_ambiguous_json_rejected_locally(self):
+        import os
+        with patch.dict(os.environ, MIREL_MCP_URL="https://mcp.example/mcp", MIREL_MCP_TOKEN="test"), \
+                patch("sys.argv", ["mirel.py","validate"]), patch.object(mirel,"invoke") as invoke:
+            for raw in ['{"inputs":{"a":false,"a":0}}', '{"inputs":{"n":NaN}}', '{"inputs":{"n":1e400}}']:
+                with patch("sys.stdin", io.StringIO(raw)):
+                    self.assertEqual(2, mirel.main()["exitCode"])
+            invoke.assert_not_called()

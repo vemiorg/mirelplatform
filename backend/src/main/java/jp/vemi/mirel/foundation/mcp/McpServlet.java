@@ -1,6 +1,5 @@
 package jp.vemi.mirel.foundation.mcp;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.transport.HttpServletStatelessServerTransport;
@@ -21,6 +20,7 @@ public final class McpServlet extends HttpServlet {
         /** Actor is null before authentication. Do not derive remote from untrusted forwarded headers. */
         long retryAfter(String remote, McpGateway.Actor actor);
     }
+    private final StructuredWeb web;
     private final Limiter limiter;
     private final Runnable authenticationFailure;
     private static final String ACTOR = McpServlet.class.getName() + ".actor";
@@ -29,12 +29,19 @@ public final class McpServlet extends HttpServlet {
     public McpServlet(McpGateway gateway, McpResourceMetadata metadata, Set<String> origins,
                       Function<String, Optional<McpGateway.Actor>> authenticate,
                       Limiter limiter, Runnable authenticationFailure) {
+        this(gateway, metadata, origins, authenticate, limiter, authenticationFailure, null);
+    }
+
+    McpServlet(McpGateway gateway, McpResourceMetadata metadata, Set<String> origins,
+               Function<String, Optional<McpGateway.Actor>> authenticate,
+               Limiter limiter, Runnable authenticationFailure, StructuredWeb web) {
+        this.web = web;
         this.metadata = Objects.requireNonNull(metadata);
         this.origins = Set.copyOf(origins);
         this.authenticate = Objects.requireNonNull(authenticate);
         this.limiter = Objects.requireNonNull(limiter);
         this.authenticationFailure = Objects.requireNonNull(authenticationFailure);
-        var mapper = new JacksonMcpJsonMapper(new ObjectMapper());
+        var mapper = new JacksonMcpJsonMapper(StructuredWeb.mapper());
         transport = HttpServletStatelessServerTransport.builder().messageEndpoint("/mcp").maxRequestSize(65536)
             .jsonMapper(mapper)
             .contextExtractor(req -> McpTransportContext.create(Map.of("actor", req.getAttribute(ACTOR))))
@@ -71,6 +78,10 @@ public final class McpServlet extends HttpServlet {
             if (throttled(req, res, actor.get())) return;
         } catch (RuntimeException unavailable) {
             res.setStatus(503);
+            return;
+        }
+        if (web != null && req.getServletPath().startsWith(StructuredWeb.PREFIX)) {
+            web.handle(req, res, actor.get());
             return;
         }
         var versions = Collections.list(req.getHeaders("MCP-Protocol-Version"));

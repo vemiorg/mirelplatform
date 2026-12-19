@@ -1,0 +1,11 @@
+{
+  "id": "/example/menu",
+  "serial": "261219C",
+  "inputs": {
+    "title": "業務メニュー",
+    "sections": [
+      {"label":"販売","actions":[{"label":"商品一覧","visible":true},{"label":"取込","visible":false}]},
+      {"label":"管理","actions":[{"label":"履歴","visible":true}]}
+    ]
+  }
+}

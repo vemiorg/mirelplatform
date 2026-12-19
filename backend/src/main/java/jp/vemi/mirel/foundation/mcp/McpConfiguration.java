@@ -108,9 +108,18 @@ class McpConfiguration {
         return new McpWeb(identity, connections, grants, clients, metadata).chain(http, profile);
     }
 
+    private static List<String> resourcePaths() {
+        var paths = new ArrayList<>(List.of("/mcp"));
+        StructuredWeb.OPERATIONS.forEach(op -> paths.add(StructuredWeb.PREFIX + op));
+        return paths;
+    }
+
     @Bean @Order(2)
     SecurityFilterChain mcpResourceChain(HttpSecurity http, McpResourceMetadata metadata) throws Exception {
-        var resource = PathPatternRequestMatcher.withDefaults().matcher("/mcp");
+        var routes = new ArrayList<org.springframework.security.web.util.matcher.RequestMatcher>();
+        var matcher = PathPatternRequestMatcher.withDefaults();
+        resourcePaths().forEach(path -> routes.add(matcher.matcher(path)));
+        var resource = new org.springframework.security.web.util.matcher.OrRequestMatcher(routes);
         var discovery = PathPatternRequestMatcher.withDefaults().matcher(org.springframework.http.HttpMethod.GET, metadata.path());
         return http.securityMatcher(new org.springframework.security.web.util.matcher.OrRequestMatcher(resource, discovery))
             .csrf(c -> c.ignoringRequestMatchers(resource))
@@ -134,8 +143,11 @@ class McpConfiguration {
             env.getProperty("mirel.mcp.limit.tenant", Integer.class, 30),
             env.getProperty("mirel.mcp.limit.subject", Integer.class, 15),
             env.getProperty("mirel.mcp.limit.client", Integer.class, 10), 60);
-        return new ServletRegistrationBean<>(new McpServlet(gateway, metadata, Set.of(), verifier,
-            limiter, sink::authenticationFailed), "/mcp");
+        var origin = java.net.URI.create(metadata.resource());
+        var origins = Set.of(origin.getScheme() + "://" + origin.getRawAuthority());
+        return new ServletRegistrationBean<>(new McpServlet(gateway, metadata, origins, verifier,
+            limiter, sink::authenticationFailed, new StructuredWeb(stencils, gateway)),
+            resourcePaths().toArray(String[]::new));
     }
 
     @Bean(destroyMethod = "shutdown")

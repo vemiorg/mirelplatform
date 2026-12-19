@@ -3,6 +3,7 @@ import asyncio
 import base64
 from pathlib import Path
 import ssl
+import subprocess
 import tempfile
 import re
 import json
@@ -18,7 +19,7 @@ from mcp.shared.exceptions import McpError
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "promarker-workspace"))
-import workspace
+import workspace  # noqa: E402 - resolve the sibling CLI under python -I
 
 
 def save_archive(data, args, directory):
@@ -26,6 +27,8 @@ def save_archive(data, args, directory):
         if data["id"] != args["id"] or data["serial"] != args["serial"]:
             raise ValueError
         if not re.fullmatch("[0-9a-f]{64}", data["stencilSha256"]) or len(data["archiveBase64"]) > 2000000:
+            raise ValueError
+        if "pin" in args and (data.get("pin") != args["pin"] or args.get("previewFiles") != data["files"]):
             raise ValueError
         raw = base64.b64decode(data["archiveBase64"], validate=True)
         if data["archiveSha256"] != workspace.digest(raw):
@@ -54,18 +57,81 @@ def failure(code, message):
     return {"version": 1, "ok": False, "exitCode": code, "error": message}
 
 
-async def invoke(url, token, command, args):
+def unique_keys(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError
+    return obj
+
+
+def read_workbook(filename):
+    # The path is an explicit local CLI argument, never a tool argument or a value from stdin.
+    path = Path(filename)
+    if path.is_absolute() or ".." in path.parts or path.suffix.lower() != ".xlsx":
+        raise ValueError
+    if any(part.is_symlink() for part in (path, *path.parents)) or not path.is_file():
+        raise ValueError
+    with path.open("rb") as stream:
+        raw = stream.read(8 * 1024 * 1024 + 1)
+    if len(raw) > 8 * 1024 * 1024 or not raw.startswith(b"PK\x03\x04"):
+        raise ValueError
+    try:
+        status = subprocess.run(["git", "--literal-pathspecs", "status", "--porcelain", "--", str(path)],
+                                capture_output=True, timeout=5)
+        if status.returncode == 0 and status.stdout:
+            print("Uploading working-tree content with local changes", file=sys.stderr)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return raw
+
+
+def rejected(data):
+    reason = data.get("error")
+    if reason not in ("invalid_inputs", "unsupported_inputs"):
+        return failure(1, "Tool result unavailable")
+    result = failure(1, reason)
+    if isinstance(data.get("diagnostics"), list):
+        result["diagnostics"] = [
+            {key: item[key] for key in ("code", "pointer", "cell") if isinstance(item.get(key), str)}
+            for item in data["diagnostics"][:50] if isinstance(item, dict)
+        ]
+    return result
+
+
+async def upload(client, url, args, raw):
+    if not url.endswith("/mcp") or set(args) != {"id","serial","pin","mapping"}:
+        raise ValueError
+    digest = workspace.digest(raw)
+    metadata = base64.urlsafe_b64encode(json.dumps(args).encode()).decode()
+    response = await client.post(url[:-4] + "/apps/mste/api/structured/uploads", content=raw, headers={
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "X-Content-SHA256": digest, "X-ProMarker-Input": metadata,
+    })
+    if response.status_code == 422:
+        return rejected(response.json()["data"])
+    response.raise_for_status()
+    data = response.json()
+    if data.get("sha256") != digest or not re.fullmatch("[0-9a-f-]{36}", data.get("uploadId","")):
+        return failure(4, "Invalid upload receipt")
+    return {"version": 1, "ok": True, "exitCode": 0,
+            "data": {key: data[key] for key in ("uploadId","sha256","expiresIn")}}
+
+
+async def invoke(url, token, command, args, raw=None):
     headers = {"Authorization": "Bearer " + token}
     async with httpx.AsyncClient(headers=headers, verify=ssl.create_default_context(), trust_env=False, follow_redirects=False) as client:
+        if command == "upload":
+            return await upload(client, url, args, raw)
+        if command == "generate" and "pin" in args:
+            if not isinstance(args.get("previewFiles"), list):
+                return failure(2, "Structured generation requires previewFiles from preview")
+            args = {k:v for k,v in args.items() if k != "previewFiles"}
         async with streamable_http_client(url, http_client=client, terminate_on_close=False) as (rx, tx, _):
             async with ClientSession(rx, tx) as session:
                 await session.initialize()
                 result = await session.call_tool("promarker_" + command, args)
                 if result.isError:
-                    reason = (result.structuredContent or {}).get("error")
-                    if reason in ("invalid_inputs", "unsupported_inputs"):
-                        return failure(1, reason)
-                    return failure(1, "Tool result unavailable")
+                    return rejected(result.structuredContent or {})
                 if not isinstance(result.structuredContent, dict):
                     return failure(4, "Missing structured result")
                 return {"version": 1, "ok": True, "exitCode": 0, "data": result.structuredContent}
@@ -90,19 +156,23 @@ def main():
         if (not parsed.hostname or parsed.username is not None or parsed.query or parsed.fragment
                 or not (parsed.scheme == "https" or local and parsed.scheme == "http") or not token.strip()):
             raise ValueError
-        if len(sys.argv) != 2 or sys.argv[1] not in ("search", "describe", "validate", "generate"):
+        raw = None
+        if len(sys.argv) == 3 and sys.argv[1] == "upload":
+            raw = read_workbook(sys.argv[2])
+        elif len(sys.argv) != 2 or sys.argv[1] not in ("search", "describe", "validate", "preview", "generate"):
             raise ValueError
         if sys.argv[1] == "generate":
             directory = Path(os.environ["PROMARKER_OUTPUT"])
             if not directory.is_absolute() or not directory.is_dir():
                 raise ValueError
-        args = json.load(sys.stdin)
+        args = json.load(sys.stdin, object_pairs_hook=unique_keys)
+        json.dumps(args, allow_nan=False)
         if not isinstance(args, dict):
             raise ValueError
-    except (KeyError, ValueError, RecursionError):
-        return failure(2, "Expected MIREL_MCP_URL, MIREL_MCP_TOKEN, search|describe|validate|generate and JSON object (generate requires PROMARKER_OUTPUT)")
+    except (KeyError, ValueError, RecursionError, OSError):
+        return failure(2, "Expected MIREL_MCP_URL, MIREL_MCP_TOKEN, search|describe|validate|preview|generate|upload relative.xlsx and JSON object (generate requires PROMARKER_OUTPUT)")
     try:
-        result = asyncio.run(asyncio.wait_for(invoke(url, token, sys.argv[1], args), timeout=30))
+        result = asyncio.run(asyncio.wait_for(invoke(url, token, sys.argv[1], args, raw), timeout=30))
         if result["ok"] and sys.argv[1] == "generate":
             return save_archive(result["data"], args, directory)
         return result

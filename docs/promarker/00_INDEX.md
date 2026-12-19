@@ -15,6 +15,8 @@
 
 - [ProMarker CLI と共通 MCP](04_CLI_MCP.md)
 
+- [MCP の構造化パラメータと Excel 入力](05_STRUCTURED_INPUTS.md)
+
 ## 関連ドキュメント
 
 - [フロントエンド移行戦略](../architecture/frontend-v3-migration-strategy.md)

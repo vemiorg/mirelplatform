@@ -1,5 +1,7 @@
 # ProMarker を共通 MCP から使う
 
+構造化入力を使用する場合は [オブジェクト・配列・Excel の指定方法](05_STRUCTURED_INPUTS.md) を参照する。
+
 CLI と MCP ホストは同じ Streamable HTTP エンドポイントに接続する。CLI は Python 3.13 と [MCP SDK](../../tools/mcp/requirements.txt) を使う。以下はリポジトリのルートで実行する。サーバーの既定設定では MCP と生成は無効。
 
 ## 画面から接続情報を確認する
@@ -25,7 +27,7 @@ where tenant_id = :'tenant' and subject_id = :'subject' and client_id = :'client
   and stencil_id = :'id' and serial = :'serial' and settings_sha256 = :'settings_digest';
 ```
 
-## JSON 契約
+## 従来版の JSON 契約
 
 CLI は標準入力から JSON オブジェクトを 1 件受け取る。成功時の data は MCP の structuredContent に対応する。生成時だけ CLI が archiveBase64 を検査・保存し、ローカルの archive パスに置き換える。
 
