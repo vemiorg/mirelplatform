@@ -305,4 +305,134 @@ class DraftRegistryTest {
         db.update("update promarker_draft set source_files=?", "{}".getBytes());
         assertThrows(McpGateway.Rejected.class, () -> gateway.call(user,"promarker_generate",args));
     }
+
+    @Test void directPublicationUsesTheExactScopeAndVersion() throws Exception {
+        installCatalog();
+        installSql("web-review");
+        installSql("versions");
+        var first = sample(alice,"first");
+        var second = sample(alice,"second","261219B");
+        submit(first);
+        submit(second);
+        db.execute("""
+            insert into promarker_reviewer values ('tenant','team:one',session_user,'bob',true,true),
+              ('tenant','team:two',session_user,'bob',true,true);
+            insert into promarker_audience values ('tenant','team:one','member','cli',true);
+            insert into promarker_web_audience values ('tenant','team:one','member',true),
+              ('tenant','team:two','outside',true),('tenant','team:one','reader',false);
+            insert into promarker_policy values ('other','promarker.publish','OFF'),('tenant','other','OFF')
+            """);
+        var reviews = new DraftReviews(db,bob);
+        var key = new DraftReviews.Target("team:one","/test/record","261219A");
+        var e = reviews.detail(key).entry();
+        var publish = new DraftReviews.Publication(key,e.pin(),null,"1");
+        assertThrows(AccessDeniedException.class, () -> reviews.publish(publish));
+        decide(first,"approve",null);
+        assertThrows(DataAccessException.class, () -> decide(first,"publish",null));
+        db.execute("insert into promarker_policy values ('tenant','promarker.publish','ON')");
+        assertThrows(AccessDeniedException.class, () -> reviews.publish(publish));
+        assertThrows(DataAccessException.class, () -> db.queryForObject(
+            "select promarker_publish('bob','tenant','team:one','/test/record','261219A',?,null,1)",Long.class,e.pin()));
+        assertThrows(AccessDeniedException.class, () -> new DraftReviews(db,alice).publish(publish));
+        var mcp = new PublishedStencils(db,true,true);
+        var web = PublishedStencils.web(db,true);
+        var tools = new McpGateway(mcp.catalog(),mcp::permitted,x -> {});
+        var site = new McpGateway(web.catalog(),web::permitted,x -> {});
+        var args = Map.<String,Object>of("id",key.id(),"serial",key.serial(),"inputs",Map.of("value","one"));
+        var user = actor("member","tenant","web");
+        assertThrows(McpGateway.Rejected.class, () -> site.call(user,"promarker_generate",args));
+        db.execute("update promarker_policy set workflow='OFF'");
+        assertThrows(AccessDeniedException.class, () -> new DraftReviews(db,new Owner("bob","other")).publish(publish));
+        db.execute("update promarker_reviewer set can_publish=false");
+        assertThrows(AccessDeniedException.class, () -> reviews.publish(publish));
+        db.execute("update promarker_reviewer set can_publish=true");
+        assertThrows(DraftReviews.Conflict.class, () -> reviews.publish(new DraftReviews.Publication(key,"bad",null,"1")));
+        var gate = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Callable<Boolean> perform = () -> {
+                gate.await(5,TimeUnit.SECONDS);
+                try { reviews.publish(publish); return true; }
+                catch (DraftReviews.Conflict conflict) { return false; }
+            };
+            var one = pool.submit(perform);
+            var two = pool.submit(perform);
+            assertNotEquals(one.get(10,TimeUnit.SECONDS),two.get(10,TimeUnit.SECONDS));
+        }
+        assertEquals(1,db.queryForObject("select count(*) from promarker_history where operation='publish'",Integer.class));
+        var zip = site.call(user,"promarker_generate",args);
+        assertEquals(zip,tools.call(actor("member","tenant","cli"),"promarker_generate",args));
+        for (var denied : List.of(actor("outside","tenant","web"),actor("member","other","web"),actor("reader","tenant","web")))
+            assertThrows(McpGateway.Rejected.class, () -> site.call(denied,"promarker_generate",args));
+        var next = reviews.detail(new DraftReviews.Target(key.scope(),key.id(),"261219B")).entry();
+        reviews.publish(new DraftReviews.Publication(next.target(),next.pin(),next.active(),next.event()));
+        assertThrows(McpGateway.Rejected.class, () -> site.call(user,"promarker_generate",args));
+        assertThrows(McpGateway.Rejected.class, () -> tools.call(actor("member","tenant","cli"),"promarker_generate",args));
+        assertThrows(DraftReviews.Conflict.class, () -> reviews.publish(publish));
+    }
+    @Test void workingCopyIsPrivateAndConfirmationDoesNotPublish() throws Exception {
+        installCatalog();
+        installSql("web-review");
+        installSql("versions");
+        var work = new WorkingCopies(db,new org.springframework.transaction.support.TransactionTemplate(
+            new org.springframework.jdbc.support.JdbcTransactionManager(db.getDataSource())),registry,raw -> {
+                var result = new HashMap<>(DraftWorker.run(raw));
+                result.put("requestSha256",StencilArchive.hash(raw));
+                return json.valueToTree(result);
+            });
+        var first = sample(alice,"first");
+        submit(first);
+        db.execute("""
+            insert into promarker_reviewer values ('tenant','team:one',session_user,'bob',true,true);
+            insert into promarker_policy values ('tenant','promarker.publish','OFF');
+            insert into promarker_audience values ('tenant','team:one','member','cli',true);
+            insert into promarker_web_audience values ('tenant','team:one','member',true)
+            """);
+        var reviews = new DraftReviews(db,bob);
+        var entry = reviews.list(0).getFirst();
+        reviews.publish(new DraftReviews.Publication(entry.target(),entry.pin(),null,"0"));
+        var site = PublishedStencils.web(db,true);
+        var cli = new PublishedStencils(db,true,true);
+        var web = new McpGateway(site.catalog(),site::permitted,e -> {});
+        var mcp = new McpGateway(cli.catalog(),cli::permitted,e -> {});
+        var args = new HashMap<String,Object>(Map.of("id","/test/record","serial","261219A","inputs",Map.of("value","one")));
+        var user = actor("member","tenant","web");
+        var consumer = actor("member","tenant","cli");
+        var before = web.call(user,"promarker_generate",args);
+        var files = new TreeMap<>(reviews.detail(entry.target()).draft());
+        files.replaceAll((k,v) -> v.replace("261219A","261219B").replace("first","second"));
+        var request = new WorkingCopies.Work(new WorkingCopies.Key("/test/record","261219B",null),files);
+        assertThrows(WorkingCopies.IdInUse.class, () -> work.save(bob,
+            new WorkingCopies.Work(request.key(),files,true)));
+        var key = work.save(bob,request);
+        assertThrows(DraftReviews.Conflict.class, () -> work.save(bob,request));
+        assertThrows(DraftReviews.Conflict.class, () -> work.read(alice,key));
+        assertTrue(work.list(new Owner("bob","other")).isEmpty());
+        assertEquals(files,work.read(bob,key).files());
+        assertEquals(1,count());
+        assertEquals(before,web.call(user,"promarker_generate",args));
+        assertEquals(before,mcp.call(consumer,"promarker_generate",args));
+        var inputs = Map.<String,Object>of("value","two");
+        var output = (Map<?,?>)work.test(bob,new WorkingCopies.Test(key,inputs,null),false);
+        var confirm = new WorkingCopies.Test(key,inputs,output.get("output").toString());
+        assertThrows(WorkingCopies.OutputChanged.class, () -> work.test(bob,new WorkingCopies.Test(key,inputs,"bad"),true));
+        assertEquals(1,count());
+        work.test(bob,confirm,true);
+        assertThrows(DraftReviews.Conflict.class, () -> work.test(bob,confirm,true));
+        assertEquals(2,count());
+        assertTrue(work.list(bob).isEmpty());
+        assertEquals(before,web.call(user,"promarker_generate",args));
+        assertEquals(before,mcp.call(consumer,"promarker_generate",args));
+        var latest = reviews.list(0).getFirst();
+        reviews.publish(new DraftReviews.Publication(latest.target(),latest.pin(),latest.active(),latest.event()));
+        args.put("serial","261219B");
+        var after = web.call(user,"promarker_generate",args);
+        assertNotEquals(before,after);
+        assertEquals(after,mcp.call(consumer,"promarker_generate",args));
+        assertEquals(latest.pin(),after.get("stencilSha256"));
+        var duplicate = work.save(alice,request);
+        assertThrows(WorkingCopies.SerialInUse.class, () -> work.test(alice,
+            new WorkingCopies.Test(duplicate,inputs,confirm.output()),true));
+        assertEquals(files,work.read(alice,duplicate).files());
+        assertEquals(2,count());
+    }
 }

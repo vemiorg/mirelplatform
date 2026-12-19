@@ -1,10 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { workingCopy } from './working-copy';
 import { LoginPage } from '../../pages/auth/login.page';
 
 test.beforeEach(async ({ page }) => {
   const login = new LoginPage(page);
   await login.goto();
-  await login.login('admin', 'password123');
+  await login.login(
+    process.env.PROMARKER_E2E_USER ?? 'admin',
+    process.env.PROMARKER_E2E_PASSWORD ?? 'password123',
+  );
   await page.waitForURL((url) => !url.pathname.includes('/login'));
   await page.goto('/promarker');
 });
@@ -51,11 +55,9 @@ test('scope search to a use case, pin it and preview the generated revision', as
   await expect(saveFile).toBeEnabled();
 });
 
-test('create a stencil, publish settings as a new revision and compare the preserved original', async ({
-  page,
-}) => {
+test('create a working copy and compare the unpublished files', async ({ page }) => {
   const slug = 'test-' + Date.now();
-  const row = page.getByRole('article').filter({ hasText: slug });
+  const copy = await workingCopy(page);
   await page.getByTestId('manage-stencils-btn').click();
   await page.getByRole('button', { name: '新規作成' }).click();
   await page.getByLabel('ステンシル名', { exact: true }).fill('受注処理');
@@ -63,18 +65,18 @@ test('create a stencil, publish settings as a new revision and compare the prese
   await page.getByLabel('用途の階層').fill('業務/受注');
   await page.getByTitle('database', { exact: true }).click();
   await page.getByRole('button', { name: '作成して編集' }).click();
-  await page.getByTitle('一覧へ戻る').click();
-  await row.getByText('設定・改版').click();
-  await expect(page.getByTitle('database', { exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByLabel('ステンシル名', { exact: true }).fill('受注明細');
-  await page.getByRole('button', { name: '新しい版として保存' }).click();
-  await expect(row).toContainText('受注明細');
-  await row.getByRole('button', { name: /履歴 2/ }).click();
-  await row.getByText('最新版と比較').click();
-  await expect(page.getByRole('dialog')).toContainText('stencil-settings.yml');
-  await page.keyboard.press('Escape');
-  await row.getByText('使う', { exact: true }).first().click();
-  await expect(page.getByTestId('param-message')).toHaveValue('Hello');
+  await expect(page.getByRole('heading', { name: new RegExp(slug) })).toBeVisible();
+  expect(copy().files['stencil-settings.yml']).toContain('受注処理');
+  expect(copy().files['stencil-settings.yml']).toContain('database');
+  await expect(page.getByText('未公開', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '直接公開' })).toHaveCount(0);
+  await page.getByRole('button', { name: '左右比較' }).click();
+  await page.getByRole('button', { name: 'すべて閉じる' }).click();
+  await page.getByRole('navigation', { name: '変更ファイル' }).getByText('stencil-settings.yml').click();
+  await expect(page.locator('.rv-files > div > details[open]')).toHaveCount(1);
+  await page.goto('/promarker/stencils');
+  await expect(page.getByText('Hello World Generator', { exact: true })).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: slug })).toHaveCount(0);
 });
 
 test('switches between folders and flat results without showing both', async ({ page }) => {
@@ -97,11 +99,9 @@ test('switches between folders and flat results without showing both', async ({ 
   expect(await page.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test('keeps bundled PNGs across a revision and falls back to a preset on the latest version', async ({
-  page,
-}) => {
+test('keeps a bundled PNG in the private working copy', async ({ page }) => {
   const slug = 'png-' + Date.now();
-  const row = page.getByRole('article').filter({ hasText: slug });
+  const copy = await workingCopy(page);
   await page.getByTestId('manage-stencils-btn').click();
   await page.getByRole('button', { name: '新規作成' }).click();
   await page.getByLabel('ステンシル名', { exact: true }).fill(slug);
@@ -119,21 +119,14 @@ test('keeps bundled PNGs across a revision and falls back to a preset on the lat
   });
   await expect(page.getByTitle('同梱アイコン')).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: '作成して編集' }).click();
-  await page.getByTitle('一覧へ戻る').click();
-  await expect(row.locator('img')).toHaveJSProperty('naturalWidth', 64);
-  await row.getByText('設定・改版').click();
-  await expect(page.getByTitle('同梱アイコン')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTitle('leaf', { exact: true }).click();
-  await page.getByRole('button', { name: '新しい版として保存' }).click();
-  await expect(row.locator('[data-icon="leaf"]')).toBeVisible();
-  await row.getByText('使う', { exact: true }).first().click();
-  const revision = page.getByTestId('serial-select');
-  await revision.click();
-  await page.locator('[role="option"][aria-selected="false"]').first().click();
-  await expect(page.getByTestId('stencil-info').locator('img')).toHaveJSProperty('naturalWidth', 64);
+  await expect(page.getByRole('heading', { name: new RegExp(slug) })).toBeVisible();
+  expect(copy().files['stencil-settings.yml']).toContain('iVBOR');
+  await page.getByRole('button', { name: '編集', exact: true }).click();
+  await expect(page.locator('article textarea')).toHaveValue(/iVBOR/);
 });
 
-test('saves custom tags and filters the catalog and management views by intersection', async ({ page }) => {
+test('keeps custom tags on the working copy out of catalog filters', async ({ page }) => {
+  const copy = await workingCopy(page);
   const slug = 'tags-' + Date.now();
   await page.getByTestId('manage-stencils-btn').click();
   await page.getByRole('button', { name: '新規作成' }).click();
@@ -145,7 +138,9 @@ test('saves custom tags and filters the catalog and management views by intersec
   await expect(page.getByRole('button', { name: 'Python を削除' })).toHaveCount(1);
   await input.fill(slug);
   await page.getByRole('button', { name: '作成して編集' }).click();
-  await page.getByTitle('一覧へ戻る').click();
+  await expect(page.getByRole('heading', { name: new RegExp(slug) })).toBeVisible();
+  expect(copy().files['stencil-settings.yml']).toContain(slug);
+  expect(copy().files['stencil-settings.yml']).toContain('Python');
   const select = async (name: string) => {
     await page.getByRole('button', { name: 'タグで絞り込み' }).click();
     const popup = page.getByRole('dialog');
@@ -153,17 +148,12 @@ test('saves custom tags and filters the catalog and management views by intersec
     await popup.getByText(name, { exact: true }).click();
     await page.keyboard.press('Escape');
   };
-  await select(slug);
-  await expect(page.getByRole('article')).toHaveCount(1);
-  await page.getByText('設定・改版', { exact: true }).click();
-  await expect(page.getByRole('button', { name: slug + ' を削除' })).toBeVisible();
-  await page.getByRole('button', { name: 'キャンセル' }).click();
   await page.goto('/promarker');
   await select('Python');
   await expect(page.getByText('Python Domain Boundary', { exact: true })).toBeVisible();
-  await select(slug);
-  await expect(page.locator('.pm-entry')).toHaveCount(1);
-  await page.getByRole('button', { name: slug + ' を解除' }).click();
+  await page.getByRole('button', { name: 'タグで絞り込み' }).click();
+  await expect(page.getByRole('dialog').getByText(slug, { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(page.getByText('Python Domain Boundary', { exact: true })).toBeVisible();
 });
 test('MCP entry uses the selected revision and the configured resource', async ({ page }) => {

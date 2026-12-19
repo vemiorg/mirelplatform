@@ -1,6 +1,6 @@
 # ProMarker 実装状況
 
-> **最終更新**: 2026-03-10  
+> 2026-12-19 の版管理・公開の変更は [操作ガイドと移行手順](06_VERSION_MANAGEMENT.md) を参照。その他の記載は 2026-03-10 時点。
 > **凡例**: ✅ 完了 / 🔧 一部実装 / ❌ 未実装 / 🔄 再開発中
 
 ---
@@ -76,8 +76,8 @@
 | | | `GET /list` | ✅ | カテゴリフィルタ付き一覧 |
 | | | `GET /{path}/{serial}` | ✅ | ステンシル読込 |
 | | | `GET /{path}/versions` | ✅ | バージョン履歴取得 |
-| | | `POST /save` | ✅ | 新シリアル生成+保存 |
-| | | `POST /common/{categoryId}` | ❌ | TODO |
+| | | `POST /save` | 廃止 | 旧マスタへの直接保存は 410 |
+| | | `POST /common/{categoryId}` | 廃止 | 410 |
 
 ### 2.2 API / ファサード層
 
@@ -106,7 +106,7 @@
 | | ZIP化 + FileRegister | ✅ | `Pair<fileId, fileName>` 返却 |
 | **StencilEditorServiceImp** | | | |
 | | `loadStencil()` | ✅ | レイヤード検索(user→standard→samples) |
-| | `saveStencil()` | ✅ | 新シリアル生成、userレイヤーに保存 |
+| | `saveStencil()` | 廃止 | 作業版は WorkingCopies で保存 |
 | | `getVersionHistory()` | ✅ | ディレクトリ走査 + YAMLメタ情報 |
 | | `listStencils()` | ✅ | 全レイヤースキャン + カテゴリフィルタ |
 | | パストラバーサル防御 | ✅ | normalize() + startsWith() |
@@ -230,8 +230,8 @@
 | 関数 | 状態 | エンドポイント |
 |------|:----:|-------------|
 | `loadStencil()` | 🔄 | `GET /mapi/apps/mste/editor/{stencilId}/{serial}` |
-| `saveStencil()` | 🔄 | `POST /mapi/apps/mste/editor/save` |
-| `saveCommonSettings()` | 🔄 | `POST /mapi/apps/mste/editor/common/{categoryId}` |
+| `saveStencil()` | ✅ | `POST /mapi/apps/mste/authoring/reviews/save` |
+| `saveCommonSettings()` | 廃止 | `POST /mapi/apps/mste/editor/common/{categoryId}` |
 | `getVersionHistory()` | 🔄 | `GET /mapi/apps/mste/editor/{stencilId}/versions` |
 | `listStencils()` | 🔄 | `GET /mapi/apps/mste/editor/list` |
 
@@ -279,17 +279,7 @@
 
 ### 4.2 カテゴリ共通設定
 
-| 項目 | 状態 |
-|------|------|
-| **コントローラエンドポイント** | ✅ `POST /editor/common/{categoryId}` 定義済 |
-| **サービス実装** | ❌ TODO |
-| **フロントエンド API関数** | 🔧 `saveCommonSettings()` 定義済 |
-| **フロントエンド UI** | ❌ 未実装 |
-
-**必要な実装**:
-- `*_stencil-settings.yml` の保存ロジック
-- カテゴリ単位の設定編集UI
-- 既存ステンシルへの反映確認
+旧 API での直接更新は廃止した。公開台帳の試行対象は、親設定や共通ファイルの解決が不要な独立した原本に限る。
 
 ### 4.3 親ステンシルマージ
 
@@ -305,16 +295,7 @@
 
 ### 4.4 ステンシル新規作成 (GUI)
 
-| 項目 | 状態 |
-|------|------|
-| **バックエンド保存** | ✅ `saveStencil()` は新ステンシルも対応 |
-| **フロントエンド** | 🔧 `StencilManageDialog` コンポーネントあり |
-| **新規作成フロー** | 🔧 エディタの `mode=create` は定義済だが完全なフローは未完成 |
-
-**必要な実装**:
-- 新規作成ウィザード（カテゴリ選択→メタ情報入力→テンプレート追加）
-- デフォルトテンプレート生成
-- stencil-settings.yml 初期生成
+版管理が有効な環境では StencilManageDialog から初期設定とテンプレートを作業版に保存できる。テスト生成と確定は版管理の詳細で行う。
 
 ### 4.5 ステンシル削除
 

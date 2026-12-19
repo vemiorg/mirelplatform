@@ -18,7 +18,21 @@ public record DraftReviews(JdbcOperations db, Owner owner) {
                         Instant submitted, String request, String output, boolean approved, boolean published,
                         boolean canApprove, boolean canPublish) {}
     public record Event(String operation, String serial, String actor, String evidence, Instant at) {}
-    public record Detail(Entry entry, Map<String,String> current, Map<String,String> draft, List<Event> history) {}
+    public record Detail(Entry entry, Map<String,String> current, Map<String,String> draft, List<Event> history) {
+        @Override public String toString() { return "Detail[" + entry.target() + "]"; }
+    }
+    public record Live(String scope,String id,String serial) {}
+
+    // Never infer a published version from a paginated list of candidate versions.
+    public List<Live> live() {
+        return db.query("""
+            select distinct scope_id, stencil_id, active_serial from promarker_queue
+            where tenant_id=? and subject_id=? and active_serial is not null
+            """,(rs,i) -> new Live(rs.getString(1),rs.getString(2),rs.getString(3)),owner.tenant(),owner.subject());
+    }
+
+    public record Destination(String scope, String workflow, boolean publisher) {}
+    public record Publication(Target target, String pin, String active, String event) {}
     public record Decision(Target target, String pin, String active, String event, String action, String evidence) {}
     public static final class Conflict extends RuntimeException {}
 
@@ -73,6 +87,33 @@ public record DraftReviews(JdbcOperations db, Owner owner) {
         for (var file : files.entrySet())
             text.put(file.getKey(), StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(file.getValue())).toString());
         return text;
+    }
+
+    public List<Destination> destinations() {
+        return db.query("""
+            select scope_id, workflow, can_publish from promarker_destinations
+            where tenant_id=? and subject_id=? order by scope_id
+            """, (rs,i) -> new Destination(rs.getString(1),rs.getString(2),rs.getBoolean(3)),
+            owner.tenant(),owner.subject());
+    }
+
+    public long publish(Publication request) throws Exception {
+        if (request == null || request.target() == null) throw new IllegalArgumentException();
+        var key = request.target();
+        var e = entry(key);
+        if (destinations().stream().noneMatch(d -> d.scope().equals(key.scope()) && d.publisher()
+                && "OFF".equals(d.workflow()))) throw new AccessDeniedException("publication denied");
+        if (!e.pin().equals(request.pin()) || !e.event().equals(request.event())
+                || !Objects.equals(e.active(),request.active()) || key.serial().equals(e.active())) throw new Conflict();
+        files(key,e.pin());
+        try {
+            return db.queryForObject("select promarker_publish(?,?,?,?,?,?,?,?)",Long.class,
+                owner.subject(),owner.tenant(),key.scope(),key.id(),key.serial(),e.pin(),e.active(),Long.valueOf(e.event()));
+        } catch (org.springframework.dao.DataAccessException ex) {
+            if (ex.getMostSpecificCause() instanceof java.sql.SQLException sql && "P0001".equals(sql.getSQLState()))
+                throw new Conflict();
+            throw ex;
+        }
     }
 
     public void check(Decision d) {

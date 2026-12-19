@@ -95,7 +95,7 @@ class DraftReviewControllerTest {
             String pin = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
             admin.update("insert into " + schema + ".promarker_draft values ('tenant','/example','261219A',?,?,?,?,"
                 + "'org/app','alice',now(),convert_to('{}','UTF8'))",pin,pin,pin,pin);
-            var env = new MockEnvironment().withProperty("mirel.mcp.db.url",url).withProperty("mirel.mcp.db.user","runtime")
+            var env = new MockEnvironment().withProperty("promarker.review.legacy-approval","true").withProperty("mirel.mcp.db.url",url).withProperty("mirel.mcp.db.user","runtime")
                 .withProperty("promarker.review.accounts[0].subject","bob").withProperty("promarker.review.accounts[0].login",role)
                 .withProperty("promarker.review.accounts[0].password",password);
             var identity = mock(McpIdentity.class,RETURNS_DEEP_STUBS);

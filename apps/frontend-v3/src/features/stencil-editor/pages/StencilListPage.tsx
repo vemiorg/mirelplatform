@@ -79,6 +79,7 @@ function Versions({ item }: { item: StencilListItem }) {
 export function StencilListPage() {
   const catalog = useCatalog();
   const admin = useAuthStore((state) => state.user?.roles?.includes('ADMIN'));
+  const editable = admin && catalog.versions?.work;
   const navigate = useNavigate();
   const [q, search] = useState('');
   const [category, filter] = useState('');
@@ -105,26 +106,31 @@ export function StencilListPage() {
         </button>
         <h1>ステンシル管理</h1>
         <div className="pm-tools">
-          {admin && (
+          {admin && catalog.versions?.reviews && (
             <button className="pm-btn" onClick={() => navigate('/promarker/reviews')}>
               <ClipboardCheck size={16} />
-              下書きレビュー
+              版管理・公開
             </button>
           )}
           <McpAccess catalog={catalog} />
           <button className="pm-ico" title="一覧を更新" onClick={catalog.refresh}>
             <RefreshCw />
           </button>
-          <button
-            className="pm-btn pm-primary"
-            disabled={!catalog.categories.length}
-            onClick={() => manage({})}
-          >
-            <Plus size={17} />
-            新規作成
-          </button>
+          {editable && (
+            <button
+              className="pm-btn pm-primary"
+              disabled={!catalog.categories.length}
+              onClick={() => manage({})}
+            >
+              <Plus size={17} />
+              新規作成
+            </button>
+          )}
         </div>
       </div>
+      {admin && catalog.status === 'ready' && !editable && (
+        <p className="pm-empty">作業版の保存は無効です。管理者に版管理の設定を依頼してください。</p>
+      )}
       <div className="pm-filters">
         <div className="pm-search">
           <Search size={16} />
@@ -188,21 +194,25 @@ export function StencilListPage() {
                   <Eye size={15} />
                   参照
                 </button>
-                <button
-                  className="pm-btn"
-                  onClick={() => navigate(editorUrl(item.id, item.latestSerial, 'edit'))}
-                >
-                  <PenLine size={15} />
-                  編集
-                </button>
-                <button className="pm-btn" onClick={() => manage({ item })}>
-                  <Settings2 size={15} />
-                  設定・改版
-                </button>
-                <button className="pm-btn" onClick={() => manage({ item, copy: true })}>
-                  <Copy size={15} />
-                  複製
-                </button>
+                {editable && (
+                  <>
+                    <button
+                      className="pm-btn"
+                      onClick={() => navigate(editorUrl(item.id, item.latestSerial, 'edit'))}
+                    >
+                      <PenLine size={15} />
+                      編集
+                    </button>
+                    <button className="pm-btn" onClick={() => manage({ item })}>
+                      <Settings2 size={15} />
+                      設定
+                    </button>
+                    <button className="pm-btn" onClick={() => manage({ item, copy: true })}>
+                      <Copy size={15} />
+                      複製
+                    </button>
+                  </>
+                )}
                 <Versions item={item} />
               </div>
             </article>
@@ -216,10 +226,9 @@ export function StencilListPage() {
           categories={catalog.categories}
           suggestions={options.map((o) => o.name)}
           onClose={() => manage(undefined)}
-          onSaved={(id, serial) => {
+          onSaved={(id) => {
             manage(undefined);
-            if (dialog.item && !dialog.copy) catalog.refresh();
-            else navigate(editorUrl(id, serial, 'edit'));
+            navigate('/promarker/reviews?work=' + encodeURIComponent(id));
           }}
         />
       )}

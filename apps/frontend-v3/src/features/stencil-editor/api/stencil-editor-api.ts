@@ -1,6 +1,8 @@
 /**
  * ステンシルエディタAPI
  */
+import { useAuthStore } from '@/stores/authStore';
+import { createWork } from './work';
 import { apiClient } from '@/lib/api/client';
 import type {
   LoadStencilResponse,
@@ -43,15 +45,12 @@ export const loadStencil = async (
 export const saveStencil = async (
   request: SaveStencilRequest
 ): Promise<SaveStencilResponse> => {
-  const response = await apiClient.post(`${API_BASE}/save`, {
-    content: request,
-  });
-
-  if (response.data.errors && response.data.errors.length > 0) {
-    throw new Error(response.data.errors.join(', '));
-  }
-
-  return response.data.data;
+  const tenant = useAuthStore.getState().currentTenant?.tenantId;
+  if (!tenant) throw new Error('テナントを選択してください。');
+  const files = Object.fromEntries(request.files.map((file) => [file.path, file.content]));
+  if (Object.keys(files).length !== request.files.length) throw new Error('ファイル名が重複しています。');
+  const key = await createWork(tenant, request.stencilId, files, request.serial, request.createOnly);
+  return { success: true, newSerial: key.serial };
 };
 
 /**

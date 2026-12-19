@@ -6,7 +6,6 @@ import java.nio.file.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.FileSystemUtils;
 import org.yaml.snakeyaml.*;
@@ -21,8 +20,7 @@ import jp.vemi.mirel.apps.mste.domain.dto.SaveStencilParameter;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
 import jp.vemi.ste.domain.engine.StencilSource;
 
-/** Local editor storage. Stage outside all searchable layers, then publish by rename. */
-@Component
+/** Legacy offline store only. Never register as a Web editor bean. */
 public class StencilRevisionStore {
     private final MsteStencilRepository repository;
     private final TransactionTemplate tx;

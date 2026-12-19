@@ -207,17 +207,12 @@ export const StencilEditor: React.FC = () => {
       setLastSaved(new Date());
 
       setStructureChanged(false);
-      navigate(`/promarker/editor${stencilId}/${saved.newSerial}?mode=edit`, { replace: true });
-      toast({
-        title: '保存完了',
-        description: `バージョン ${saved.newSerial} を保存しました`,
-        variant: 'success',
-      });
+      navigate('/promarker/reviews?work=' + encodeURIComponent(stencilId), { replace: true });
     } catch (error) {
       console.error('保存エラー:', error);
       toast({
         title: '保存失敗',
-        description: '保存に失敗しました',
+        description: error instanceof Error ? error.message : '保存に失敗しました',
         variant: 'destructive',
       });
     } finally {
@@ -626,7 +621,7 @@ export const StencilEditor: React.FC = () => {
               size="sm"
               onClick={() => handleSave()}
               disabled={saving || mode === 'view'}
-              title="保存"
+              title="作業版を保存"
               className="h-9 w-9 p-0 text-muted-foreground hover:text-foreground disabled:opacity-50"
               style={{ visibility: mode === 'view' ? 'hidden' : 'visible' }}
             >
@@ -727,7 +722,7 @@ export const StencilEditor: React.FC = () => {
           </DialogHeader>
           <div className="space-y-3 text-sm text-foreground py-4">
             <div className="flex justify-between items-center">
-              <span>保存</span>
+              <span>作業版を保存</span>
               <kbd className="px-2 py-1 bg-surface-subtle border border-border rounded">Ctrl+S</kbd>
             </div>
             <div className="flex justify-between items-center">
@@ -824,10 +819,10 @@ export const StencilEditor: React.FC = () => {
       {showManageDialog && serial && <StencilManageDialog
         item={{...data.config, id: stencilId, latestSerial: serial, versionCount: data.versions.length}}
         categories={[{id:data.config.categoryId,name:data.config.categoryName,stencilCount:1}]}
-        onSaved={(id,revision)=>{
+        onSaved={(id)=>{
           setLoading(true)
           setShowManageDialog(false)
-          navigate('/promarker/editor'+id+'/'+revision+'?mode='+mode,{replace:true})
+          navigate('/promarker/reviews?work=' + encodeURIComponent(id), { replace: true })
         }}
         onClose={()=>setShowManageDialog(false)}/>}
 

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DraftReviewPage } from './DraftReviewPage';
@@ -51,7 +51,7 @@ const show = () =>
     </MemoryRouter>,
   );
 
-describe('ProMarker 下書きレビュー', () => {
+describe('ProMarker 版管理・公開', () => {
   beforeEach(() => {
     state.user.roles = ['ADMIN'];
     vi.stubGlobal('fetch', http);
@@ -69,45 +69,88 @@ describe('ProMarker 下書きレビュー', () => {
     expect(http).not.toHaveBeenCalled();
   });
 
-  it('原本をテキストとして比較し、同じ操作だけを確認する。競合は再送しない', async () => {
+  async function open(workflow: string | null, publisher = true) {
+    const versions = {
+      work: [],
+      live: [],
+      destinations: [{ scope: 'team:one', workflow, publisher }],
+      entries: [entry],
+      editable: true,
+    };
     http
-      .mockResolvedValueOnce(ok([entry]))
-      .mockResolvedValueOnce(ok(detail))
-      .mockResolvedValueOnce(ok({ sent: true }))
-      .mockResolvedValueOnce({ ok: false, status: 409 });
+      .mockResolvedValueOnce(ok(versions))
+      .mockResolvedValueOnce(ok(versions))
+      .mockResolvedValueOnce(ok(detail));
     show();
+    fireEvent.click(await screen.findByText('/example'));
     expect(await screen.findByText('before → <script>after</script>')).toBeVisible();
-    const send = screen.getByText('確認コードを送信');
-    expect(send).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('検証の証跡'), { target: { value: 'CI-123' } });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(send);
-    fireEvent.change(await screen.findByLabelText(/メールの確認コード/), { target: { value: '12345678' } });
-    expect(screen.getByLabelText('検証の証跡')).toBeDisabled();
-    fireEvent.click(screen.getByText('承認を確定'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('差分を再確認');
-    expect(http).toHaveBeenCalledTimes(4);
-    const [, options] = http.mock.calls[3]!;
-    expect(options.cache).toBe('no-store');
-    expect(options.headers['X-Tenant-ID']).toBe('tenant');
-    expect(JSON.parse(options.body)).toEqual({
-      decision: {
-        target: entry.target,
-        active: entry.active,
-        pin: entry.pin,
-        event: entry.event,
-        action: 'approve',
-        evidence: 'CI-123',
-      },
-      code: '12345678',
-    });
+  }
+
+  it.each([
+    ['ON', true, '未接続'],
+    [null, true, '公開方法が未設定'],
+    ['OFF', false, '公開権限'],
+  ] as const)('公開不可 %s %s', async (policy, publisher, reason) => {
+    await open(policy, publisher);
+    expect(screen.getByText(new RegExp(reason))).toBeVisible();
+    expect(screen.queryByText('直接公開')).toBeNull();
+    expect(screen.queryByText('確認コードを送信')).toBeNull();
+    expect(http).toHaveBeenCalledTimes(3);
   });
 
-  it('公開権限がない場合は承認済みでも操作できない', async () => {
-    const readOnly = { ...entry, approved: true, canApprove: false };
-    http.mockResolvedValueOnce(ok([readOnly])).mockResolvedValueOnce(ok({ ...detail, entry: readOnly }));
+  it('指定先・版・指紋・履歴を送信し、競合時の再送を防ぐ', async () => {
+    await open('OFF');
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    http.mockResolvedValueOnce({ ok: false, status: 409 });
+    fireEvent.click(screen.getByText('直接公開'));
+    expect(http).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByText('直接公開'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('差分を再確認');
+    expect(screen.getByText('直接公開')).toBeDisabled();
+    expect(http).toHaveBeenCalledTimes(4);
+    const [url, options] = http.mock.calls[3]!;
+    expect(url).toMatch(/reviews\/publish$/);
+    expect(options.headers['X-Tenant-ID']).toBe('tenant');
+    const { target, pin, active, event } = entry;
+    expect(JSON.parse(options.body)).toEqual({ target, pin, active, event });
+    vi.restoreAllMocks();
+  });
+
+  it('画面を開いた後の公開拒否では、再送せず一覧の更新を促す', async () => {
+    await open('OFF');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    http.mockResolvedValueOnce({ ok: false, status: 403 });
+    fireEvent.click(screen.getByText('直接公開'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('公開先の設定と担当権限');
+    expect(screen.getByText('直接公開')).toBeDisabled();
+    expect(screen.getByRole('button', { name: '一覧を更新' })).toBeEnabled();
+    expect(http).toHaveBeenCalledTimes(4);
+    vi.restoreAllMocks();
+  });
+
+  it('テスト生成の後に入力を変えると再検証が必要になる', async () => {
+    const key = { id: '/example', serial: '261219C', version: 'v' };
+    const versions = {
+      work: [key],
+      live: [],
+      entries: [],
+      editable: true,
+      destinations: [{ scope: 'team:one', workflow: 'OFF', publisher: true }],
+    };
+    http
+      .mockResolvedValueOnce(ok(versions))
+      .mockResolvedValueOnce(ok(versions))
+      .mockResolvedValueOnce(ok({ key, files: { 'stencil-settings.yml': 'test' } }))
+      .mockResolvedValueOnce(ok({ output: 'pin', outputs: { 'result.txt': 'generated' } }));
     show();
-    await waitFor(() => expect(screen.getByText(/実行できる操作はありません/)).toBeVisible());
-    expect(screen.queryByText('確認コードを送信')).toBeNull();
+    fireEvent.click(await screen.findByText('編集中'));
+    fireEvent.click(await screen.findByText('テスト入力へ'));
+    fireEvent.click(screen.getByText('テストを実行'));
+    expect(await screen.findByText('版を確定')).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('テスト入力（JSON）'), {
+      target: { value: '{"different":true}' },
+    });
+    expect(screen.queryByText('版を確定')).toBeNull();
+    expect(screen.queryByText('generated')).toBeNull();
   });
 });

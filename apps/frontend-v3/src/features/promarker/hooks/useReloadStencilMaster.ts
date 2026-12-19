@@ -36,7 +36,6 @@ export function useReloadStencilMaster() {
     onSuccess: () => {
       toast({
         title: toastMessages.reloadSuccess.title,
-        description: toastMessages.reloadSuccess.description,
         variant: 'success',
       })
     },

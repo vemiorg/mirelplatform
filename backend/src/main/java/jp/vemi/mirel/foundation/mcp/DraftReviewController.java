@@ -1,6 +1,8 @@
 package jp.vemi.mirel.foundation.mcp;
 
 import java.security.Principal;
+import jp.vemi.mirel.apps.mste.mcp.WorkingCopies;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.util.*;
 import jp.vemi.mirel.apps.mste.mcp.DraftReviews;
 import jp.vemi.mirel.apps.mste.mcp.DraftReviews.*;
@@ -22,8 +24,11 @@ import org.springframework.web.bind.annotation.*;
 @ConditionalOnProperty(name={"mirel.mcp.enabled","promarker.review.enabled"},havingValue="true")
 @PreAuthorize("hasRole('ADMIN')")
 public class DraftReviewController {
+    @Autowired(required=false)
+    private WorkingCopies work;
     private final McpIdentity identity;
     private final ReviewConfirmation confirmation;
+    private final boolean legacyApproval;
     private final String url;
     private final Map<String,Account> accounts = new HashMap<>();
     public record Account(String subject, String login, String password) {
@@ -37,6 +42,7 @@ public class DraftReviewController {
 
     public DraftReviewController(McpIdentity identity, Environment env, StringRedisTemplate redis, EmailService mail) {
         this.identity = identity;
+        legacyApproval = env.getProperty("promarker.review.legacy-approval",Boolean.class,false);
         confirmation = new ReviewConfirmation(redis, mail);
         url = env.getRequiredProperty("mirel.mcp.db.url");
         var logins = new HashSet<String>();
@@ -85,9 +91,17 @@ public class DraftReviewController {
             }
         } catch (AccessDeniedException e) { return error(403); }
         catch (IllegalArgumentException e) { return error(400); }
+        catch (WorkingCopies.OutputChanged e) { return conflict("output_changed"); }
+        catch (WorkingCopies.IdInUse e) { return conflict("id_in_use"); }
+        catch (WorkingCopies.SerialInUse e) { return conflict("serial_in_use"); }
+        catch (WorkingCopies.InvalidTrial e) { return error(422); }
         catch (Conflict e) { return error(409); }
         catch (ReviewConfirmation.TooFrequent e) { return error(429); }
         catch (Exception e) { return error(503); }
+    }
+
+    private ResponseEntity<?> conflict(String reason) {
+        return ResponseEntity.status(409).cacheControl(CacheControl.noStore()).body(Map.of("reason",reason));
     }
 
     private ResponseEntity<Void> error(int status) {
@@ -106,10 +120,52 @@ public class DraftReviewController {
         return run(token,tenant,principal,(reviews,actor) -> reviews.detail(key));
     }
 
+    @GetMapping("/versions")
+    public ResponseEntity<?> versions(@RequestHeader("Authorization") String token, @RequestHeader("X-Tenant-ID") String tenant,
+            Principal principal, @RequestParam(defaultValue="0") int page) {
+        return run(token,tenant,principal,(reviews,actor) -> {
+            var scopes = reviews.destinations();
+            if (scopes.isEmpty()) throw denied();
+            return Map.of("entries",reviews.list(page),"live",reviews.live(),"destinations",scopes,"editable",work != null,
+                "work",work == null ? List.of() : work.list(actor.owner()));
+        });
+    }
+
+    @PostMapping("/publish")
+    public ResponseEntity<?> publish(@RequestHeader("Authorization") String token, @RequestHeader("X-Tenant-ID") String tenant,
+            Principal principal, @RequestBody Publication request) {
+        return run(token,tenant,principal,(reviews,actor) -> Map.of("event",Long.toString(reviews.publish(request))));
+    }
+
+    private WorkingCopies editor(DraftReviews reviews) {
+        if (work == null || reviews.destinations().isEmpty()) throw denied();
+        return work;
+    }
+
+    @PostMapping("/work")
+    public ResponseEntity<?> read(@RequestHeader("Authorization") String token, @RequestHeader("X-Tenant-ID") String tenant,
+            Principal principal, @RequestBody WorkingCopies.Key key) {
+        return run(token,tenant,principal,(reviews,actor) -> editor(reviews).read(actor.owner(),key));
+    }
+
+    @PostMapping("/save")
+    public ResponseEntity<?> save(@RequestHeader("Authorization") String token, @RequestHeader("X-Tenant-ID") String tenant,
+            Principal principal, @RequestBody WorkingCopies.Work request) {
+        return run(token,tenant,principal,(reviews,actor) -> editor(reviews).save(actor.owner(),request));
+    }
+
+    @PostMapping("/{operation:test|confirm}")
+    public ResponseEntity<?> test(@RequestHeader("Authorization") String token, @RequestHeader("X-Tenant-ID") String tenant,
+            Principal principal, @PathVariable String operation, @RequestBody WorkingCopies.Test request) {
+        return run(token,tenant,principal,(reviews,actor) ->
+            editor(reviews).test(actor.owner(),request,"confirm".equals(operation)));
+    }
+
     @PostMapping("/challenge")
     public ResponseEntity<?> challenge(@RequestHeader("Authorization") String token, @RequestHeader("X-Tenant-ID") String tenant,
             Principal principal, @RequestBody Decision d) {
         return run(token,tenant,principal,(reviews,actor) -> {
+            if (!legacyApproval || !"approve".equals(d.action())) throw denied();
             reviews.check(d);
             confirmation.send(actor.owner(),actor.email(),d);
             return Map.of("sent",true);
@@ -120,6 +176,7 @@ public class DraftReviewController {
     public ResponseEntity<?> decide(@RequestHeader("Authorization") String token, @RequestHeader("X-Tenant-ID") String tenant,
             Principal principal, @RequestBody Confirmation request) {
         return run(token,tenant,principal,(reviews,actor) -> {
+            if (!legacyApproval || !"approve".equals(request.decision().action())) throw denied();
             confirmation.verify(actor.owner(),actor.email(),request.decision(),request.code());
             return Map.of("event",Long.toString(reviews.decide(request.decision())));
         });

@@ -1,6 +1,6 @@
 # ProMarker 仕様書
 
-> **最終更新**: 2026-03-10  
+> 2026-12-19 の版管理・公開の変更は [操作ガイドと移行手順](06_VERSION_MANAGEMENT.md) を参照。その他の記載は 2026-03-10 時点。
 > **バージョン**: 1.0  
 > **内部コード名**: MSTE (Mirel Stencil Template Engine)  
 > **ステータス**: 本体は稼働中 / UI再開発中 / ステンシル管理系は拡張中
@@ -393,8 +393,8 @@ STE (Stencil Template Engine) は `jp.vemi.ste` パッケージに実装され�
 | GET | `/editor/list` | ステンシル一覧取得 | ✅ 稼働中 |
 | GET | `/editor/{stencilPath}/{serial}` | ステンシル読込 | ✅ 稼働中 |
 | GET | `/editor/{stencilPath}/versions` | バージョン履歴取得 | ✅ 稼働中 |
-| POST | `/editor/save` | ステンシル保存 | ✅ 稼働中 |
-| POST | `/editor/common/{categoryId}` | 共通設定保存 | ❌ 未実装 (TODO) |
+| POST | `/editor/save` | 旧マスタ直接保存 | 廃止（410） |
+| POST | `/editor/common/{categoryId}` | 共通設定の直接更新 | 廃止（410） |
 
 #### 共通 API
 

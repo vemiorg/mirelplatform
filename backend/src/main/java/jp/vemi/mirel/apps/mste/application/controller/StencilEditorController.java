@@ -47,6 +47,13 @@ public class StencilEditorController {
     @Autowired(required = false)
     private McpResourceMetadata mcp;
 
+    @Autowired(required=false)
+    private jp.vemi.mirel.foundation.mcp.WebCatalogController catalog;
+    @Autowired(required=false)
+    private jp.vemi.mirel.apps.mste.mcp.WorkingCopies work;
+    @Autowired(required=false)
+    private jp.vemi.mirel.foundation.mcp.DraftReviewController reviews;
+
     @GetMapping("/list")
     @Operation(
         summary = "ステンシル一覧取得",
@@ -71,6 +78,7 @@ public class StencilEditorController {
             var data = new java.util.LinkedHashMap<>(response.getData());
             data.put("mcp", mcp == null ? Map.of("enabled", false)
                     : Map.of("enabled", true, "resource", mcp.resource(), "scopes", mcp.scopes()));
+            data.put("versions", Map.of("catalog",catalog!=null,"work",work!=null,"reviews",reviews!=null));
             response.setData(data);
         }
         return new ResponseEntity<>(response, HttpStatus.OK);
@@ -141,23 +149,7 @@ public class StencilEditorController {
     }
 
     @PostMapping("/save")
-    @Operation(
-        summary = "ステンシル保存",
-        description = "ステンシルを新しいバージョンとして保存します"
-    )
-    @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(
-            responseCode = "200",
-            description = "保存成功",
-            content = @Content(
-                mediaType = "application/json",
-                schema = @Schema(implementation = ApiResponse.class),
-                examples = @ExampleObject(
-                    value = "{\"data\":{\"newSerial\":\"250101A\",\"success\":true},\"messages\":[\"保存しました\"],\"errors\":[]}"
-                )
-            )
-        )
-    })
+    @Operation(summary = "旧保存API（廃止）", deprecated = true)
     public ResponseEntity<ApiResponse<SaveStencilResult>> saveStencil(
         @RequestBody Map<String, Object> request
     ) {
@@ -171,7 +163,7 @@ public class StencilEditorController {
             .build();
             
         ApiResponse<SaveStencilResult> response = stencilEditorService.saveStencil(apiRequest);
-        return new ResponseEntity<>(response, HttpStatus.OK);
+        return new ResponseEntity<>(response, HttpStatus.GONE);
     }
 
     @PostMapping("/common/{*categoryId}")
@@ -189,7 +181,7 @@ public class StencilEditorController {
             error.addError("yamlContent が必要です");
             return ResponseEntity.badRequest().body(error);
         }
-        return ResponseEntity.ok(stencilEditorService.saveCommonSettings(categoryId, text));
+        return ResponseEntity.status(HttpStatus.GONE).body(stencilEditorService.saveCommonSettings(categoryId, text));
     }
 
     /**

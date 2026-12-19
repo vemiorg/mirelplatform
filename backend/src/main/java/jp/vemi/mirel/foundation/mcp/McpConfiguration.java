@@ -80,6 +80,14 @@ class McpConfiguration {
                 .filter(row -> Set.of("OWNER", "MANAGER").contains(row.getRoleInTenant())).isPresent());
     }
 
+    @Bean
+    @ConditionalOnProperty(name={"promarker.authoring.enabled","promarker.authoring.registration",
+        "promarker.review.enabled"},havingValue="true")
+    jp.vemi.mirel.apps.mste.mcp.WorkingCopies workingCopies(McpDatabase store, DraftRegistry registry,
+            jp.vemi.mirel.apps.mste.application.controller.DraftPreviewController worker) {
+        return new jp.vemi.mirel.apps.mste.mcp.WorkingCopies(store.db,store.tx,registry,worker::trial);
+    }
+
     @Bean McpJdbcGrants mcpGrants(McpDatabase store, RegisteredClientRepository clients) {
         return new McpJdbcGrants(store.db, clients, store.tx);
     }

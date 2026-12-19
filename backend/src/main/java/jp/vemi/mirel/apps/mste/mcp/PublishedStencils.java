@@ -18,6 +18,7 @@ public final class PublishedStencils {
     private final JdbcOperations db;
     private final PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
     private final String ownerSql;
+    private final String visibility;
     private final String selectSql;
     private record Revision(String id, String serial, String name, String hash, String sourcePin) {
         Map<String,String> summary() { return Map.of("id", id, "serial", serial, "name", name); }
@@ -34,14 +35,23 @@ public final class PublishedStencils {
     public PublishedStencils(JdbcOperations db) { this(db, false); }
     public PublishedStencils(JdbcOperations db, boolean generation) { this(db, generation, false); }
     public PublishedStencils(JdbcOperations db, boolean generation, boolean catalog) {
-        ownerSql = " from " + (catalog ? "promarker_visible" : "mcp_publication")
+        this(db,generation,catalog,false);
+    }
+
+    public static PublishedStencils web(JdbcOperations db, boolean generation) {
+        return new PublishedStencils(db,generation,true,true);
+    }
+
+    private PublishedStencils(JdbcOperations db, boolean generation, boolean catalog, boolean web) {
+        visibility = web ? "promarker_web_visible" : catalog ? "promarker_visible" : "mcp_publication";
+        ownerSql = " from " + visibility
             + " where tenant_id=? and subject_id=? and client_id=?";
         selectSql = "select stencil_id, serial, stencil_name, settings_sha256, "
             + (catalog ? "source_pin" : "null") + ownerSql;
-        managedCatalog = catalog;
+        managedCatalog = catalog && !web;
         if (catalog) {
-            db.execute("select source_pin from promarker_visible where false");
-            db.execute("select active_serial from promarker_revision_state where false");
+            db.execute("select source_pin from " + visibility + " where false");
+            if (!web) db.execute("select active_serial from promarker_revision_state where false");
         }
         this.structured = new StructuredInputs(db);
         this.db = db;
@@ -225,11 +235,11 @@ public final class PublishedStencils {
 
     private SortedMap<String,byte[]> publishedFiles(Actor actor, Revision revision) throws Exception {
         byte[] bytes = db.queryForObject("""
-            select d.source_files from promarker_draft d join promarker_visible v
+            select d.source_files from promarker_draft d join %s v
             using (tenant_id,stencil_id,serial)
             where v.tenant_id=? and v.subject_id=? and v.client_id=? and v.stencil_id=? and v.serial=?
               and v.source_pin=? and d.revision_sha256=v.source_pin
-            """, byte[].class, actor.tenant(), actor.subject(), actor.client(), revision.id(),
+            """.formatted(visibility), byte[].class, actor.tenant(), actor.subject(), actor.client(), revision.id(),
             revision.serial(), revision.sourcePin());
         var files = StructuredContract.JSON.readValue(bytes,
             new com.fasterxml.jackson.core.type.TypeReference<TreeMap<String,byte[]>>() {});

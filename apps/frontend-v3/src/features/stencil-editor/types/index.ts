@@ -108,6 +108,7 @@ export interface StencilCategory {
 }
 
 export interface ListStencilsResponse {
+  versions?: {catalog:boolean;work:boolean;reviews:boolean};
   mcp?: {enabled:false} | {enabled:true; resource:string; scopes:string[]};
   categories: StencilCategory[];
   stencils: StencilListItem[];

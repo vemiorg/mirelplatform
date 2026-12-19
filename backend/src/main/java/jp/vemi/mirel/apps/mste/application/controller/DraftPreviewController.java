@@ -111,6 +111,15 @@ public class DraftPreviewController {
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(result);
     }
 
+    public JsonNode trial(byte[] packet) throws Exception {
+        if (packet.length > LIMIT || !slots.tryAcquire()) throw new IOException();
+        try {
+            return json.readTree(execute(packet));
+        } finally {
+            slots.release();
+        }
+    }
+
     // Fixed server-owned image, no host mounts, inherited application secrets or fallback to in-process rendering.
     byte[] execute(byte[] raw) throws IOException, InterruptedException, ExecutionException, TimeoutException {
         var command = new ProcessBuilder("/usr/bin/podman", "run", "--rm", "--pull=never", "-i",

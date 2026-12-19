@@ -6,17 +6,14 @@ export const toastMessages = {
   },
   clearAll: {
     title: '入力をリセットしました',
-    description: 'すべてのパラメータを初期化しました。',
     variant: 'info' as const,
   },
   clearStencil: {
     title: 'ステンシル情報を再取得しました',
-    description: '最新の定義を取得しました。',
     variant: 'info' as const,
   },
   reloadSuccess: {
     title: 'マスタをリロードしました',
-    description: 'ステンシルマスタの更新が完了しました。',
     variant: 'success' as const,
   },
   reloadError: {
@@ -26,7 +23,6 @@ export const toastMessages = {
   },
   jsonApplySuccess: {
     title: 'JSONを適用しました',
-    description: 'フォームに JSON の内容を反映しました。',
     variant: 'success' as const,
   },
   jsonApplyError: {
@@ -36,7 +32,6 @@ export const toastMessages = {
   },
   fileUploadSuccess: {
     title: 'ファイルをアップロードしました',
-    description: 'アップロード済みのファイルをフォームに紐付けました。',
     variant: 'success' as const,
   },
   fileUploadError: {

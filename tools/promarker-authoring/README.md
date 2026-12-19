@@ -1,6 +1,6 @@
 # ProMarker 未登録版の試行
 
-アプリ固有の原本は対象プロジェクト内、共通原本は専用リポジトリで管理できる。どちらも [試行クライアント](starter/README.md) に対象の版ディレクトリと合成入力を明示する。生成処理はサーバーに限定する。通常の MCP では引き続き承認済みの版だけを生成できる。
+アプリ固有の原本は対象プロジェクト内、共通原本は専用リポジトリで管理できる。どちらも [試行クライアント](starter/README.md) に対象の版ディレクトリと合成入力を明示する。生成処理はサーバーに限定する。通常の MCP では引き続き利用権限のある公開版だけを生成できる。
 
 [管理者向けMCPの設定と申請手順](ADMIN_MCP.md)
 
@@ -50,7 +50,9 @@ MCP 用 PostgreSQL の所有者が [drafts.sql](../../backend/src/main/resources
 
 POST /mipla2/apps/mste/authoring/drafts に試行と同じバイト列を送る。ヘッダーは X-Tenant-ID、X-ProMarker-Source（組織/リポジトリ@完全SHA の申告値）、X-ProMarker-Serial（6桁と英大文字）、X-ProMarker-Request（本文のSHA-256）、X-ProMarker-Output（出力ファイルのパスとSHA-256を版と同じ方法でまとめた指紋）。毎回隔離ワーカーで再試行する。登録時の権限を再確認し、入力・出力・serial の不一致や既存版との競合は409、同一申請の再送は200と replayed=true を返す。申請者、日時、出所、版・要求・出力の指紋と原本だけを保存する。合成入力、Excel、生成物は保存しない。既存の公開許可に変更はない。
 
-## 人による承認と配布
+## 既存の SQL 管理経路での承認と配布
+
+本節は従来の個人ログインによる手順。新しい [Web の版管理](../../docs/promarker/06_VERSION_MANAGEMENT.md) は後述の専用権限を使う。versions.sql 適用後は SQL からの公開・旧版復帰でもテナントの明示的な OFF 設定を必須とする。承認済みであっても ON または未設定の場合は公開できない。
 
 MCP の generation.sql、drafts.sql の後に [catalog.sql](../../backend/src/main/resources/mcp/catalog.sql) を専用のスキーマ所有者で一つのトランザクションとして適用する。通常の MCP で配布版を使うには PROMARKER_AUTHORING_CATALOG=true を設定する。生成には従来通り MIREL_MCP_GENERATION と OAuth の生成権限が必要。既定では既存の公開許可だけを使用する。
 
@@ -77,26 +79,52 @@ select mirel_mcp.promarker_decide(:'tenant', :'scope', :'id', :'serial', :'pin',
 
 カタログを有効にするときは catalog.sql 末尾の promarker_revision_state ビューも作り、MCP 実行ロールにこのビューの SELECT を許可する。既存の P1 環境には末尾の CREATE VIEW 文のみ追加する。ツール promarker_revision_status は promarker:read と現時点の対象テナント・利用者・クライアントの配布権限を確認し、過去に公開した ID・serial・指紋が一致したときだけスコープ内の現在の serial を返す。同じ版の既存個別許可が優先される場合は判定の対象から外す。
 
-## Webでの下書きレビュー（任意、既定無効）
+## Web の版管理・公開と公開カタログ
 
-管理者は「ステンシル管理」→「下書きレビュー」（`/promarker/reviews`）から、選択中のテナントで担当する配布先ごとに操作する。通常の生成MCP・申請用CLI・AIに承認機能は追加しない。担当者本人が検証済みのメールを受け取れる環境に限定する。
+### データベース
 
-1. スキーマ所有者が catalog.sql の後で [web-review.sql](../../backend/src/main/resources/mcp/web-review.sql) をトランザクション内で一度適用する。担当者ごとに **Web専用の別ログイン** を作る。個人の直接操作用ログイン、MCP実行ロール、スキーマ所有者を流用しない。Web用に CREATE、テーブルへの直接権限、promarker_decide の実行権限を与えない。以下の review_web_01 は例。担当者に必要な権限だけを選ぶ。
+1. 既存 MCP 用 PostgreSQL と Redis、認証、生成権限の設定を確認する。新規環境では [MCP 手順](../../docs/promarker/04_CLI_MCP.md) も参照する。所有者が bootstrap.sql、postgresql.sql、generation.sql、workbooks.sql、drafts.sql、catalog.sql までの適用状況を確認する。postgresql.sql は mirel_mcp を検索先にして適用する。適用済みの DDL は再実行しない。
+2. 旧 Web からの直接保存を停止する。バックアップ後に所有者が [web-review.sql](../../backend/src/main/resources/mcp/web-review.sql)、[versions.sql](../../backend/src/main/resources/mcp/versions.sql) の順で、未適用分を一つのトランザクションで実行する。既存の公開履歴と提出原本を維持する。公開方針の初期行は作成されない。
+3. MCP 実行ロールの既存権限に加え、作業版用の権限を設定する。担当者ごとに Web 専用の PostgreSQL ログインを作成する。MCP 実行ロール・スキーマ所有者・直接操作用の個人ログインは流用しない。以下のロール名、テナント、公開先、ユーザー ID は例。Web 担当者にテーブルへの直接権限、CREATE、promarker_decide の実行権限を付与しない。
 
 ```sql
+grant select, insert, update, delete on mirel_mcp.promarker_work to mcp_runtime;
+grant select, insert on mirel_mcp.promarker_draft to mcp_runtime;
+grant select on mirel_mcp.promarker_web_visible, mirel_mcp.promarker_visible,
+  mirel_mcp.promarker_revision_state to mcp_runtime;
+
 grant usage on schema mirel_mcp to review_web_01;
-grant select on mirel_mcp.promarker_queue, mirel_mcp.promarker_review_log to review_web_01;
-grant execute on function mirel_mcp.promarker_review(text,text,text,text),
-  mirel_mcp.promarker_web_decide(text,text,text,text,text,text,text,text,text,bigint) to review_web_01;
+grant select on mirel_mcp.promarker_queue, mirel_mcp.promarker_review_log,
+  mirel_mcp.promarker_destinations to review_web_01;
+grant execute on function mirel_mcp.promarker_review(text,text,text,text) to review_web_01;
+-- 公開担当のログインだけに付与する
+grant execute on function mirel_mcp.promarker_publish(text,text,text,text,text,text,text,bigint)
+  to review_web_01;
 insert into mirel_mcp.promarker_reviewer
   (tenant_id,scope_id,login_name,subject_id,can_approve,can_publish)
-  values ('tenant','team:one','review_web_01','reviewer-user-id',true,false);
+  values ('tenant','team:one','review_web_01','reviewer-user-id',false,true);
+insert into mirel_mcp.promarker_web_audience (tenant_id,scope_id,subject_id,can_generate)
+  values ('tenant','team:one','recipient-user-id',true);
 ```
 
-2. 既存の mirel.mcp 設定と同一DBを使う。JDBC URLに認証情報を入れず、Redis（GETDEL対応）、メール送信、HTTPSを用意する。担当者は ADMIN かつ自テナントの OWNER または MANAGER とし、ログイン中のユーザーIDと subject_id を一致させる。次の設定をサーバーだけに供給し、認証情報はシークレット管理から渡す。URL、プロキシ、APM、リクエストログ等に確認コード、原本、トークンを残さない。
+Web 利用者の許可は promarker_web_audience、MCP 利用者の許可はクライアント別の promarker_audience で管理する。生成を許可しない場合は can_generate を false にする。両方で同じ公開履歴を参照する。複数の公開先で同じ版が配布されると、いずれかの生成許可が有効となる。担当解除時は担当行、専用ログインの権限、サーバー設定を見直す。
+
+### アプリケーション
+
+既存の mirel.mcp 設定と同じ DB を使用する。HTTPS を使用し、JDBC URL に認証情報を含めない。認証情報はサーバーのシークレット管理から供給する。原本、入力、出力、トークンをログに記録しない。担当者には ADMIN、対象テナントの有効な OWNER または MANAGER 所属、確認済みメールアドレスが必要。subject はログイン中のユーザー ID と一致させる。作業版のテスト・確定には上記の隔離ワーカーを使用する。
 
 ```yaml
+mirel:
+  mcp:
+    enabled: true
+    generation: true
 promarker:
+  authoring:
+    enabled: true
+    registration: true
+    catalog: true
+  web:
+    catalog: true
   review:
     enabled: true
     accounts:
@@ -105,6 +133,19 @@ promarker:
         password: ${REVIEW_WEB_01_PASSWORD}
 ```
 
-3. 一覧は30件ずつ、操作履歴は同じ配布先・ステンシルの直近50件。初版はすべて追加、更新時は公開版と比較する。大きなファイルは原文を並べて確認する。申請者は自己承認できない。出所、全ファイル、指紋、CI結果を照合し、秘密を含まない証跡を入力する。CI結果の判定は担当者が行う。
-4. 確認コードは操作ごとに本人の検証済みアドレスに送られる。発行間隔は1分、期限は5分、照合は1回。同じテナントで再発行すると旧コードは失効する。コードはAIと共有しない。承認後、公開担当者が同様に照合して公開する。競合や通信断では一覧を更新し履歴と差分を再確認する。廃止・旧版復帰は前節の管理手順を使う。
-5. 担当を外す場合は該当する promarker_reviewer 行とWebログインの権限を取り消し、サーバーの設定から削除する。画面全体を無効にするには promarker.review.enabled を false にして再起動する。
+`promarker.review.legacy-approval` は既定で無効。移行中に旧確認コード API を使う場合に限り、旧承認権限とメール送信設定を確認して有効にする。旧 API で実行できる操作は承認のみ。Web の直接公開では使用しない。
+
+### 公開方法を設定する
+
+テナントの運用方針を確認し、承認経路を経ず公開担当者が直接反映してよいテナントに限り、所有者が次を実行する。この設定はテナント内の全公開先で有効になる。設定をアプリの実行ロールや Web 担当者から変更できるようにしない。
+
+```sql
+insert into mirel_mcp.promarker_policy (tenant_id,operation,workflow)
+  values ('tenant','promarker.publish','OFF');
+```
+
+ON、未設定、方針の取得失敗時は新たな公開・旧版復帰を停止する。ON に切り替えても現時点では共通ワークフローは起動しない。公開の反映結果は [版管理・公開の操作ガイド](../../docs/promarker/06_VERSION_MANAGEMENT.md) に沿って各公開先で確認する。
+
+### 公開までのブラウザ試験
+
+`packages/e2e/tests/specs/promarker-v3/publication.spec.ts` は実際に公開履歴を書き込む。使い捨てのローカル環境でだけ、最初の担当先が `team:demo` のテスト用ユーザーに Web 公開と生成の権限を付与し、方針を OFF にする。上記機能と隔離ワーカーを起動し、PROMARKER_PUBLICATION_TEST=disposable と PROMARKER_E2E_USER、PROMARKER_E2E_PASSWORD を試験プロセスに渡す。Playwright の baseURL は localhost または 127.0.0.1 を指定する。試験後にテスト用 DB を破棄する。

@@ -1,18 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  ArrowLeft,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  History,
-  RefreshCw,
-  Send,
-  ShieldCheck,
-} from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
-import { DiffViewer } from '../components/DiffViewer';
+import { VersionChanges } from '../components/VersionChanges';
 import { review, type Detail, type Entry, type Target } from '../api/draftReviews';
+import { createWork, withSerial, type Files, type Versions, type Work, type WorkKey } from '../api/work';
 import '@/features/promarker/workspace.css';
 import './draftReview.css';
 
@@ -22,207 +14,48 @@ const operations: Record<string, string> = {
   rollback: '復帰',
   retire: '廃止',
 };
-const label = (e: Entry) =>
-  e.active === e.target.serial
-    ? '公開中'
-    : e.published
-      ? '公開履歴あり'
-      : e.approved
-        ? '承認済み'
-        : '承認待ち';
-const keyOf = (t: Target) => JSON.stringify([t.scope, t.id, t.serial]);
-const date = (s: string) =>
-  new Date(s).toLocaleString('ja-JP', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
+const stateOf = (e: Entry) =>
+  e.active === e.target.serial ? '公開中' : e.published ? '公開履歴あり' : e.active ? '確定済み' : '未公開';
 const message = (e: unknown) =>
   e instanceof Error && !(e instanceof TypeError || e instanceof SyntaxError)
     ? e.message
     : '通信結果を確認できません。一覧を更新してください。';
-
-function Changes({ detail }: { detail: Detail }) {
-  const { current, draft, entry } = detail;
-  const paths = [...new Set([...Object.keys(draft), ...Object.keys(current)])];
-  const changed = paths.filter((p) => current[p] !== draft[p]);
-  const [path, select] = useState(changed[0] ?? paths[0] ?? '');
-  const before = current[path] ?? '';
-  const after = draft[path] ?? '';
-  const status = (p: string) =>
-    !(p in current) ? '追加' : !(p in draft) ? '削除' : current[p] !== draft[p] ? '変更' : '変更なし';
-  const large = before.length + after.length > 16000 || (before + after).split('\n').length > 500;
-  return (
-    <section className="rv-section">
-      <h2>
-        ファイル差分{' '}
-        <small>
-          {changed.length} / {paths.length} 件に変更
-        </small>
-      </h2>
-      <select aria-label="比較ファイル" value={path} onChange={(e) => select(e.target.value)}>
-        {paths.map((p) => (
-          <option key={p} value={p}>
-            {status(p)} {p}
-          </option>
-        ))}
-      </select>
-      {before === after ? (
-        <pre>{after || '空のファイル'}</pre>
-      ) : large ? (
-        <>
-          <h3>公開中</h3>
-          <pre>{before}</pre>
-          <h3>下書き</h3>
-          <pre>{after}</pre>
-        </>
-      ) : (
-        <DiffViewer
-          oldValue={before}
-          newValue={after}
-          oldTitle={entry.active ?? '未公開'}
-          newTitle={entry.target.serial}
-          splitView={false}
-        />
-      )}
-    </section>
-  );
-}
-
-function DecisionForm({
-  entry,
-  tenant,
-  done,
-}: {
-  entry: Entry;
-  tenant: string;
-  done: (msg: string) => void;
-}) {
-  const [evidence, setEvidence] = useState('');
-  const [checked, check] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [code, setCode] = useState('');
-  const [error, fail] = useState('');
-  const { target, pin, active, event } = entry;
-  if (!entry.canApprove && !entry.canPublish)
-    return (
-      <p className="rv-note">
-        {entry.published ? '公開履歴のある版です。' : 'この版に対して実行できる操作はありません。'}
-      </p>
-    );
-  const action = entry.canApprove ? 'approve' : 'publish';
-  const decision = {
-    target,
-    pin,
-    active: active ?? null,
-    event,
-    action,
-    evidence: evidence.trim(),
-  };
-  const submit = async () => {
-    if (busy) return;
-    setBusy(true);
-    fail('');
-    try {
-      if (sent) {
-        await review(tenant, '/decide', { decision, code });
-        done(target.serial + ' を' + operations[action] + 'しました。');
-      } else {
-        await review(tenant, '/challenge', decision);
-        setSent(true);
-      }
-    } catch (e) {
-      setSent(false);
-      setCode('');
-      fail(message(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="rv-section rv-action">
-      <h2>
-        <ShieldCheck size={18} />
-        {operations[action]}の確認
-      </h2>
-      <p>
-        {tenant} ／ {target.scope} に対して {target.serial} を{operations[action]}します。
-        {entry.canApprove ? '承認後に別途公開操作が必要です。' : '公開すると配布先で利用可能になります。'}
-      </p>
-      <label>
-        検証の証跡
-        <input
-          value={evidence}
-          maxLength={512}
-          placeholder="CI の実行 URL または検証記録の番号"
-          disabled={busy || sent}
-          onChange={(e) => setEvidence(e.target.value)}
-        />
-      </label>
-      <label className="rv-check">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={busy || sent}
-          onChange={(e) => check(e.target.checked)}
-        />
-        出所・全ファイル・版の指紋・CIの成功を確認しました
-      </label>
-      {sent && (
-        <label>
-          メールの確認コード（5分以内に1回）
-          <input
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={8}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
-        </label>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <div className="rv-buttons">
-        <button
-          className="pm-btn pm-primary"
-          disabled={busy || !checked || !decision.evidence || (sent && !/^\d{8}$/.test(code))}
-          onClick={submit}
-        >
-          {sent ? <CheckCircle2 size={16} /> : <Send size={16} />}
-          {sent ? operations[action] + 'を確定' : '確認コードを送信'}
-        </button>
-        {sent && (
-          <button
-            className="pm-btn"
-            disabled={busy}
-            onClick={() => {
-              setCode('');
-              setSent(false);
-            }}
-          >
-            入力に戻る
-          </button>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function ReviewPanel({
-  tenant,
-  target,
-  done,
-}: {
+type Trial = { outputs: Files; output: string };
+type Loaded = { work?: Work; detail?: Detail };
+type Navigate = (query: Record<string, string>, notice?: string) => void;
+type Selected = {
   tenant: string;
   target: Target;
-  done: (msg: string) => void;
-}) {
-  const [detail, set] = useState<Detail>();
+  work?: WorkKey;
+  data: Versions;
+  go: Navigate;
+};
+
+function Panel({ tenant, target, work, data, go }: Selected) {
+  const { scope, id, serial } = target;
+  const dest = data.destinations.find((d) => d.scope === scope);
+  const [loaded, set] = useState<Loaded>();
+  const [tab, show] = useState('変更内容');
+  const [files, edit] = useState<Files>({});
+  const [revision, number] = useState(serial);
+  const [path, select] = useState('stencil-settings.yml');
+  const [inputs, input] = useState('{}');
+  const [trial, result] = useState<Trial>();
   const [error, fail] = useState('');
+  const [busy, start] = useState('');
+  const [blocked, block] = useState(false);
+  const current = data.live.find((e) => e.id === id && e.scope === scope);
+  const baseline = work ? current?.serial : serial;
   useEffect(() => {
     let live = true;
-    review<Detail>(tenant, '/detail', target)
-      .then((v) => {
-        if (live) set(v);
+    Promise.all([
+      work ? review<Work>(tenant, '/work', work) : undefined,
+      baseline ? review<Detail>(tenant, '/detail', { scope, id, serial: baseline }) : undefined,
+    ])
+      .then(([copy, detail]) => {
+        if (!live) return;
+        set({ work: copy, detail });
+        edit(copy?.files ?? detail?.draft ?? {});
       })
       .catch((e) => {
         if (live) fail(message(e));
@@ -230,70 +63,341 @@ function ReviewPanel({
     return () => {
       live = false;
     };
-  }, [tenant, target]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!detail) return <p role="status">差分を取得中…</p>;
-  const { entry, history } = detail;
+  }, [tenant, scope, id, baseline, work]);
+  const entry = loaded?.detail?.entry;
+  const active = entry?.active ?? null;
+  const dirty = !!work && (revision !== serial || files !== loaded?.work?.files);
+  const status = work ? '編集中' : entry ? stateOf(entry) : '取得中';
+  const ownWork = data.work.find((k) => k.id === id);
+  const isActive = active === serial && !work;
+  const canPublish = !!entry && !work && !isActive && dest?.workflow === 'OFF' && dest.publisher;
+  const reason = !dest?.publisher
+    ? '公開権限がありません。'
+    : dest.workflow === 'ON'
+      ? '承認先が未接続です。管理者に接続を依頼してください。'
+      : dest.workflow !== 'OFF'
+        ? '公開方法が未設定です。管理者に設定を依頼してください。'
+        : '';
+  async function act(op: string, action: () => Promise<void>) {
+    if (busy) return;
+    start(op);
+    fail('');
+    try {
+      await action();
+    } catch (e) {
+      fail(message(e));
+      if (op === '確定中') result(undefined);
+      if (op === '公開中' || op === '確定中') block(true);
+    } finally {
+      start('');
+    }
+  }
+  function save() {
+    void act('保存中', async () => {
+      if (!/^[0-9]{6}[A-Z]$/.test(revision))
+        throw Error('版番号は数字6桁と英大文字1文字で指定してください。');
+      await review(tenant, '/save', {
+        key: { ...work, serial: revision },
+        files: revision === serial ? files : withSerial(files, revision),
+      });
+      go({ work: id, scope }, revision + ' の作業版を保存しました');
+    });
+  }
+  function run(confirm: boolean) {
+    if (confirm && !window.confirm(id + ' ' + serial + ' を確定しますか？')) return;
+    void act(confirm ? '確定中' : 'テスト生成中', async () => {
+      let values;
+      try {
+        values = JSON.parse(inputs);
+      } catch {
+        throw Error('テスト入力をJSONで指定してください。');
+      }
+      if (confirm) {
+        await review(tenant, '/confirm', {
+          key: work,
+          inputs: values,
+          output: trial?.output,
+        });
+        go({ id, scope, serial }, serial + ' を確定しました');
+      } else {
+        block(false);
+        result(undefined);
+        result(await review<Trial>(tenant, '/test', { key: work, inputs: values }));
+      }
+    });
+  }
+  function publish() {
+    if (
+      !entry ||
+      !canPublish ||
+      !window.confirm(id + ' ' + serial + ' を ' + scope + ' に今すぐ公開しますか？')
+    )
+      return;
+    void act('公開中', async () => {
+      await review(tenant, '/publish', {
+        target,
+        pin: entry.pin,
+        active,
+        event: entry.event,
+      });
+      go({ id, scope, serial }, serial + ' を ' + scope + ' に公開しました');
+    });
+  }
+  function change(query: Record<string, string>) {
+    if (!dirty || window.confirm('未保存の変更を破棄しますか？')) go(query);
+  }
+  if (!dest || (!loaded && error))
+    return (
+      <>
+        <p role="alert">{error || '公開先の担当権限を確認してください。'}</p>
+        <button className="pm-btn" onClick={() => go({})}>
+          一覧へ戻る
+        </button>
+      </>
+    );
+  if (!loaded) return <p role="status">詳細を取得中…</p>;
   return (
-    <article>
-      <header>
-        <h2>
-          {target.id} <span className="rv-state">{label(entry)}</span>
-        </h2>
-        <p>
-          {target.scope} {entry.active ?? '未公開'} → <strong>{target.serial}</strong>
-        </p>
-        <small>
-          申請者 {entry.author} {date(entry.submitted)}
-        </small>
-        <dl>
-          <dt>出所</dt>
-          <dd>{entry.source}</dd>
-          <dt>版 SHA-256</dt>
-          <dd>{entry.pin}</dd>
-        </dl>
-        <details>
-          <summary>検証時の指紋</summary>
+    <>
+      <div className="rv-actions">
+        <button className="pm-btn" disabled={!!busy} onClick={() => change({})}>
+          一覧へ戻る
+        </button>
+        <h2>{id}</h2>
+      </div>
+      <div className="rv-grid">
+        <aside>
+          <label>
+            公開先
+            <select
+              aria-label="公開先"
+              disabled={!!busy}
+              value={scope}
+              onChange={(e) =>
+                change(work ? { work: id, scope: e.target.value } : { id, serial, scope: e.target.value })
+              }
+            >
+              {data.destinations.map((d) => (
+                <option key={d.scope}>{d.scope}</option>
+              ))}
+            </select>
+          </label>
           <dl>
-            <dt>リクエスト</dt>
-            <dd>{entry.request}</dd>
-            <dt>生成結果</dt>
-            <dd>{entry.output}</dd>
+            {[
+              ['公開版', active ?? '未公開'],
+              [work ? '作業版' : '対象版', serial],
+              ['状態', dirty ? '未保存' : status],
+              ['ワークフロー', dest.workflow ?? '未設定'],
+              ['作成者', work ? '自分' : entry?.author],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
           </dl>
-        </details>
-      </header>
-      <Changes detail={detail} />
-      <section className="rv-section">
-        <h2>
-          <History size={17} />
-          操作履歴 <small>直近50件</small>
-        </h2>
-        {!history.length && <small>まだ操作はありません。</small>}
-        {history.map((h, i) => (
-          <div className="rv-event" key={i}>
-            <b>
-              {operations[h.operation]} {h.serial}
-            </b>
-            {h.actor} <small>{date(h.at)}</small>
-            <p>{h.evidence}</p>
+          <ol>
+            {['作業版', '版の確定', '公開'].map((step, i) => {
+              const n = work ? (trial ? 1 : 0) : isActive ? 3 : 2;
+              return (
+                <li key={step} aria-current={i === n ? 'step' : undefined}>
+                  {i < n ? '✓' : i === n ? '●' : '○'}
+                  {'　'}
+                  {step}
+                  {i === n && (work ? ' · 編集者' : reason && dest.publisher ? ' · 管理者' : ' · 公開担当')}
+                </li>
+              );
+            })}
+          </ol>
+          {work ? (
+            <>
+              <button className="pm-btn" disabled={!!busy || !dirty} onClick={save}>
+                作業版を保存
+              </button>
+              {!trial ? (
+                <button
+                  className="pm-btn pm-primary"
+                  disabled={!!busy || dirty}
+                  onClick={() => (tab === 'テスト生成' ? run(false) : show('テスト生成'))}
+                >
+                  {tab === 'テスト生成' ? 'テストを実行' : 'テスト入力へ'}
+                </button>
+              ) : (
+                <button
+                  className="pm-btn pm-primary"
+                  disabled={!!busy || dirty || blocked}
+                  onClick={() => run(true)}
+                >
+                  版を確定
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              {!isActive &&
+                (canPublish ? (
+                  <button className="pm-btn pm-primary" disabled={!!busy || blocked} onClick={publish}>
+                    {entry?.published ? 'この版に戻す' : '直接公開'}
+                  </button>
+                ) : (
+                  <p>{reason}</p>
+                ))}
+              {data.editable && (
+                <button
+                  className="pm-btn"
+                  disabled={!!busy}
+                  onClick={() =>
+                    void act('作業版を取得中', async () => {
+                      if (!ownWork) await createWork(tenant, id, files, serial);
+                      go({ work: id, scope });
+                    })
+                  }
+                >
+                  {ownWork ? '作業版を開く' : 'この版から編集'}
+                </button>
+              )}
+            </>
+          )}
+          {busy && <p role="status">{busy}…</p>}
+          {error && <p role="alert">{error}</p>}
+          {blocked && (
+            <button className="pm-btn" onClick={() => go({})}>
+              一覧を更新
+            </button>
+          )}
+        </aside>
+        <article>
+          <div className="pm-tabs">
+            {['変更内容', work ? '編集' : 'ファイル', ...(work ? ['テスト生成'] : []), '履歴・公開先'].map(
+              (t) => (
+                <button key={t} aria-pressed={tab === t} onClick={() => show(t)}>
+                  {t}
+                </button>
+              ),
+            )}
           </div>
-        ))}
-      </section>
-      <DecisionForm tenant={tenant} entry={entry} done={done} />
-    </article>
+          {tab === '変更内容' && (
+            <VersionChanges
+              before={loaded.detail?.current ?? {}}
+              after={files}
+              from={active ?? '未公開'}
+              to={revision}
+            />
+          )}
+          {(tab === '編集' || tab === 'ファイル') && (
+            <>
+              {work && (
+                <label>
+                  版番号
+                  <input
+                    value={revision}
+                    disabled={!!busy}
+                    onChange={(e) => {
+                      number(e.target.value);
+                      result(undefined);
+                    }}
+                  />
+                </label>
+              )}
+              <label>
+                ファイル
+                <select value={path} onChange={(e) => select(e.target.value)}>
+                  {Object.keys(files).map((f) => (
+                    <option key={f}>{f}</option>
+                  ))}
+                </select>
+              </label>
+              <textarea
+                aria-label={path}
+                rows={20}
+                spellCheck={false}
+                readOnly={!work || !!busy}
+                value={files[path] ?? ''}
+                onChange={(e) => {
+                  edit({ ...files, [path]: e.target.value });
+                  result(undefined);
+                }}
+              />
+            </>
+          )}
+          {tab === 'テスト生成' && (
+            <>
+              <label>
+                テスト入力（JSON）
+                <textarea
+                  rows={5}
+                  disabled={!!busy}
+                  value={inputs}
+                  onChange={(e) => {
+                    input(e.target.value);
+                    result(undefined);
+                  }}
+                />
+              </label>
+              {dirty && <p>先に作業版を保存してください。</p>}
+              {trial &&
+                Object.entries(trial.outputs).map(([name, text]) => (
+                  <details open key={name}>
+                    <summary>{name}</summary>
+                    <pre>{text}</pre>
+                  </details>
+                ))}
+            </>
+          )}
+          {tab === '履歴・公開先' && (
+            <>
+              <h2>公開先</h2>
+              {data.destinations.map((d) => (
+                <p key={d.scope}>
+                  {d.scope}
+                  {'　'}
+                  {data.live.find((e) => e.id === id && e.scope === d.scope)?.serial ?? '—'}
+                </p>
+              ))}
+              {!work && entry && (
+                <>
+                  <h2>確定版</h2>
+                  <p>
+                    {entry.source}
+                    {'　'}
+                    {new Date(entry.submitted).toLocaleString('ja-JP')}
+                  </p>
+                  <code>{entry.pin}</code>
+                </>
+              )}
+              <h2>{scope} の履歴</h2>
+              {loaded.detail?.history.length ? (
+                loaded.detail.history.map((h, i) => (
+                  <p key={i}>
+                    {new Date(h.at).toLocaleString('ja-JP')}
+                    {'　'}
+                    {operations[h.operation]}
+                    {'　'}
+                    {h.serial}
+                    {'　'}
+                    {h.actor}
+                  </p>
+                ))
+              ) : (
+                <p>履歴はありません。</p>
+              )}
+            </>
+          )}
+        </article>
+      </div>
+    </>
   );
 }
 
 function Queue({ tenant }: { tenant: string }) {
-  const [page, setPage] = useState(0);
-  const [version, refresh] = useState(0);
-  const [rows, set] = useState<Entry[]>();
-  const [picked, pick] = useState('');
+  const [params, setParams] = useSearchParams();
   const [notice, notify] = useState('');
+  const [page, turn] = useState(0);
+  const [version, refresh] = useState(0);
+  const [data, set] = useState<Versions>();
   const [error, fail] = useState('');
   useEffect(() => {
     let live = true;
-    review<Entry[]>(tenant, '?page=' + page)
+    review<Versions>(tenant, '/versions?page=' + page)
       .then((v) => {
         if (live) set(v);
       })
@@ -304,89 +408,108 @@ function Queue({ tenant }: { tenant: string }) {
       live = false;
     };
   }, [tenant, page, version]);
-  function reload(next = page, message = '') {
+  function go(query: Record<string, string>, notice = '', next = page) {
     set(undefined);
+    notify(notice);
     fail('');
-    notify(message);
-    setPage(next);
+    setParams(query, { replace: !!notice });
+    turn(next);
     refresh((v) => v + 1);
   }
-  const selected = rows?.find((e) => keyOf(e.target) === picked) ?? rows?.[0];
+  const item = data?.work.find((k) => k.id === params.get('work'));
+  const id = item?.id ?? params.get('id');
+  const serial = item?.serial ?? params.get('serial');
+  const scope = params.get('scope') ?? data?.destinations[0]?.scope;
   return (
     <>
-      <button className="pm-btn rv-refresh" onClick={() => reload()}>
-        <RefreshCw size={15} />
-        一覧を更新
-      </button>
       {notice && (
-        <p role="status" className="rv-note">
+        <p className="rv-note" role="status">
           {notice}
         </p>
       )}
       {error ? (
         <p role="alert">{error}</p>
-      ) : !rows ? (
+      ) : !data ? (
         <p role="status">一覧を取得中…</p>
+      ) : id && serial && scope ? (
+        <Panel
+          key={JSON.stringify([id, serial, scope, item?.version])}
+          tenant={tenant}
+          target={{ id, serial, scope }}
+          work={item}
+          data={data}
+          go={go}
+        />
       ) : (
-        <div className="rv-grid">
-          <aside>
-            <h2>
-              担当の下書き <small>{rows.length} 件</small>
-            </h2>
-            {!rows.length && <p className="rv-note">表示できる下書きはありません。</p>}
-            {rows.map((e) => (
-              <button
-                key={keyOf(e.target)}
-                className="rv-item"
-                aria-pressed={e === selected}
-                onClick={() => pick(keyOf(e.target))}
-              >
-                <small>{e.target.scope}</small>
+        <>
+          <div className="rv-actions">
+            <button className="pm-btn" onClick={() => go({})}>
+              <RefreshCw size={14} />
+              一覧を更新
+            </button>
+          </div>
+          <div className="rv-list">
+            <div>
+              <b>ステンシル</b>
+              <b>公開先</b>
+              <b>公開版</b>
+              <b>作業版</b>
+              <b>確定版</b>
+              <b>状態</b>
+            </div>
+            {data.work.flatMap((w) =>
+              data.destinations.map((d) => (
+                <button key={w.id + ':' + d.scope} onClick={() => go({ work: w.id, scope: d.scope })}>
+                  <strong>{w.id}</strong>
+                  <span>{d.scope}</span>
+                  <span>{data.live.find((l) => l.scope === d.scope && l.id === w.id)?.serial ?? '—'}</span>
+                  <span>{w.serial}</span>
+                  <span>—</span>
+                  <em>編集中</em>
+                </button>
+              )),
+            )}
+            {data.entries.map((e) => (
+              <button key={JSON.stringify(e.target)} onClick={() => go({ ...e.target })}>
                 <strong>{e.target.id}</strong>
-                <span>
-                  {e.target.serial} <span className="rv-state">{label(e)}</span>
-                </span>
+                <span>{e.target.scope}</span>
+                <span>{e.active ?? '—'}</span>
+                <span>{data.work.find((w) => w.id === e.target.id)?.serial ?? '—'}</span>
+                <span>{e.target.serial}</span>
+                <em>{stateOf(e)}</em>
               </button>
             ))}
-            {(page > 0 || rows.length === 30) && (
-              <div className="pm-actions">
-                <button
-                  className="pm-ico"
-                  aria-label="前のページ"
-                  disabled={!page}
-                  onClick={() => reload(page - 1)}
-                >
-                  <ChevronLeft />
-                </button>
-                {page + 1}
-                <button
-                  className="pm-ico"
-                  aria-label="次のページ"
-                  disabled={rows.length < 30}
-                  onClick={() => reload(page + 1)}
-                >
-                  <ChevronRight />
-                </button>
-              </div>
-            )}
-          </aside>
-          {selected && (
-            <ReviewPanel
-              key={keyOf(selected.target) + ':' + version}
-              tenant={tenant}
-              target={selected.target}
-              done={(msg) => reload(page, msg)}
-            />
+            {!data.entries.length && !data.work.length && <p>作業版・確定版はありません。</p>}
+          </div>
+          {(page > 0 || data.entries.length === 30) && (
+            <div className="rv-actions">
+              <button className="pm-btn" disabled={!page} onClick={() => go({}, '', page - 1)}>
+                前へ
+              </button>
+              {page + 1}
+              <button
+                className="pm-btn"
+                disabled={data.entries.length < 30}
+                onClick={() => go({}, '', page + 1)}
+              >
+                次へ
+              </button>
+            </div>
           )}
-        </div>
+        </>
+      )}
+      {error && (
+        <button className="pm-btn" onClick={() => go({})}>
+          再読み込み
+        </button>
       )}
     </>
   );
 }
 
 export function DraftReviewPage() {
-  const user = useAuthStore((state) => state.user);
-  const tenant = useAuthStore((state) => state.currentTenant);
+  const user = useAuthStore((s) => s.user);
+  const tenant = useAuthStore((s) => s.currentTenant);
   return (
     <div className="pm pm-admin rv">
       <div className="pm-head">
@@ -394,7 +517,7 @@ export function DraftReviewPage() {
           <ArrowLeft />
         </Link>
         <h1>
-          下書きレビュー <span>{tenant?.displayName}</span>
+          版管理・公開 <span>{tenant?.displayName}</span>
         </h1>
       </div>
       {user?.roles?.includes('ADMIN') && tenant ? (

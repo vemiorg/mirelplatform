@@ -53,8 +53,6 @@ public class StencilEditorServiceImp implements StencilEditorService {
 
     private static final Logger logger = LoggerFactory.getLogger(StencilEditorServiceImp.class);
 
-    @Autowired
-    private StencilRevisionStore store;
     private final ResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
 
     @Autowired
@@ -117,24 +115,7 @@ public class StencilEditorServiceImp implements StencilEditorService {
     public ApiResponse<SaveStencilResult> saveStencil(ApiRequest<SaveStencilParameter> parameter) {
         ApiResponse<SaveStencilResult> response = ApiResponse.<SaveStencilResult>builder().build();
 
-        try {
-            SaveStencilParameter param = parameter.getModel();
-
-            String newSerial = store.save(param);
-            SaveStencilResult result = SaveStencilResult.builder()
-                    .newSerial(newSerial)
-                    .success(true)
-                    .build();
-
-            response.setData(result);
-            response.addMessage("保存しました: " + newSerial);
-
-        } catch (Exception e) {
-            logger.error("ステンシル保存エラー", e);
-            response.addError(e instanceof IllegalArgumentException ? "保存エラー: " + e.getMessage()
-                    : "ステンシルを保存できません。定義とファイルを確認してください。");
-        }
-
+        response.addError("版管理から作業版を保存してください。");
         return response;
     }
 
@@ -199,12 +180,7 @@ public class StencilEditorServiceImp implements StencilEditorService {
     @Override
     public ApiResponse<Void> saveCommonSettings(String categoryId, String text) {
         var response = new ApiResponse<Void>();
-        try {
-            store.saveCommon(categoryId, text);
-            response.addMessage("カテゴリ共通設定を保存しました");
-        } catch (Exception e) {
-            response.addError("共通設定の保存に失敗しました: " + e.getMessage());
-        }
+        response.addError("共通設定の直接更新は終了しました。ステンシルの作業版を編集してください。");
         return response;
     }
 

@@ -120,6 +120,16 @@ class ProMarkerContractTest {
         verify(service).saveStencil(captured.capture());
         return (SaveStencilParameter) captured.getValue().getModel();
     }
+    @Test void retiredEditorEndpointsCannotUpdateTheMaster() {
+        var controller = new StencilEditorController();
+        var service = new jp.vemi.mirel.apps.mste.domain.service.StencilEditorServiceImp();
+        ReflectionTestUtils.setField(controller,"stencilEditorService",service);
+        assertEquals(410, controller.saveStencil(Map.of("content",Map.of(
+            "stencilId","/samples/hello-world","serial","250913A"))).getStatusCode().value());
+        assertEquals(410, controller.saveCommonSettings("/samples",
+            Map.of("content",Map.of("yamlContent","stencil: {}"))).getStatusCode().value());
+        assertFalse(Files.exists(root.resolve("user")));
+    }
     @Test void preserveConfig() { assertNotNull(saveParams().getConfig()); }
     @Test void preserveEmptyEdit() {
         var files = saveParams().getFiles();

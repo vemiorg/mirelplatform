@@ -13,6 +13,7 @@ import {
   PenLine,
   SlidersHorizontal,
 } from 'lucide-react';
+import { useAuthStore } from '@/stores/authStore';
 import { useSuggest } from '../hooks/useSuggest';
 import { useGenerate } from '../hooks/useGenerate';
 import { useReloadStencilMaster } from '../hooks/useReloadStencilMaster';
@@ -41,6 +42,7 @@ export function ProMarkerPage() {
   const navigate = useNavigate();
   const [query, setQuery] = useSearchParams();
   const catalog = useCatalog();
+  const admin = useAuthStore((s) => s.user?.roles?.includes('ADMIN'));
   const filters = useExplorer(catalog);
   const { mutateAsync: suggest, isPending: fetching } = useSuggest();
   const generate = useGenerate();
@@ -222,6 +224,11 @@ export function ProMarkerPage() {
         </h1>
         <div className="pm-tools">
           {!serial && jsonButton}
+          {catalog.versions?.catalog && (
+            <button className="pm-btn" onClick={() => navigate('/promarker/catalog')}>
+              公開カタログ
+            </button>
+          )}
           <McpAccess catalog={catalog} id={id} serial={serial} />
           <button
             className="pm-ico"
@@ -232,14 +239,16 @@ export function ProMarkerPage() {
           >
             <RefreshCw />
           </button>
-          <button
-            className="pm-btn"
-            data-testid="manage-stencils-btn"
-            onClick={() => navigate('/promarker/stencils')}
-          >
-            <Settings2 size={16} />
-            ステンシル管理
-          </button>
+          {admin && (
+            <button
+              className="pm-btn"
+              data-testid="manage-stencils-btn"
+              onClick={() => navigate('/promarker/stencils')}
+            >
+              <Settings2 size={16} />
+              ステンシル管理
+            </button>
+          )}
         </div>
       </div>
       {failure && (
@@ -279,13 +288,15 @@ export function ProMarkerPage() {
                 onChange={(v) => void handle(category, id, v)}
               />
               {item && <Favorite item={item} catalog={catalog} />}
-              <button
-                className="pm-ico"
-                title="この版を編集"
-                onClick={() => navigate(editorUrl(id, serial, 'edit'))}
-              >
-                <PenLine />
-              </button>
+              {admin && catalog.versions?.work && (
+                <button
+                  className="pm-ico"
+                  title="この版を編集"
+                  onClick={() => navigate(editorUrl(id, serial, 'edit'))}
+                >
+                  <PenLine />
+                </button>
+              )}
             </div>
             {config?.description && (
               <details className="pm-details">

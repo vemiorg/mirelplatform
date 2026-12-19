@@ -52,7 +52,7 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
       
       toast({
         title: '復元完了',
-        description: `バージョン ${selectedVersion} を読み込みました。保存すると新しい版になります。`,
+        description: `バージョン ${selectedVersion} を読み込みました。`,
         variant: 'default',
       });
     } catch (error) {
@@ -123,7 +123,7 @@ export const HistoryDialog: React.FC<HistoryDialogProps> = ({
         <DialogHeader>
           <DialogTitle>バージョン履歴</DialogTitle>
           <DialogDescription>
-            過去のバージョンを確認・復元できます。現在のシリアル: {currentSerial}
+            現在の版 {currentSerial}
           </DialogDescription>
         </DialogHeader>
 

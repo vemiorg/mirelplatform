@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, toast } from '@mirel/ui';
+import { Dialog, DialogContent, DialogTitle, DialogHeader } from '@mirel/ui';
 import { useAuthStore } from '@/stores/authStore';
 import { tagsOf, tagKey, uniqueTags } from '@/features/promarker/utils/tags';
 import { ImagePlus, X, Plus } from 'lucide-react';
@@ -71,11 +71,6 @@ export function StencilManageDialog({ item, copy, categories, suggestions = [], 
       };
       const result = await saveStencil(makeRequest(config, source?.files, creating));
       if (!result?.success || !result.newSerial) throw Error('保存結果を確認できませんでした。');
-      toast({
-        title: creating ? 'ステンシルを作成しました' : '新しい版を保存しました',
-        description: result.newSerial,
-        variant: 'success',
-      });
       onSaved(id, result.newSerial);
     } catch (e) {
       fail(e instanceof Error ? e.message : '保存できませんでした。');
@@ -89,18 +84,11 @@ export function StencilManageDialog({ item, copy, categories, suggestions = [], 
         if (!v && !busy) onClose();
       }}
     >
-      <DialogContent className="pm-modal">
+      <DialogContent className="pm-modal" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>
-            {copy ? 'ステンシルを複製' : item ? 'ステンシル設定・改版' : 'ステンシルを作成'}
+            {copy ? 'ステンシルを複製' : item ? 'ステンシル設定' : 'ステンシルを作成'}
           </DialogTitle>
-          <DialogDescription>
-            {!item
-              ? '入力例とテンプレートを作成し、エディタで開きます。'
-              : copy
-                ? '定義とテンプレート一式を別の ID で保存します。'
-                : item.latestSerial + ' のファイル一式を引き継ぎます。新しいシリアル番号は自動採番されます。'}
-          </DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -267,7 +255,7 @@ export function StencilManageDialog({ item, copy, categories, suggestions = [], 
               キャンセル
             </button>
             <button className="pm-btn pm-primary" type="submit" disabled={busy || converting}>
-              {busy ? '保存中…' : creating ? '作成して編集' : '新しい版として保存'}
+              {busy ? '保存中…' : creating ? '作成して編集' : '作業版を保存'}
             </button>
           </div>
         </form>
