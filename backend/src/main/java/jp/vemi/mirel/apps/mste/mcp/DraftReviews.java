@@ -77,6 +77,14 @@ public record DraftReviews(JdbcOperations db, Owner owner) {
         return new Detail(e, current, draft, events);
     }
 
+    /** Re-read the two immutable versions recorded at submission, even after publication. */
+    Map<String, Map<String,String>> submittedChanges(Target key, String pin, String baseline) throws Exception {
+        if (!entry(key).pin().equals(pin)) throw new Conflict();
+        var before = baseline == null ? Map.<String,String>of()
+            : files(new Target(key.scope(), key.id(), baseline), null);
+        return Map.of("before", before, "after", files(key, pin));
+    }
+
     private Map<String,String> files(Target key, String expected) throws Exception {
         var row = db.queryForMap("select revision_sha256,source_files from promarker_review(?,?,?,?)",
             owner.tenant(), key.scope(), key.id(), key.serial());

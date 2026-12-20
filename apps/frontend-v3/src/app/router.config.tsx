@@ -2,6 +2,7 @@ import { createBrowserRouter, Outlet, redirect } from 'react-router-dom';
 import { RootLayout } from '@/layouts/RootLayout';
 import { HomePage } from '@/features/home/pages/HomePage';
 import { ProductLineupPage } from '@/features/home/pages/ProductLineupPage';
+import { WorkflowPage } from '@/features/workflow/WorkflowPage';
 import { UiCatalogPage } from '@/features/catalog/pages/UiCatalogPage';
 import { SiteMapPage } from '@/features/sitemap/pages/SiteMapPage';
 import ProMarkerPageWithErrorBoundary from '@/features/promarker/pages/ProMarkerPage';
@@ -209,6 +210,11 @@ export const router = createBrowserRouter([
         path: 'saas-status',
         element: <SaaSStatusPage />,
       },
+      ...['workflow', 'workflow/process', 'workflow/apply', 'workflow/tasks', 'workflow/audit'].map((path) => ({
+        path,
+        element: <WorkflowPage />,
+        handle: { title: 'ワークフロー' },
+      })),
       {
         path: 'catalog',
         element: <UiCatalogPage />,
