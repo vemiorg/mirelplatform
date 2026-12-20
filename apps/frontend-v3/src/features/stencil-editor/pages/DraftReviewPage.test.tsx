@@ -108,6 +108,7 @@ describe('ProMarker 版管理・公開', () => {
     await open(policy, publisher);
     expect(screen.getByText(new RegExp(reason))).toBeVisible();
     expect(screen.queryByText('直接公開')).toBeNull();
+    if (policy === 'ON' && publisher) expect(screen.getByText('公開を申請')).toHaveAttribute('href', '/workflow');
     expect(screen.queryByText('確認コードを送信')).toBeNull();
     expect(http).toHaveBeenCalledTimes(3);
   });

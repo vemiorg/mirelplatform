@@ -181,7 +181,7 @@ function Panel({ tenant, target, work, data, from, go: move }: Selected) {
   const reason = !dest?.publisher
     ? '公開権限がありません。'
     : dest.workflow === 'ON'
-      ? '承認先が未接続です。管理者に接続を依頼してください。'
+      ? '承認先が未接続の場合は申請できません。'
       : dest.workflow !== 'OFF'
         ? '公開方法が未設定です。管理者に設定を依頼してください。'
         : '';
@@ -404,7 +404,15 @@ function Panel({ tenant, target, work, data, from, go: move }: Selected) {
                     {entry?.published ? 'この版に戻す' : '直接公開'}
                   </button>
                 ) : (
-                  <p>{reason}</p>
+                  <div>
+                    {entry && dest?.workflow === 'ON' && dest.publisher && !busy && !blocked && (
+                      <Link className="pm-btn pm-primary" to="/workflow" state={{
+                        tenant, actor: useAuthStore.getState().user?.userId,
+                        operation: 'promarker.publish', resource: { ...entry.target, pin: entry.pin, active: entry.active, event: entry.event },
+                      }}>公開を申請</Link>
+                    )}
+                    <p>{reason}</p>
+                  </div>
                 ))}
               {data.editable && (
                 <button

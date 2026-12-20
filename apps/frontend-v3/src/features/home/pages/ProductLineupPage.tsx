@@ -17,12 +17,12 @@ const modules = [
   {
     id: 'workflow',
     title: '業務ワークフロー',
-    subtitle: 'プロセス管理基盤（開発中）',
+    subtitle: '共通ワークフロー基盤',
     description: '承認フローや業務プロセスの定義・実行を統合管理',
-    detailDescription: 'BPMN 連携やWebhookにより複雑な業務シナリオをオーケストレーション。',
+    detailDescription: '申請内容と処理経路を設定し、受信箱から確認・承認や処理結果の照会を行います。',
     icon: <Workflow className="size-7 text-primary/80" />,
-    status: '設計中',
-    link: '/admin/platform/sitemap',
+    status: '稼働中',
+    link: '/workflow',
   },
   {
     id: 'studio',
