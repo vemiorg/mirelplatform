@@ -83,7 +83,7 @@ describe('ProMarker 版管理・公開', () => {
     expect(http).not.toHaveBeenCalled();
   });
 
-  async function open(workflow: string | null, publisher = true) {
+  async function open(workflow: string | null, publisher = true, connected: boolean | null = false) {
     const versions = {
       work: [],
       live: [],
@@ -95,6 +95,11 @@ describe('ProMarker 版管理・公開', () => {
       .mockResolvedValueOnce(ok(versions))
       .mockResolvedValueOnce(ok(versions))
       .mockResolvedValueOnce(ok(detail));
+    if (workflow === 'ON' && publisher) {
+      http.mockResolvedValueOnce(
+        new Response(JSON.stringify({ connected }), { status: connected === null ? 503 : 200 }),
+      );
+    }
     show();
     fireEvent.click(await screen.findByText('/example'));
     expect(await screen.findByText('before → <script>after</script>')).toBeVisible();
@@ -106,11 +111,28 @@ describe('ProMarker 版管理・公開', () => {
     ['OFF', false, '公開権限'],
   ] as const)('公開不可 %s %s', async (policy, publisher, reason) => {
     await open(policy, publisher);
-    expect(screen.getByText(new RegExp(reason))).toBeVisible();
+    expect(await screen.findByText(new RegExp(reason))).toBeVisible();
     expect(screen.queryByText('直接公開')).toBeNull();
-    if (policy === 'ON' && publisher) expect(screen.getByText('公開を申請')).toHaveAttribute('href', '/workflow');
+    expect(screen.queryByText('公開を申請')).toBeNull();
     expect(screen.queryByText('確認コードを送信')).toBeNull();
-    expect(http).toHaveBeenCalledTimes(3);
+    expect(http).toHaveBeenCalledTimes(policy === 'ON' && publisher ? 4 : 3);
+  });
+
+  it('適用済みの承認先には公開担当が申請する', async () => {
+    await open('ON', true, true);
+    expect(await screen.findByText('公開を申請')).toHaveAttribute('href', '/workflow');
+    expect(screen.getByText(/公開 · 公開担当/)).toBeVisible();
+    expect(screen.queryByText(/未接続|公開 · 管理者|直接公開/)).toBeNull();
+    expect(http.mock.calls[3]![0]).toBe('/mapi/workflow/bindings/promarker.publish');
+  });
+
+  it('接続照会失敗時は公開せず、再確認できる', async () => {
+    await open('ON', true, null);
+    const retry = await screen.findByText('再確認');
+    expect(screen.queryByText(/直接公開|公開を申請/)).toBeNull();
+    http.mockResolvedValueOnce(new Response(JSON.stringify({ connected: true })));
+    fireEvent.click(retry);
+    expect(await screen.findByText('公開を申請')).toBeVisible();
   });
 
   it('指定先・版・指紋・履歴を送信し、競合時の再送を防ぐ', async () => {

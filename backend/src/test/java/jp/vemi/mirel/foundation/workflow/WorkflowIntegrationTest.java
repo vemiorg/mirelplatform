@@ -11,7 +11,7 @@ import jakarta.persistence.EntityManagerFactory;
 
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.*;
+import org.springframework.context.annotation.Bean;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.*;
@@ -25,7 +25,7 @@ import java.util.function.Supplier;
 
 @SpringJUnitConfig(WorkflowIntegrationTest.Config.class)
 class WorkflowIntegrationTest {
-    @Configuration
+    // Register only through @SpringJUnitConfig. Application component scans must not pick up this H2 factory.
     @EnableJpaRepositories(basePackageClasses = WorkflowRepository.class)
     static class Config {
         @Bean
@@ -327,6 +327,16 @@ class WorkflowIntegrationTest {
                                 new Submission(
                                         "f", 1, "件名", "two", true, Map.of("reason", "変更"), null)));
         assertThat(high.data().step).isZero();
+    }
+
+    @Test
+    void bindingRequiresAnInstalledOperationAndAnAppliedFlowForThisTenant() {
+        var f = flow(true, false, approval);
+        assertThat(service.connected(bob, "sample")).isFalse();
+        apply(f);
+        assertThat(service.connected(bob, "sample")).isTrue();
+        assertThat(service.connected(new Actor("other", "b", false), "sample")).isFalse();
+        assertThat(service.connected(bob, "missing")).isFalse();
     }
 
     @Test

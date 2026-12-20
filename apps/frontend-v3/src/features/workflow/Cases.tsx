@@ -69,6 +69,10 @@ function Changes({ tenant, id, p }: { tenant: string; id: string; p: ResourceRef
     </details>
   );
 }
+function suggestedTitle(resource: ResourceRef, operation: string) {
+  const suffix = operation === 'promarker.publish' ? 'の公開' : 'の申請';
+  return `${resource.id} ${resource.serial} ${suffix}`;
+}
 export function CasePage({ home, view, definition, resource, run, back, show }: Props) {
   const c = view?.data,
     latest = c?.revisions.at(-1),
@@ -76,22 +80,28 @@ export function CasePage({ home, view, definition, resource, run, back, show }: 
     me = home.me;
   const mine = c?.applicant === me.id;
   const writing = !c || (mine && c.status === 'RETURNED');
-  const [input, set] = useState<Submission>(() => ({
-    ...(latest?.input || {
+  const [input, set] = useState<Submission>(() => {
+    const previous = latest?.input;
+    if (previous) {
+      if (!resource) return previous;
+      const automatic =
+        previous.resource && previous.title === suggestedTitle(previous.resource, flow.operation);
+      return {
+        ...previous,
+        resource,
+        title: automatic ? suggestedTitle(resource, flow.operation) : previous.title,
+      };
+    }
+    return {
       flowId: definition.id,
       version: definition.version,
       current: '',
       answers: {},
       high: false,
-      title: resource
-        ? resource.id +
-          ' ' +
-          resource.serial +
-          (flow.operation === 'promarker.publish' ? ' の公開' : ' の申請')
-        : '',
-    }),
-    resource: resource || latest?.input.resource,
-  }));
+      title: resource ? suggestedTitle(resource, flow.operation) : '',
+      resource,
+    };
+  });
   const [comment, note] = useState(''),
     [checked, tick] = useState(false);
   const [pending, hold] = useState<Action & { requestId: string }>(),

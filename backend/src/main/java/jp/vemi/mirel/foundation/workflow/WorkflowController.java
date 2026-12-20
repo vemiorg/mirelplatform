@@ -43,6 +43,14 @@ public class WorkflowController {
         return service.home(actor(user, tenant));
     }
 
+    @GetMapping("/bindings/{operation}")
+    public Map<String, Boolean> binding(
+            Principal user,
+            @RequestHeader("X-Tenant-ID") String tenant,
+            @PathVariable String operation) {
+        return Map.of("connected", service.connected(actor(user, tenant), operation));
+    }
+
     record Policy(String operation, String expected, String selected) {}
 
     @PostMapping("/policy")

@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { Link, useSearchParams, useBlocker, useBeforeUnload } from 'react-router-dom';
+import { api as workflowApi } from '@/features/workflow/model';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { CodeWorkspace } from '../components/CodeWorkspace';
@@ -178,13 +179,37 @@ function Panel({ tenant, target, work, data, from, go: move }: Selected) {
   const ownWork = data.work.find((k) => k.id === id);
   const isActive = active === serial && !work;
   const canPublish = !!entry && !work && !isActive && dest?.workflow === 'OFF' && dest.publisher;
+  const needsApproval = !!entry && !work && !isActive && dest?.workflow === 'ON' && dest.publisher;
+  const [connection, setConnection] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading');
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (!needsApproval) return;
+    let live = true;
+    workflowApi<{ connected: boolean }>(tenant, '/bindings/promarker.publish')
+      .then(({ connected }) => {
+        if (live) setConnection(connected === true ? 'ready' : 'missing');
+      })
+      .catch(() => {
+        if (live) setConnection('failed');
+      });
+    return () => {
+      live = false;
+    };
+  }, [tenant, needsApproval, attempt]);
+  function retryConnection() {
+    setConnection('loading');
+    retry((v) => v + 1);
+  }
+  const requiresAdmin = dest?.publisher && (!dest.workflow || (needsApproval && connection === 'missing'));
   const reason = !dest?.publisher
     ? '公開権限がありません。'
-    : dest.workflow === 'ON'
-      ? '承認先が未接続の場合は申請できません。'
-      : dest.workflow !== 'OFF'
-        ? '公開方法が未設定です。管理者に設定を依頼してください。'
-        : '';
+    : dest.workflow !== 'ON'
+      ? '公開方法が未設定です。管理者に設定を依頼してください。'
+      : connection === 'loading'
+        ? '承認先を確認中…'
+        : connection === 'failed'
+          ? '承認先を確認できませんでした。'
+          : '承認先が未接続です。管理者にフローの接続を依頼してください。';
   async function act(op: string, action: () => Promise<void>) {
     if (busy) return;
     start(op);
@@ -364,7 +389,7 @@ function Panel({ tenant, target, work, data, from, go: move }: Selected) {
                   {i < n ? '✓' : i === n ? '●' : '○'}
                   {'　'}
                   {step}
-                  {i === n && (work ? ' · 編集者' : reason && dest.publisher ? ' · 管理者' : ' · 公開担当')}
+                  {i === n && (work ? ' · 編集者' : requiresAdmin ? ' · 管理者' : ' · 公開担当')}
                 </li>
               );
             })}
@@ -403,15 +428,35 @@ function Panel({ tenant, target, work, data, from, go: move }: Selected) {
                   <button className="pm-btn pm-primary" disabled={!!busy || blocked} onClick={publish}>
                     {entry?.published ? 'この版に戻す' : '直接公開'}
                   </button>
+                ) : entry && needsApproval && connection === 'ready' ? (
+                  !busy &&
+                  !blocked && (
+                    <Link
+                      className="pm-btn pm-primary"
+                      to="/workflow"
+                      state={{
+                        tenant,
+                        actor: useAuthStore.getState().user?.userId,
+                        operation: 'promarker.publish',
+                        resource: {
+                          ...entry.target,
+                          pin: entry.pin,
+                          active: entry.active,
+                          event: entry.event,
+                        },
+                      }}
+                    >
+                      公開を申請
+                    </Link>
+                  )
                 ) : (
                   <div>
-                    {entry && dest?.workflow === 'ON' && dest.publisher && !busy && !blocked && (
-                      <Link className="pm-btn pm-primary" to="/workflow" state={{
-                        tenant, actor: useAuthStore.getState().user?.userId,
-                        operation: 'promarker.publish', resource: { ...entry.target, pin: entry.pin, active: entry.active, event: entry.event },
-                      }}>公開を申請</Link>
+                    <p role="status">{reason}</p>
+                    {needsApproval && connection === 'failed' && (
+                      <button className="pm-btn" onClick={retryConnection}>
+                        再確認
+                      </button>
                     )}
-                    <p>{reason}</p>
                   </div>
                 ))}
               {data.editable && (

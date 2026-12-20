@@ -128,6 +128,12 @@ public class WorkflowService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public boolean connected(Actor actor, String operation) {
+        return operations.containsKey(operation)
+                && store.find(actor.tenant(), "BIND", operation).isPresent();
+    }
+
     public String policy(Actor a, String operation, String expected, String selected) {
         allow(a.manager());
         require(text(operation, 100), "対象操作を指定してください");

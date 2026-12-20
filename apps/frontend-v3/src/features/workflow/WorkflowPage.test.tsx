@@ -215,3 +215,39 @@ it('ほかのテナントの起動情報は使用しない', async () => {
   expect(await screen.findByText('新規作成')).toBeVisible();
   expect(screen.queryByText(/他社の対象/)).toBeNull();
 });
+
+it.each([
+  ['/example 261219B の公開', '/example 261219C の公開'],
+  ['月次の公開依頼', '月次の公開依頼'],
+])('差戻し後に版を変更すると自動件名だけを更新する（%s）', async (title, expected) => {
+  const { h, view } = fixture(false);
+  const operation = 'promarker.publish';
+  const resource = {
+    scope: 'team',
+    id: '/example',
+    serial: '261219B',
+    active: '261219A',
+    event: '7',
+    pin: 'b'.repeat(64),
+  };
+  const next = { ...resource, serial: '261219C', pin: 'c'.repeat(64) };
+  const item = { ...h.cases[0]!, status: 'RETURNED', applicant: 'a', title, operation, resource };
+  const { definition, revisions } = view.data;
+  const data = {
+    ...view.data,
+    ...item,
+    definition: { ...definition, flow: { ...definition.flow, operation } },
+    revisions: [{ ...revisions[0], input: { title, resource, current: '', answers: {} } }],
+  };
+  const fetch = boot({ ...h, cases: [item] }, { tenant: 't', actor: 'a', operation, resource: next })
+    .mockResolvedValueOnce(json({ ...view, data }))
+    .mockResolvedValueOnce(json({ message: '再確認してください' }, 422));
+  await click(/この版で再申請/);
+  expect(await screen.findByLabelText('件名')).toHaveValue(expected);
+  await click('再申請する');
+  await screen.findByRole('alert');
+  expect(JSON.parse(fetch.mock.calls[2]![1].body)).toMatchObject({
+    action: 'RESUBMIT',
+    submission: { title: expected, resource: next },
+  });
+});
