@@ -184,3 +184,32 @@ test('MCP entry uses the selected revision and the configured resource', async (
   await page.getByRole('button', { name: 'MCP', exact: true }).click();
   await expect(dialog).toContainText('promarker_search');
 });
+
+test('ProMarker sidebar marks only the current page', async ({ page }) => {
+  await page.setViewportSize({ width: 1390, height: 865 });
+  const workspace = page.getByRole('link', { name: 'ワークスペース', exact: true });
+  const list = page.getByRole('link', { name: 'ステンシル一覧', exact: true });
+  const expand = async () => {
+    const group = page.getByRole('button', { name: 'ProMarker', exact: true });
+    await group.waitFor();
+    if (!(await workspace.isVisible())) await group.click();
+  };
+  await expand();
+  const checkList = async () => {
+    await expect(list).toHaveAttribute('aria-current', 'page');
+    await expect(workspace).not.toHaveAttribute('aria-current', 'page');
+    await expect(workspace).not.toHaveClass(/bg-primary\/10/);
+  };
+  await expect(workspace).toHaveAttribute('aria-current', 'page');
+  await list.click();
+  await checkList();
+  await page.reload();
+  await expand();
+  await checkList();
+  await page.getByLabel('サイドバーを折りたたむ').click();
+  await page.getByLabel('サイドバーを展開').click();
+  await checkList();
+  await workspace.click();
+  await expect(workspace).toHaveAttribute('aria-current', 'page');
+  await expect(list).not.toHaveAttribute('aria-current', 'page');
+});

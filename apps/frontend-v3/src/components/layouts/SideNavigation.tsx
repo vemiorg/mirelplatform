@@ -513,6 +513,7 @@ function NavItem({ item, depth = 0, expandedItems, onToggle, onLinkClick }: NavI
   return (
     <NavLink
       to={item.path}
+      end={item.path === "/promarker"}
       onClick={onLinkClick}
       className={({ isActive }) =>
         cn(
