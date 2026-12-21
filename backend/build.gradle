@@ -78,7 +78,7 @@ dependencies {
     implementation 'org.hibernate.orm:hibernate-core:6.6.59.Final'
     // implementation 'jakarta.servlet:jakarta.servlet-api:5.0.0' // Managed by Spring Boot
     implementation 'jakarta.validation:jakarta.validation-api:3.1.1'
-    implementation 'jakarta.persistence:jakarta.persistence-api:3.2.0' // 3.2.xはHibernate 7.0向け、Spring Boot 3.xは3.1.xが必要
+    implementation 'jakarta.persistence:jakarta.persistence-api:3.1.0' // 3.2.xはHibernate 7.0向け、Spring Boot 3.xは3.1.xが必要
     implementation 'javax.annotation:javax.annotation-api:1.3.2'
     
     // Redis (分散レート制限・セッション管理)
