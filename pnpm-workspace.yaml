@@ -55,7 +55,7 @@ minimumReleaseAgeExclude:
 # package.json の "pnpm" フィールドではなく本ファイルで読む。
 overrides:
   # CodeMirror parsers must share one Tree and TreeBuffer implementation.
-  '@lezer/common': '1.5.4'
+  '@lezer/common': '1.5.7'
   brace-expansion: '^5.0.6' # GHSA-jxxr-4gwj-5jf2 (Medium)
   ws: '^8.20.1' # GHSA-58qx-3vcg-4xpx (Medium)
   # jsdom 29 uses the v7 Dispatcher handlers removed in undici 8.
