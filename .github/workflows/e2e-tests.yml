@@ -144,7 +144,7 @@ jobs:
       - name: Get Playwright version
         id: playwright-version
         working-directory: packages/e2e
-        run: echo "version=$(cat package.json | jq -r '.devDependencies["@playwright/test"]')" >> $GITHUB_OUTPUT
+        run: echo "version=$(pnpm exec playwright --version | sed 's/^Version //')" >> $GITHUB_OUTPUT
 
       - name: Cache Playwright browsers
         uses: actions/cache@v6
@@ -410,7 +410,7 @@ jobs:
       - name: Get Playwright version
         id: playwright-version
         working-directory: packages/e2e
-        run: echo "version=$(cat package.json | jq -r '.devDependencies["@playwright/test"]')" >> $GITHUB_OUTPUT
+        run: echo "version=$(pnpm exec playwright --version | sed 's/^Version //')" >> $GITHUB_OUTPUT
 
       - name: Cache Playwright browsers
         uses: actions/cache@v6
