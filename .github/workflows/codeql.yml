@@ -5,6 +5,7 @@ on:
     branches: [master, main]
   pull_request:
     branches: [master, main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   schedule:
     - cron: "0 0 * * 0" # Weekly on Sunday
   workflow_dispatch:
@@ -14,8 +15,16 @@ permissions:
   contents: read
   security-events: write
 
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    uses: ./.github/workflows/classify-pr-changes.yml
+
   analyze:
+    needs: changes
     name: Analyze
     runs-on: ubuntu-latest
     # Skip if triggered by github-actions bot (e.g., version bump commits)
@@ -25,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ["java-kotlin", "javascript-typescript"]
+        language: ${{ fromJSON(needs.changes.outputs.codeql) }}
 
     steps:
       - name: Checkout repository

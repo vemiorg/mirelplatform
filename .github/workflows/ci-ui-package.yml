@@ -3,6 +3,7 @@ name: CI - @mirel/ui Package
 on:
   pull_request:
     branches: ["master"]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - "packages/ui/**"
       - "pnpm-lock.yaml"
@@ -11,8 +12,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-ui-package-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
+    if: "!github.event.pull_request.draft"
     name: Build & Typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 10
