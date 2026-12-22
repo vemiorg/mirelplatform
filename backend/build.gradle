@@ -32,7 +32,7 @@ ext {
     set('tomcat.version', '10.1.63')
     set('httpclient5.version', '5.6.6')     // GHSA-72q8-9rgw-5g6j
     set('httpcore5.version', '5.4.4')       // HttpClient 5.6.6 の親 POM に合わせる
-    set('netty.version', '4.1.133.Final')   // CVE: GHSA-57rv-r2g8-2cj3 他 (High)
+    set('netty.version', '4.1.142.Final')   // Netty 4.1 系のセキュリティ修正
 }
 
 dependencyManagement {
