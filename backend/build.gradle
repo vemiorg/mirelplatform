@@ -29,7 +29,9 @@ repositories {
 ext {
     springAiVersion = '1.1.8'
     // セキュリティ修正: Spring Boot 管理下の推移的依存をパッチ版へ上書き（Dependabot 対応）
-    set('tomcat.version', '10.1.55')        // CVE: GHSA-5m62-pw8w-7w9f 他 (Critical)
+    set('tomcat.version', '10.1.63')
+    set('httpclient5.version', '5.6.6')     // GHSA-72q8-9rgw-5g6j
+    set('httpcore5.version', '5.4.4')       // HttpClient 5.6.6 の親 POM に合わせる
     set('netty.version', '4.1.133.Final')   // CVE: GHSA-57rv-r2g8-2cj3 他 (High)
 }
 
