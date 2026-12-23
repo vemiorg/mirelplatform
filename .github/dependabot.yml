@@ -51,16 +51,14 @@ updates:
       # Spring Security: メジャーバージョンジャンプを防ぐ
       - dependency-name: "org.springframework.security:*"
         update-types: ["version-update:semver-major"]
-      # Springdoc OpenAPI: v3.xはSpring Boot 3.4+が必要
+      # Springdoc OpenAPI: v3.xはSpring Boot 4系との互換性を維持
       - dependency-name: "org.springdoc:*"
         update-types: ["version-update:semver-major"]
       # Hibernate: Spring Bootとの互換性を維持
       - dependency-name: "org.hibernate.orm:*"
         update-types: ["version-update:semver-major"]
-      # Jakarta Persistence API: 3.2.x以降はHibernate 7.0向けのため、3.1.xにとどめる
-      # Gradleでは versions に glob が使えないため、依存関係自体を無視
+      # Jakarta Persistence API: Spring Boot BOMとHibernate 7の互換性を維持するため個別更新しない
       - dependency-name: "jakarta.persistence:jakarta.persistence-api"
-      # spring-cloud-gcp: 8.x は Spring Boot 3.4.x ターゲットで 3.5.x と非互換 (Bean重複問題)
-      # 7.x 系の patch/minor は引き続き受け入れる。8.x 互換性確認後に手動でメジャーアップ
+      # spring-cloud-gcp: 8.x は Spring Boot 4.0/4.1 対応。9.x以降への移行は互換性を確認して手動で行う
       - dependency-name: "com.google.cloud:spring-cloud-gcp-dependencies"
         update-types: ["version-update:semver-major"]
