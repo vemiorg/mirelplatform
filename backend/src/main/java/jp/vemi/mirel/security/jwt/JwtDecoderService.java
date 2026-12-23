@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Service;
@@ -43,7 +44,8 @@ public class JwtDecoderService {
         JwtClaimsSet claims = JwtClaimsSet.builder()
             .subject(authentication.getName())
             .claim("roles", authentication.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
+                .filter(authority -> !(authority instanceof FactorGrantedAuthority))
+                        .map(GrantedAuthority::getAuthority)
                 .collect(Collectors.toList()))
             .issuedAt(new Date(System.currentTimeMillis()).toInstant())
             .expiresAt(new Date(System.currentTimeMillis() + JWT_TOKEN_VALIDITY).toInstant())
