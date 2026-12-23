@@ -23,7 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.document.Document;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
@@ -69,8 +69,8 @@ class VertexAiRerankerTest {
         lenient().when(rerankerConfig.getTimeoutMs()).thenReturn(5000);
 
         // RestTemplateBuilder モック
-        lenient().when(restTemplateBuilder.setConnectTimeout(any())).thenReturn(restTemplateBuilder);
-        lenient().when(restTemplateBuilder.setReadTimeout(any())).thenReturn(restTemplateBuilder);
+        lenient().when(restTemplateBuilder.connectTimeout(any())).thenReturn(restTemplateBuilder);
+        lenient().when(restTemplateBuilder.readTimeout(any())).thenReturn(restTemplateBuilder);
         lenient().when(restTemplateBuilder.build()).thenReturn(restTemplate);
 
         vertexAiReranker = new VertexAiReranker(properties, noOpReranker, restTemplateBuilder);

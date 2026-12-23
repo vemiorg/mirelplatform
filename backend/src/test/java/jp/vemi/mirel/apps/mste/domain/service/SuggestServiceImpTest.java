@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
@@ -35,16 +35,16 @@ import static org.mockito.ArgumentMatchers.anyString;
 })
 public class SuggestServiceImpTest {
 
-    @org.springframework.boot.test.mock.mockito.MockBean
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private org.springframework.mail.javamail.JavaMailSender javaMailSender;
 
     @Autowired
     SuggestServiceImp service;
 
-    @MockBean
+    @MockitoBean
     MsteStencilRepository repository;
 
-    @MockBean
+    @MockitoBean
     ResourcePatternResolver resolver; // engine内部呼び出しの null 回避
 
     private MsteStencil make(String cd, String name, String kind) {

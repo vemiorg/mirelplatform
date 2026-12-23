@@ -19,22 +19,16 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
-import org.springframework.ai.openai.api.OpenAiApi;
-import org.springframework.ai.retry.RetryUtils;
 import org.springframework.stereotype.Component;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import jp.vemi.mirel.apps.mira.infrastructure.config.MiraAiProperties;
 import lombok.extern.slf4j.Slf4j;
-import reactor.netty.http.client.HttpClient;
 
 /**
  * GitHub Models API クライアント.
  * 
  * <p>
- * Spring AI ChatClient を使用して実装（OpenAiApiを手動構築）。
+ * Spring AI ChatClient を使用して実装（OpenAI SDKを使用）。
  * </p>
  */
 @Slf4j
@@ -63,50 +57,32 @@ public class GitHubModelsClient implements AiProviderClient {
     private ChatClient buildChatClient(MiraAiProperties.GitHubModelsConfig config) {
         log.info("Initializing GitHubModelsClient with model: {}", config.getModel());
 
-        // 1. Create OpenAiApi
-        org.springframework.ai.model.ApiKey apiKey = new org.springframework.ai.model.SimpleApiKey(config.getApiKey());
-
-        // Use custom interceptor and message converters
-        RestClient.Builder safeRestClientBuilder = RestClient.builder()
-                .requestInterceptor(new GitHubModelsInterceptor())
-                .messageConverters(c -> c
-                        .add(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter()));
-
-        // Use custom WebClient builder with filter and timeout
-        // タイムアウトを設定値から取得（gpt-5-mini / o1 モデルの思考時間対策。環境ごとに調整可能）
-        int timeoutSeconds = config.getTimeoutSeconds() != null ? config.getTimeoutSeconds() : 300; // デフォルト5分
-        HttpClient httpClient = HttpClient.create()
-                .responseTimeout(Duration.ofSeconds(timeoutSeconds));
-
-        WebClient.Builder webClientBuilder = WebClient.builder()
-                .clientConnector(new org.springframework.http.client.reactive.ReactorClientHttpConnector(httpClient))
-                .filter(new GitHubModelsWebClientFilter());
-
-        OpenAiApi openAiApi = new OpenAiApi(
-                config.getBaseUrl(),
-                apiKey,
-                new LinkedMultiValueMap<>(),
-                "/chat/completions",
-                "/embeddings",
-                safeRestClientBuilder,
-                webClientBuilder,
-                RetryUtils.DEFAULT_RESPONSE_ERROR_HANDLER);
-
-        // 2. Create ChatModel
-        OpenAiChatOptions options = OpenAiChatOptions.builder()
+        int timeoutSeconds = config.getTimeoutSeconds() != null ? config.getTimeoutSeconds() : 300;
+        OpenAiChatOptions.Builder defaults = OpenAiChatOptions.builder()
+                .baseUrl(config.getBaseUrl())
+                .apiKey(config.getApiKey())
+                .timeout(Duration.ofSeconds(timeoutSeconds))
                 .model(config.getModel())
-                .temperature(config.getTemperature())
-                .maxTokens(config.getMaxTokens())
-                .build();
+                .temperature(config.getTemperature());
+        if (isReasoningModel(config.getModel())) {
+            defaults.maxCompletionTokens(config.getMaxTokens());
+        } else {
+            defaults.maxTokens(config.getMaxTokens());
+        }
+        OpenAiChatOptions options = defaults.build();
 
         OpenAiChatModel chatModel = OpenAiChatModel.builder()
-                .openAiApi(openAiApi)
-                .defaultOptions(options)
+                .options(options)
+                .httpClientBuilderCustomizer(builder -> builder.interceptor(new GitHubModelsInterceptor()))
                 .build();
 
         // 3. Create ChatClient
         return ChatClient.builder(chatModel)
                 .build();
+    }
+
+    private static boolean isReasoningModel(String model) {
+        return model != null && (model.contains("gpt-5") || model.contains("o1") || model.contains("o3"));
     }
 
     @Override
@@ -143,9 +119,7 @@ public class GitHubModelsClient implements AiProviderClient {
             // unless we pass OpenAiChatOptions to call().
 
             // Check if we need to set maxCompletionTokens dynamically
-            boolean isGpt5Model = config.getModel() != null &&
-                    (config.getModel().contains("gpt-5") || config.getModel().contains("o1")
-                            || config.getModel().contains("o3"));
+            boolean isGpt5Model = isReasoningModel(config.getModel());
 
             Integer tokenLimit = request.getMaxTokens() != null ? request.getMaxTokens() : config.getMaxTokens();
 
@@ -158,7 +132,7 @@ public class GitHubModelsClient implements AiProviderClient {
             if (request.getTemperature() != null) {
                 optionsBuilder.temperature(request.getTemperature());
             }
-            requestSpec.options(optionsBuilder.build());
+            requestSpec.options(optionsBuilder);
 
             // Execute
             ChatResponse response = requestSpec
@@ -191,10 +165,10 @@ public class GitHubModelsClient implements AiProviderClient {
             aiResponse.setToolCalls(toolCalls);
             return aiResponse;
 
-        } catch (org.springframework.web.client.RestClientResponseException e) {
-            String responseBody = e.getResponseBodyAsString();
-            log.error("[GitHubModels] API Request failed: Status={} Body={}", e.getStatusCode(), responseBody, e);
-            return AiResponse.error("API_ERROR", "AIプロバイダーエラー (" + e.getStatusCode() + "): " + responseBody);
+        } catch (com.openai.errors.OpenAIServiceException e) {
+            String responseBody = e.body().toString();
+            log.error("[GitHubModels] API Request failed: Status={} Body={}", e.statusCode(), responseBody, e);
+            return AiResponse.error("API_ERROR", "AIプロバイダーエラー (" + e.statusCode() + "): " + responseBody);
         } catch (Exception e) {
             log.error("[GitHubModels] Request failed: {} (Cause: {})", e.getMessage(), e.getClass().getName(), e);
             return AiResponse.error("REQUEST_FAILED",
@@ -227,9 +201,7 @@ public class GitHubModelsClient implements AiProviderClient {
             }
 
             // Dynamic Options
-            boolean isGpt5Model = config.getModel() != null &&
-                    (config.getModel().contains("gpt-5") || config.getModel().contains("o1")
-                            || config.getModel().contains("o3"));
+            boolean isGpt5Model = isReasoningModel(config.getModel());
 
             Integer tokenLimit = request.getMaxTokens() != null ? request.getMaxTokens() : config.getMaxTokens();
 
@@ -242,7 +214,7 @@ public class GitHubModelsClient implements AiProviderClient {
             if (request.getTemperature() != null) {
                 optionsBuilder.temperature(request.getTemperature());
             }
-            requestSpec.options(optionsBuilder.build());
+            requestSpec.options(optionsBuilder);
 
             // Execute Stream
             return requestSpec.stream()
@@ -250,10 +222,10 @@ public class GitHubModelsClient implements AiProviderClient {
                     .timeout(Duration.ofMinutes(5)) // Fluxレベルでもタイムアウト
                     .map(this::mapStreamResponse)
                     .onErrorResume(e -> {
-                        if (e instanceof org.springframework.web.reactive.function.client.WebClientResponseException) {
-                            org.springframework.web.reactive.function.client.WebClientResponseException webEx = (org.springframework.web.reactive.function.client.WebClientResponseException) e;
-                            String errorBody = webEx.getResponseBodyAsString();
-                            log.error("[GitHubModels] Stream API Error: {} Body: {}", webEx.getStatusCode(), errorBody);
+                        if (e instanceof com.openai.errors.OpenAIServiceException) {
+                            com.openai.errors.OpenAIServiceException webEx = (com.openai.errors.OpenAIServiceException) e;
+                            String errorBody = webEx.body().toString();
+                            log.error("[GitHubModels] Stream API Error: {} Body: {}", webEx.statusCode(), errorBody);
 
                             String userMessage = "申し訳ございません。AIサービスで一時的なエラーが発生しました。しばらく待ってから再度お試しください。";
 
@@ -353,79 +325,44 @@ public class GitHubModelsClient implements AiProviderClient {
     }
 
     @Slf4j
-    static class GitHubModelsInterceptor implements org.springframework.http.client.ClientHttpRequestInterceptor {
-
+    static class GitHubModelsInterceptor implements okhttp3.Interceptor {
         private final com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
 
         @Override
-        public org.springframework.http.client.ClientHttpResponse intercept(
-                org.springframework.http.HttpRequest request, byte[] body,
-                org.springframework.http.client.ClientHttpRequestExecution execution) throws java.io.IOException {
-
-            if (body.length == 0) {
-                return execution.execute(request, body);
+        public okhttp3.Response intercept(okhttp3.Interceptor.Chain chain) throws java.io.IOException {
+            okhttp3.Request request = chain.request();
+            okhttp3.RequestBody body = request.body();
+            if (body == null || body.isDuplex() || body.isOneShot()) {
+                return chain.proceed(request);
             }
-
             try {
-                com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(body);
-                com.fasterxml.jackson.databind.node.ObjectNode rootObj = (com.fasterxml.jackson.databind.node.ObjectNode) root;
-                boolean modified = false;
-
-                if (rootObj.has("extra_body")) {
-                    log.debug("[GitHubModelsInterceptor] Removing 'extra_body' parameter");
-                    rootObj.remove("extra_body");
-                    modified = true;
-                }
-
-                if (root.has("messages") && root.get("messages").isArray()) {
-                    com.fasterxml.jackson.databind.node.ArrayNode messages = (com.fasterxml.jackson.databind.node.ArrayNode) root
-                            .get("messages");
-                    for (com.fasterxml.jackson.databind.JsonNode msg : messages) {
-                        if (msg.has("role") && "assistant".equals(msg.get("role").asText())) {
-                            if (msg.has("tool_calls") && !msg.get("tool_calls").isEmpty()) {
-                                if (!msg.has("content")) {
-                                    ((com.fasterxml.jackson.databind.node.ObjectNode) msg).putNull("content");
-                                    modified = true;
-                                }
+                okio.Buffer buffer = new okio.Buffer();
+                body.writeTo(buffer);
+                byte[] bytes = buffer.readByteArray();
+                if (bytes.length > 0 && objectMapper.readTree(bytes) instanceof com.fasterxml.jackson.databind.node.ObjectNode root) {
+                    boolean modified = root.remove("extra_body") != null;
+                    if (root.path("messages").isArray()) {
+                        for (var message : root.path("messages")) {
+                            if (message instanceof com.fasterxml.jackson.databind.node.ObjectNode object
+                                    && "assistant".equals(object.path("role").asText())
+                                    && object.path("tool_calls").isArray() && !object.path("tool_calls").isEmpty()
+                                    && !object.has("content")) {
+                                object.putNull("content");
+                                modified = true;
                             }
                         }
                     }
+                    if (modified) {
+                        byte[] updated = objectMapper.writeValueAsBytes(root);
+                        request = request.newBuilder().removeHeader("Content-Length")
+                                .method(request.method(), okhttp3.RequestBody.create(updated, body.contentType()))
+                                .build();
+                    }
                 }
-
-                if (modified) {
-                    byte[] newBody = objectMapper.writeValueAsBytes(root);
-                    request.getHeaders().setContentLength(newBody.length);
-                    return execution.execute(request, newBody);
-                }
-
             } catch (Exception e) {
-                log.warn("Failed to intercept and fix GitHub Models request body", e);
+                log.warn("Failed to normalize GitHub Models request body", e);
             }
-
-            return execution.execute(request, body);
-        }
-    }
-
-    @Slf4j
-    static class GitHubModelsWebClientFilter
-            implements org.springframework.web.reactive.function.client.ExchangeFilterFunction {
-
-        @Override
-        public reactor.core.publisher.Mono<org.springframework.web.reactive.function.client.ClientResponse> filter(
-                org.springframework.web.reactive.function.client.ClientRequest request,
-                org.springframework.web.reactive.function.client.ExchangeFunction next) {
-
-            if (!"POST".equals(request.method().name())) {
-                return next.exchange(request);
-            }
-            return next.exchange(request)
-                    .onErrorResume(org.springframework.web.reactive.function.client.WebClientResponseException.class,
-                            error -> {
-                                String errorBody = error.getResponseBodyAsString();
-                                log.error("[GitHubModelsWebClientFilter] API Error: {} {}", error.getStatusCode(),
-                                        errorBody);
-                                return reactor.core.publisher.Mono.error(error);
-                            });
+            return chain.proceed(request);
         }
     }
 }

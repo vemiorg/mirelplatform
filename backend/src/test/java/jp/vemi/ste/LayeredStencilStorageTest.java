@@ -36,7 +36,7 @@ public class LayeredStencilStorageTest {
     @Autowired
     private ResourcePatternResolver resourcePatternResolver;
 
-    @org.springframework.boot.test.mock.mockito.MockBean
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private org.springframework.mail.javamail.JavaMailSender javaMailSender;
 
     private static final String TEST_STENCIL_CATEGORY = "/test-layer";

@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 
@@ -31,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("JWT ロール変換 統合テスト")
 class JwtRoleConversionIntegrationTest {
 
-    @org.springframework.boot.test.mock.mockito.MockBean
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private org.springframework.mail.javamail.JavaMailSender javaMailSender;
 
     @Autowired
@@ -70,7 +71,7 @@ class JwtRoleConversionIntegrationTest {
         Authentication convertedAuth = jwtAuthenticationConverter.convert(jwt);
         assertThat(convertedAuth.getAuthorities())
                 .extracting("authority")
-                .containsExactlyInAnyOrder("ROLE_ADMIN", "ROLE_USER");
+                .containsExactlyInAnyOrder("ROLE_ADMIN", "ROLE_USER", FactorGrantedAuthority.BEARER_AUTHORITY);
     }
 
     @Test
@@ -95,12 +96,15 @@ class JwtRoleConversionIntegrationTest {
         Authentication convertedAuth = jwtAuthenticationConverter.convert(jwt);
         assertThat(convertedAuth.getAuthorities())
                 .extracting("authority")
-                .containsExactly("ROLE_USER");
+                .containsExactlyInAnyOrder("ROLE_USER", FactorGrantedAuthority.BEARER_AUTHORITY);
+        // The Spring Security runtime authentication factor is not an application role.
+        Jwt renewed = jwtService.decodeToken(jwtService.generateToken(convertedAuth));
+        assertThat(renewed.<List<String>>getClaim("roles")).containsExactly("ROLE_USER");
     }
 
     @Test
-    @DisplayName("ロールなしの JWT トークンは空の authorities を持つ")
-    void jwtWithNoRoles_ShouldHaveEmptyAuthorities() {
+    @DisplayName("ロールなしの JWT トークンにアプリ権限は付与されない")
+    void jwtWithNoRoles_ShouldHaveOnlyAuthenticationFactor() {
         // Given: ロールを持たない認証情報
         Authentication mockAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
                 "user-no-role",
@@ -116,9 +120,10 @@ class JwtRoleConversionIntegrationTest {
         List<String> roles = jwt.getClaim("roles");
         assertThat(roles).isEmpty();
 
-        // And: JwtAuthenticationConverter で変換すると空の authorities
+        // And: Spring Security 7 の認証要素のみ。アプリケーションロールは付与しない。
         Authentication convertedAuth = jwtAuthenticationConverter.convert(jwt);
-        assertThat(convertedAuth.getAuthorities()).isEmpty();
+        assertThat(convertedAuth.getAuthorities()).extracting("authority")
+                .containsExactly(FactorGrantedAuthority.BEARER_AUTHORITY);
     }
 
     @Test
