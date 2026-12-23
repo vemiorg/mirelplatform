@@ -1,7 +1,7 @@
 /* groovylint-disable-next-line CompileStatic */
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '4.1.4'
+    id 'org.springframework.boot' version '4.2.1'
     id 'io.spring.dependency-management' version '1.1.7'
     id "com.github.ben-manes.versions" version "0.67.0"
 }
@@ -27,7 +27,7 @@ repositories {
 
 // Spring AI BOM for dependency management
 ext {
-    springAiVersion = '2.0.4'
+    springAiVersion = '2.1.1'
     // セキュリティ修正: Spring Boot 管理下の推移的依存をパッチ版へ上書き（Dependabot 対応）
     set('httpclient5.version', '5.6.6')     // GHSA-72q8-9rgw-5g6j
 }
@@ -37,7 +37,7 @@ dependencyManagement {
         // Provider BOMs first; the Boot BOM is authoritative for Spring and its managed stack.
         mavenBom "com.google.cloud:spring-cloud-gcp-dependencies:8.4.1"
         mavenBom "org.springframework.ai:spring-ai-bom:${springAiVersion}"
-        mavenBom "io.modelcontextprotocol.sdk:mcp-bom:2.1.1" // Spring AI 2.0.4 spring-ai-mcp POM
+        mavenBom "io.modelcontextprotocol.sdk:mcp-bom:2.2.1" // Spring AI 2.0.4 spring-ai-mcp POM
         mavenBom org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES
     }
     // POI components share binary APIs; align direct and Tika-transitive modules.
@@ -70,7 +70,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
     implementation 'org.springframework.security:spring-security-oauth2-jose'
     implementation 'org.springframework.boot:spring-boot-starter-session-data-redis'
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0'
     implementation 'com.h2database:h2:2.5.252'
     runtimeOnly 'org.postgresql:postgresql:42.7.15'
     // セキュリティ修正: BouncyCastle をパッチ版へ明示固定（GHSA-p93r-85wp-75v3 他, High/Medium）
@@ -138,7 +138,7 @@ dependencies {
     implementation 'com.google.cloud:spring-cloud-gcp-starter-storage'
 
     // AWS SDK for S3 (Cloudflare R2 互換)
-    implementation platform('software.amazon.awssdk:bom:2.61.3')
+    implementation platform('software.amazon.awssdk:bom:2.61.4')
     implementation 'software.amazon.awssdk:s3'
     
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
