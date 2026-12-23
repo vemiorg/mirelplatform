@@ -11,7 +11,7 @@ import org.springframework.security.config.annotation.authentication.builders.Au
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.authorization.*;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
-import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
+import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -53,7 +53,7 @@ public final class McpWeb extends OncePerRequestFilter {
     public SecurityFilterChain chain(HttpSecurity http, McpAuthorization profile) throws Exception {
         // A denied consent must terminate here, never retry through the application login manager.
         http.getSharedObject(AuthenticationManagerBuilder.class).parentAuthenticationManager(null);
-        var as = OAuth2AuthorizationServerConfigurer.authorizationServer();
+        var as = new OAuth2AuthorizationServerConfigurer();
         var endpoints = as.getEndpointsMatcher();
         return http.securityMatcher(req -> endpoints.matches(req) || PAGES.contains(path(req)))
             .with(as, c -> c.authorizationEndpoint(a -> a.consentPage(metadata.issuer() + CONSENT)))

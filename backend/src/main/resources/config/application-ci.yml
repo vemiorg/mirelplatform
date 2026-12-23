@@ -55,10 +55,7 @@ spring:
   ai:
     openai:
       api-key: disabled-for-ci  # ダミー値で自動設定を抑制
-  autoconfigure:
-    exclude:
-      - org.springframework.ai.autoconfigure.openai.OpenAiAutoConfiguration
-      - org.springframework.ai.autoconfigure.openai.OpenAiChatClientAutoConfiguration
+  # Provider auto-config exclusions are inherited from application.yml.
 
 # CI環境ではActuatorエンドポイントを露出（ヘルスチェック用）
 management:

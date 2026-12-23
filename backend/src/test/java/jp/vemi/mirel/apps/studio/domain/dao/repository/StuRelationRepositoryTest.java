@@ -6,8 +6,8 @@ package jp.vemi.mirel.apps.studio.domain.dao.repository;
 import jp.vemi.mirel.apps.studio.domain.dao.entity.StuRelation;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
@@ -25,7 +25,7 @@ class StuRelationRepositoryTest {
 
     @org.springframework.boot.SpringBootConfiguration
     @org.springframework.data.jpa.repository.config.EnableJpaRepositories(basePackages = "jp.vemi.mirel.apps.studio.domain.dao.repository")
-    @org.springframework.boot.autoconfigure.domain.EntityScan(basePackages = "jp.vemi.mirel.apps.studio.domain.dao.entity")
+    @org.springframework.boot.persistence.autoconfigure.EntityScan(basePackages = "jp.vemi.mirel.apps.studio.domain.dao.entity")
     static class Config {
     }
 
