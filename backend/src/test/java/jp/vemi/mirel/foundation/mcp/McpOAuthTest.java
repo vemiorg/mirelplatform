@@ -27,7 +27,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.server.authorization.*;
 import org.springframework.security.oauth2.server.authorization.client.*;
-import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
+import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.*;
 import org.springframework.security.web.SecurityFilterChain;
@@ -93,7 +93,7 @@ class McpOAuthTest {
                                RegisteredClientRepository clients, McpResourceMetadata metadata) throws Exception {
             if (connections.getIfAvailable() != null)
                 return new McpWeb(identity.getObject(), connections.getObject(), grants, clients, metadata).chain(http, profile);
-            var as = OAuth2AuthorizationServerConfigurer.authorizationServer();
+            var as = new OAuth2AuthorizationServerConfigurer();
             return http.securityMatcher(as.getEndpointsMatcher()).with(as, c -> {})
                 .addFilterBefore(profile.resourceGuard(), org.springframework.security.web.csrf.CsrfFilter.class)
                 .authorizeHttpRequests(r -> r.anyRequest().authenticated()).build();

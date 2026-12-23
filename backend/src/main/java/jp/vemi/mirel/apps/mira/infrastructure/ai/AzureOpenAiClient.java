@@ -26,7 +26,7 @@ import lombok.extern.slf4j.Slf4j;
  * Azure OpenAI AI クライアント.
  * 
  * <p>
- * Spring AI 1.1 を使用した Azure OpenAI Service への接続を提供します。
+ * Spring AI 2 を使用した Azure OpenAI Service への接続を提供します。
  * </p>
  * 
  * <p>
@@ -67,28 +67,19 @@ public class AzureOpenAiClient implements AiProviderClient {
     }
 
     private ChatClient buildChatClient(MiraAiProperties.AzureOpenAiConfig config) {
-        // Build Azure OpenAI Client with timeout
-        com.azure.core.util.HttpClientOptions clientOptions = new com.azure.core.util.HttpClientOptions()
-                .setResponseTimeout(java.time.Duration.ofSeconds(config.getTimeoutSeconds()));
-
-        com.azure.ai.openai.OpenAIClientBuilder clientBuilder = new com.azure.ai.openai.OpenAIClientBuilder()
-                .endpoint(config.getEndpoint())
-                .credential(new com.azure.core.credential.AzureKeyCredential(config.getApiKey()))
-                .httpClient(com.azure.core.http.HttpClient.createDefault(clientOptions))
-                .httpLogOptions(new com.azure.core.http.policy.HttpLogOptions()
-                        .setLogLevel(com.azure.core.http.policy.HttpLogDetailLevel.BASIC));
-
-        org.springframework.ai.azure.openai.AzureOpenAiChatOptions options = org.springframework.ai.azure.openai.AzureOpenAiChatOptions
-                .builder()
+        var options = org.springframework.ai.openai.OpenAiChatOptions.builder()
+                .azure(true)
+                .baseUrl(config.getEndpoint())
+                .apiKey(config.getApiKey())
                 .deploymentName(config.getDeploymentName())
+                .model(config.getDeploymentName())
+                .timeout(java.time.Duration.ofSeconds(config.getTimeoutSeconds()))
                 .temperature(config.getTemperature())
                 .maxTokens(config.getMaxTokens())
                 .build();
 
-        org.springframework.ai.azure.openai.AzureOpenAiChatModel chatModel = org.springframework.ai.azure.openai.AzureOpenAiChatModel
-                .builder()
-                .openAIClientBuilder(clientBuilder)
-                .defaultOptions(options)
+        var chatModel = org.springframework.ai.openai.OpenAiChatModel.builder()
+                .options(options)
                 .build();
 
         return ChatClient.builder(chatModel)

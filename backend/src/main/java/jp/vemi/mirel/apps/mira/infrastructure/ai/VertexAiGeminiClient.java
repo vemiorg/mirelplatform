@@ -17,14 +17,14 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.content.Media;
-import org.springframework.ai.vertexai.gemini.VertexAiGeminiChatModel;
-import org.springframework.ai.vertexai.gemini.VertexAiGeminiChatOptions;
+import org.springframework.ai.google.genai.GoogleGenAiChatModel;
+import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MimeTypeUtils;
 
-import com.google.cloud.vertexai.VertexAI;
+import com.google.genai.Client;
 
 import jp.vemi.mirel.apps.mira.infrastructure.config.MiraAiProperties;
 import lombok.extern.slf4j.Slf4j;
@@ -34,7 +34,7 @@ import reactor.core.publisher.Flux;
  * Vertex AI (Gemini) プロバイダクライアント.
  * 
  * <p>
- * Spring AI の VertexAiGeminiChatModel を使用して実装しますが、
+ * Spring AI の GoogleGenAiChatModel を使用して実装しますが、
  * 自動構成との競合を避けるために手動で ChatModel を構築します。
  * </p>
  */
@@ -45,7 +45,7 @@ public class VertexAiGeminiClient implements AiProviderClient {
     private static final String PROVIDER_NAME = "vertex-ai-gemini";
 
     private final MiraAiProperties properties;
-    private final VertexAiGeminiChatModel chatModel;
+    private final GoogleGenAiChatModel chatModel;
 
     @Autowired(required = false)
     private jp.vemi.mirel.foundation.abst.dao.repository.FileManagementRepository fileManagementRepository;
@@ -53,10 +53,12 @@ public class VertexAiGeminiClient implements AiProviderClient {
     @Autowired(required = false)
     private jp.vemi.framework.storage.StorageService storageService;
 
+    @Autowired
     public VertexAiGeminiClient(MiraAiProperties properties) {
         this.properties = properties;
         // プロジェクトIDが未設定の場合は初期化しない（isAvailable()で判定）
-        if (properties.getVertexAi().getProjectId() == null || properties.getVertexAi().getProjectId().isEmpty()) {
+        String projectId = properties.getVertexAi().getProjectId();
+        if (projectId == null || projectId.isBlank() || "dev-dummy-project".equals(projectId)) {
             this.chatModel = null;
             log.warn("Vertex AI Project ID is not configured. VertexAiGeminiClient will be disabled.");
         } else {
@@ -64,25 +66,31 @@ public class VertexAiGeminiClient implements AiProviderClient {
         }
     }
 
-    private VertexAiGeminiChatModel buildChatModel() {
+    VertexAiGeminiClient(MiraAiProperties properties, GoogleGenAiChatModel chatModel) {
+        this.properties = properties;
+        this.chatModel = chatModel;
+    }
+
+    private GoogleGenAiChatModel buildChatModel() {
         var config = properties.getVertexAi();
 
         log.info("Initializing VertexAiGeminiClient with project: {}, location: {}, model: {}",
                 config.getProjectId(), config.getLocation(), config.getModel());
 
         // Vertex AI API クライアントの生成
-        VertexAI vertexAi = new VertexAI(config.getProjectId(), config.getLocation());
+        Client vertexAi = Client.builder().vertexAI(true)
+                .project(config.getProjectId()).location(config.getLocation()).build();
 
         // オプション生成
-        VertexAiGeminiChatOptions options = VertexAiGeminiChatOptions.builder()
+        GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
                 .model(config.getModel())
                 .temperature(config.getTemperature())
                 .build();
 
         // ChatModel生成
-        return VertexAiGeminiChatModel.builder()
-                .vertexAI(vertexAi)
-                .defaultOptions(options)
+        return GoogleGenAiChatModel.builder()
+                .genAiClient(vertexAi)
+                .options(options)
                 .build();
     }
 
@@ -115,7 +123,7 @@ public class VertexAiGeminiClient implements AiProviderClient {
             }
 
             // オプション生成 (リクエスト単位で上書き)
-            VertexAiGeminiChatOptions options = VertexAiGeminiChatOptions.builder()
+            GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
                     .model(properties.getVertexAi().getModel())
                     .temperature(request.getTemperature() != null ? request.getTemperature()
                             : properties.getVertexAi().getTemperature())
@@ -181,7 +189,7 @@ public class VertexAiGeminiClient implements AiProviderClient {
         }
 
         // オプション生成
-        VertexAiGeminiChatOptions options = VertexAiGeminiChatOptions.builder()
+        GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
                 .model(properties.getVertexAi().getModel())
                 .temperature(request.getTemperature() != null ? request.getTemperature()
                         : properties.getVertexAi().getTemperature())

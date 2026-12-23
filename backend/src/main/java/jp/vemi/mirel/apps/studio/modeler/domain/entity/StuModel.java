@@ -15,7 +15,6 @@ import jakarta.persistence.Embeddable;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
-import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
@@ -51,7 +50,6 @@ public class StuModel {
     private String description;
 
     @Column(name = "sort")
-    @OrderBy("ASC")
     private Long sort;
 
     @Column(name = "is_header")

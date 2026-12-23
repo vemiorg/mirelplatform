@@ -61,17 +61,7 @@ spring:
   ai:
     openai:
       api-key: sk-dummy-key-for-e2e-testing # Enabled for EmbeddingModel bean creation
-  autoconfigure:
-    exclude:
-      - org.springframework.ai.model.openai.autoconfigure.OpenAiAutoConfiguration
-      - org.springframework.ai.model.openai.autoconfigure.OpenAiChatClientAutoConfiguration
-      # - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration # Re-enabled for E2E (uses dummy key)
-      - org.springframework.ai.model.vertexai.autoconfigure.gemini.VertexAiGeminiChatAutoConfiguration
-      - org.springframework.ai.model.vertexai.autoconfigure.embedding.VertexAiTextEmbeddingAutoConfiguration
-      - org.springframework.ai.model.vertexai.autoconfigure.embedding.VertexAiEmbeddingConnectionAutoConfiguration
-      - org.springframework.ai.model.vertexai.autoconfigure.embedding.VertexAiMultiModalEmbeddingAutoConfiguration
-      # VectorStoreConfig で手動定義しているため除外
-      - org.springframework.ai.vectorstore.pgvector.autoconfigure.PgVectorStoreAutoConfiguration
+  # Provider auto-config exclusions are inherited from application.yml.
 
 # E2E環境ではActuatorエンドポイントを露出（ヘルスチェック用）
 management:
