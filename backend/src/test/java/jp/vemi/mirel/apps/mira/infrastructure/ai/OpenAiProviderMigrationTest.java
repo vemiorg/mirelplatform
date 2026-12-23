@@ -65,6 +65,47 @@ class OpenAiProviderMigrationTest {
         assertThat(json.path("messages").get(0).path("content").asText()).isEqualTo("hello");
     }
 
+    @Test void githubStreamPreservesToolHistoryAndTextChunks() throws Exception {
+        var p = new MiraAiProperties();
+        p.getGithubModels().setApiKey("test-github-token");
+        p.getGithubModels().setBaseUrl(server.baseUrl() + "/inference");
+        p.getGithubModels().setModel("openai/gpt-5-mini");
+        p.getGithubModels().setTimeoutSeconds(2);
+        var request = request();
+        request.setMessages(List.of(AiRequest.Message.user("hello"),
+                AiRequest.Message.builder().role("assistant")
+                        .toolCalls(List.of(new AiRequest.Message.ToolCall("call_1", "function", "lookup", "{}")))
+                        .build(),
+                AiRequest.Message.builder().role("tool").toolCallId("call_1")
+                        .toolName("lookup").content("result").build()));
+        server.stubFor(post(urlMatching(".*chat/completions.*")).atPriority(1)
+                .willReturn(aResponse().withHeader("Content-Type", "text/event-stream")
+                        .withBody("""
+                                data: {"id":"stream1","object":"chat.completion.chunk","created":1,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","content":"hel"},"finish_reason":null}]}
+
+                                data: {"id":"stream1","object":"chat.completion.chunk","created":1,"model":"test-model","choices":[{"index":0,"delta":{"content":"lo"},"finish_reason":"stop"}]}
+
+                                data: [DONE]
+
+                                """)));
+        var chunks = new GitHubModelsClient(p).stream(request).collectList().block(Duration.ofSeconds(10));
+        assertThat(chunks).isNotNull();
+        assertThat(chunks).allSatisfy(chunk -> assertThat(chunk.getError()).isNull());
+        assertThat(chunks.stream().map(AiResponse::getContent).collect(java.util.stream.Collectors.joining()))
+                .isEqualTo("hello");
+        var sent = server.getAllServeEvents().getFirst().getRequest();
+        var json = new ObjectMapper().readTree(sent.getBody());
+        assertThat(json.path("stream").asBoolean()).isTrue();
+        assertThat(json.path("max_completion_tokens").asInt()).isEqualTo(78);
+        assertThat(json.hasNonNull("max_tokens")).isFalse();
+        assertThat(json.has("extra_body")).isFalse();
+        var assistant = json.path("messages").get(1);
+        assertThat(assistant.has("content")).isTrue();
+        assertThat(assistant.path("content").isNull() || assistant.path("content").isTextual()).isTrue();
+        assertThat(assistant.path("tool_calls").get(0).path("id").asText()).isEqualTo("call_1");
+        assertThat(json.path("messages").get(2).path("tool_call_id").asText()).isEqualTo("call_1");
+    }
+
     @Test void azureUsesConfiguredEndpointDeploymentAndApiKey() throws Exception {
         var p = new MiraAiProperties();
         p.getAzureOpenai().setEndpoint(server.baseUrl());
