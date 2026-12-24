@@ -7,17 +7,7 @@ name: PR Build Verify
 on:
     pull_request:
         branches: [master]
-        paths:
-            - "apps/frontend-v3/**"
-            - "packages/ui/**"
-            - "backend/**"
-            - "Dockerfile"
-            - "Dockerfile.backend"
-            - "package.json"
-            - "pnpm-lock.yaml"
-            - "pnpm-workspace.yaml"
-            - "VERSION"
-            - ".github/workflows/pr-build-verify.yml"
+        types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     workflow_dispatch:
 
 permissions:
@@ -28,7 +18,12 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
+    changes:
+        uses: ./.github/workflows/classify-pr-changes.yml
+
     frontend-build:
+        needs: changes
+        if: needs.changes.outputs.frontend == 'true'
         name: Frontend Build (tsc + vite)
         runs-on: ubuntu-latest
         timeout-minutes: 15
@@ -52,24 +47,22 @@ jobs:
               run: pnpm --filter frontend-v3 build
 
     docker-build-verify:
+        needs: changes
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.all-in-one == 'true'
         name: Docker Build Verify (${{ matrix.type }})
         runs-on: ubuntu-latest
         timeout-minutes: 30
         strategy:
             fail-fast: false
             matrix:
-                include:
-                    - type: all-in-one
-                      dockerfile: ./Dockerfile
-                    - type: backend-only
-                      dockerfile: ./Dockerfile.backend
+                include: ${{ fromJSON(needs.changes.outputs.docker) }}
         steps:
             - name: Checkout repository
               uses: actions/checkout@v7
 
             - name: Read VERSION file
               id: version
-              run: echo "version=$(cat VERSION)" >> $GITHUB_OUTPUT
+              run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
 
             - name: Set up Docker Buildx
               uses: docker/setup-buildx-action@v4
