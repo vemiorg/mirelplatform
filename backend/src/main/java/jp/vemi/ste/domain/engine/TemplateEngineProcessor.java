@@ -203,7 +203,7 @@ public class TemplateEngineProcessor {
                 }
                 names.add(name);
             }
-            cfg = StencilTemplateSecurity.configuration(loader);
+            cfg = StencilLegacyTemplateSecurity.configuration(loader);
             return names;
         } catch (IOException e) {
             throw new MirelSystemException("テンプレート読込エラー", e);

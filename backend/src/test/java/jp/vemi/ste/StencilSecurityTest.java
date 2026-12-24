@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import jp.vemi.ste.domain.engine.StencilSource;
+import jp.vemi.ste.domain.engine.StencilLegacyTemplateSecurity;
 import jp.vemi.ste.domain.engine.StencilTemplateSecurity;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 import jp.vemi.ste.domain.context.SteContext;
@@ -64,6 +65,8 @@ class StencilSecurityTest {
         assertEquals("TRUE", spec.getStore().getFirst().getItems().getFirst().getText());
         assertEquals(10, spec.getDataElement().getFirst().get("v"));
         assertEquals(Boolean.TRUE, spec.getDataElement().getFirst().get("x"));
+        assertEquals("0012", StencilSettingsReader.read("stencil: {config: {<<: {name: 0012}}}")
+                .getStencil().getConfig().getName());
     }
 
     @Test void preservesScalarAliasValueRatherThanAnchorName() {
@@ -72,12 +75,18 @@ class StencilSecurityTest {
         assertEquals("0012", config.getDescription());
     }
 
+    @Test void syntaxValidationUsesGrammarWithoutExecutingTheTemplate() throws Exception {
+        StencilTemplateSecurity.validate("<#macro demo x>${x}</#macro><@demo x='ok'/>");
+        StencilTemplateSecurity.validate("${'freemarker.template.utility.ObjectConstructor'?new()}");
+        assertThrows(java.io.IOException.class, () -> StencilTemplateSecurity.validate("<#if true>"));
+    }
+
     private String render(String template) throws Exception {
         var loader = new StringTemplateLoader();
         loader.putTemplate("test.ftl", template);
         var context = SteContext.standard("/test", "261224A");
         var output = new StringWriter();
-        StencilTemplateSecurity.configuration(loader).getTemplate("test.ftl").process(
+        StencilLegacyTemplateSecurity.configuration(loader).getTemplate("test.ftl").process(
                 Map.of("legacy", SteContext.StringContent.string("sampleName"),
                         "dictionary", new DictionaryMetaData(context),
                         "literal", "safe"), output);

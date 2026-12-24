@@ -63,6 +63,27 @@ class DraftPreviewControllerTest {
         }
     }
 
+    @Test void previewAuditCannotInjectLogLines() throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(DraftPreviewController.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var request = new MockHttpServletRequest();
+            request.setContent(new byte[2]);
+            var response = new Config().controller().preview(request, () -> "alice\r\nforged");
+            assertEquals(200, response.getStatusCode().value());
+            assertEquals(1, appender.list.size());
+            String message = appender.list.getFirst().getFormattedMessage();
+            assertFalse(message.contains("\r"));
+            assertFalse(message.contains("\n"));
+            assertTrue(message.contains("actor=alice  forged"));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
     @Test void submissionHttpChecksMembershipBeforeWorkerAndReturnsOnlyReceipt() throws Exception {
         var registry = mock(DraftRegistry.class);
         var httpController = new Config().controller();

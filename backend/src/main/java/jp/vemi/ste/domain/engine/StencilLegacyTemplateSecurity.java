@@ -1,0 +1,68 @@
+package jp.vemi.ste.domain.engine;
+
+import freemarker.cache.StringTemplateLoader;
+import freemarker.template.*;
+import jp.vemi.ste.domain.DictionaryMetaData;
+import jp.vemi.ste.domain.context.SteContext.StringContent;
+
+/** Host rendering alone exposes the explicitly supported legacy conversion helpers. */
+public final class StencilLegacyTemplateSecurity {
+    private StencilLegacyTemplateSecurity() {}
+
+    public static Configuration configuration(StringTemplateLoader loader) {
+        var cfg = StencilTemplateSecurity.configuration(loader);
+        cfg.setObjectWrapper(new RestrictedWrapper());
+        return cfg;
+    }
+
+    private static class RestrictedWrapper extends SimpleObjectWrapper {
+        RestrictedWrapper() {
+            super(Configuration.VERSION_2_3_29);
+        }
+
+        @Override
+        protected TemplateModel handleUnknownType(Object value) throws TemplateModelException {
+            if (value instanceof StringContent content) return new LegacyString(content);
+            if (value instanceof DictionaryMetaData dictionary) return new LegacyDictionary(dictionary);
+            return super.handleUnknownType(value);
+        }
+    }
+
+    private static TemplateMethodModelEx noArgs(java.util.function.Supplier<String> action) {
+        return arguments -> {
+            if (!arguments.isEmpty()) throw new TemplateModelException("引数は使用できません");
+            return new SimpleScalar(action.get());
+        };
+    }
+
+    private record LegacyString(StringContent content) implements TemplateScalarModel, TemplateHashModel {
+        @Override public String getAsString() { return content.toString(); }
+        @Override public boolean isEmpty() { return false; }
+        @Override public TemplateModel get(String key) {
+            return switch (key) {
+                case "ucc", "toUpperCamelCase" -> noArgs(content::ucc);
+                case "d2bs", "replaceDot2Bs" -> noArgs(content::d2bs);
+                default -> null;
+            };
+        }
+    }
+
+    private static String stringArg(java.util.List<?> arguments) throws TemplateModelException {
+        if (arguments.size() != 1 || !(arguments.get(0) instanceof TemplateScalarModel s))
+            throw new TemplateModelException("文字列の引数を1件指定してください");
+        return s.getAsString();
+    }
+
+    private record LegacyDictionary(DictionaryMetaData dictionary) implements TemplateHashModel {
+        @Override public boolean isEmpty() { return false; }
+        @Override public TemplateModel get(String key) {
+            return switch (key) {
+                case "toUcc" -> (TemplateMethodModelEx) args -> new SimpleScalar(dictionary.toUcc(stringArg(args)));
+                case "toLcc" -> (TemplateMethodModelEx) args -> new SimpleScalar(dictionary.toLcc(stringArg(args)));
+                case "featureName" -> new SimpleScalar(dictionary.getFeatureName());
+                case "getFeatureName" -> noArgs(dictionary::getFeatureName);
+                default -> null;
+            };
+        }
+    }
+}

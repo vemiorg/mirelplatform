@@ -31,7 +31,11 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
     }
 
     private static String classpathName(String location) {
-        String name = location.substring(CLASSPATH.length()).replaceFirst("^/+", "").replaceFirst("/+$", "");
+        int start = CLASSPATH.length();
+        int end = location.length();
+        while (start < end && location.charAt(start) == '/') start++;
+        while (end > start && location.charAt(end - 1) == '/') end--;
+        String name = location.substring(start, end);
         if (name.isBlank() || name.contains("\\") || name.contains(":") || name.contains("%")
                 || name.contains("*") || name.contains("?"))
             throw new IllegalArgumentException("不正なクラスパスです");
@@ -77,7 +81,9 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
                 StorageConfig.getSamplesStencilDir()}) {
             if (layer == null || layer.isBlank()) continue;
             if (layer.startsWith("classpath:")) {
-                String base = layer.replaceFirst("/+$", "");
+                int end = layer.length();
+                while (end > CLASSPATH.length() && layer.charAt(end - 1) == '/') end--;
+                String base = layer.substring(0, end);
                 roots.add(base + name);
                 // Bundled samples historically use both /samples/<id> and /<id>.
                 if (name.startsWith("/samples/")) roots.add(base + name.substring("/samples".length()));

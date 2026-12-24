@@ -1,6 +1,8 @@
 package jp.vemi.ste.domain.dto.yml;
 
 import java.io.InputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.util.Map;
@@ -24,21 +26,36 @@ public final class StencilSettingsReader {
     }
 
     public static StencilSettingsYml read(InputStream input, LoaderOptions options) {
-        return read(new UnicodeReader(input), options);
+        // Preserve the reader's BOM handling, with a bounded UTF-16 buffer before safe parsing.
+        Reader reader = new UnicodeReader(input);
+        int limit = Math.multiplyExact(options.getCodePointLimit(), 2);
+        StringBuilder text = new StringBuilder();
+        char[] buffer = new char[4096];
+        try {
+            for (int n; (n = reader.read(buffer)) != -1;) {
+                if (text.length() + n > limit)
+                    throw new IllegalArgumentException("ステンシル設定が長すぎます");
+                text.append(buffer, 0, n);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return read(text.toString(), options);
     }
 
     public static StencilSettingsYml read(String input) {
-        return read(new StringReader(input), new LoaderOptions());
+        return read(input, new LoaderOptions());
     }
 
-    private static StencilSettingsYml read(Reader input, LoaderOptions options) {
+    private static StencilSettingsYml read(String input, LoaderOptions options) {
         options.setAllowDuplicateKeys(false);
         options.setMaxAliasesForCollections(0);
-        var constructor = new DataConstructor(options);
-        Node document = new Yaml(constructor).compose(input);
-        if (document == null) return null;
-        Object data = constructor.decode(document);
+        // Data-only construction is separate from the lexical node inspection. The standard
+        // SafeConstructor rejects custom Java tags, duplicate keys and collection aliases.
+        Object data = new Yaml(new SafeConstructor(options)).load(input);
         if (data == null) return null;
+        options.setMergeOnCompose(true); // Preserve the effective scalar of an inline YAML merge.
+        Node document = new Yaml(new SafeConstructor(options)).compose(new StringReader(input));
         if (!(data instanceof Map<?, ?> root)) throw new IllegalArgumentException("ステンシル設定はマッピングが必要です");
         if (root.get("stencil") instanceof Map<?, ?> stencil) {
             // SnakeYAML historically bound typed String fields to the original scalar spelling,
@@ -54,11 +71,6 @@ public final class StencilSettingsReader {
         var settings = MAPPER.convertValue(data, StencilSettingsYml.class);
         preserveUntypedFields(root, settings);
         return settings;
-    }
-
-    private static final class DataConstructor extends SafeConstructor {
-        DataConstructor(LoaderOptions options) { super(options); }
-        Object decode(Node document) { return constructDocument(document); }
     }
 
     private static Node field(Node node, String name) {

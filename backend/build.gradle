@@ -233,7 +233,8 @@ tasks.register('draftWorker', Sync) {
         include '**/mste/mcp/StructuredContract*.class', '**/mste/mcp/WorkbookInput*.class',
                 '**/mste/mcp/ScalarInputs.class', '**/mste/mcp/DraftWorker*.class', '**/mste/mcp/StencilArchive*.class',
                 '**/foundation/mcp/McpGateway$Rejected.class', '**/dto/yml/StencilSettingsYml*.class',
-                '**/engine/StencilInputs*.class'
+                '**/engine/StencilInputs*.class', '**/dto/yml/StencilSettingsReader*.class',
+                '**/engine/StencilTemplateSecurity.class'
     }
     from(configurations.runtimeClasspath) {
         into 'lib'
