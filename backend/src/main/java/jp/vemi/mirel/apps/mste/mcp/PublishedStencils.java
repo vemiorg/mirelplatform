@@ -4,6 +4,7 @@ import java.security.MessageDigest;
 import java.util.*;
 import jp.vemi.mirel.foundation.mcp.McpGateway.*;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
+import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 import jp.vemi.ste.domain.engine.StencilSource;
 import jp.vemi.ste.domain.engine.StencilInputs;
 import static jp.vemi.mirel.apps.mste.mcp.ScalarInputs.supported;
@@ -11,7 +12,6 @@ import static jp.vemi.mirel.foundation.mcp.McpResourceMetadata.*;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
 
 /** The legacy stencil master has no tenant column. Only read explicitly published revisions. */
 public final class PublishedStencils {
@@ -250,7 +250,7 @@ public final class PublishedStencils {
                 var options = new LoaderOptions();
                 options.setAllowDuplicateKeys(false);
                 options.setMaxAliasesForCollections(0);
-                var settings = new Yaml(options).loadAs(new java.io.ByteArrayInputStream(bytes), StencilSettingsYml.class);
+                var settings = StencilSettingsReader.read(new java.io.ByteArrayInputStream(bytes), options);
                 var config = settings.getStencil().getConfig();
                 if (revision.id().equals(config.getId()) && revision.serial().equals(config.getSerial())
                         && (files != null || revision.name().equals(config.getName()))) {

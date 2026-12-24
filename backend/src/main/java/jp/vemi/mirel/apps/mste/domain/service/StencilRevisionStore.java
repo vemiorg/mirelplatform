@@ -19,6 +19,7 @@ import jp.vemi.mirel.apps.mste.domain.dao.entity.MsteStencil;
 import jp.vemi.mirel.apps.mste.domain.dao.repository.MsteStencilRepository;
 import jp.vemi.mirel.apps.mste.domain.dto.SaveStencilParameter;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
+import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 import jp.vemi.ste.domain.engine.StencilSource;
 
 /** Local editor storage. Stage outside all searchable layers, then publish by rename. */
@@ -34,7 +35,10 @@ public class StencilRevisionStore {
 
     private static Path directory(String id) throws IOException {
         Path base = Path.of(StorageConfig.getUserStencilDir()).toAbsolutePath().normalize();
-        return Files.createDirectories(StencilSource.safeResolve(base, StencilSource.canonical(id).substring(1)));
+        Path target = StencilSource.safeResolve(base, StencilSource.canonical(id).substring(1)).normalize();
+        if (!target.startsWith(base) || target.equals(base))
+            throw new IllegalArgumentException("ステンシルIDが不正です");
+        return Files.createDirectories(target);
     }
 
     private static LoaderOptions options() {
@@ -93,14 +97,15 @@ public class StencilRevisionStore {
             Path stage = Files.createTempDirectory(work, "draft-");
             try {
                 for (var file : request.getFiles()) {
-                    Path target = StencilSource.safeResolve(stage, file.getPath());
+                    Path target = StencilSource.safeResolve(stage, file.getPath()).normalize();
+                    if (!target.startsWith(stage) || target.equals(stage))
+                        throw new IllegalArgumentException("不正な相対パスです");
                     String text = file.getContent();
                     if (text == null || text.indexOf(0) >= 0)
                         throw new IllegalArgumentException("UTF-8 テキストのみ保存できます");
                     if (file.getPath().equals(StencilSource.SETTINGS)) text = withRevision(text, id, serial);
                     if (file.getPath().endsWith(".ftl")) {
-                        new freemarker.template.Template(file.getPath(), text,
-                                new freemarker.template.Configuration(freemarker.template.Configuration.VERSION_2_3_29));
+                        jp.vemi.ste.domain.engine.StencilTemplateSecurity.validate(text);
                     }
                     Files.createDirectories(target.getParent());
                     Files.writeString(target, text, StandardOpenOption.CREATE_NEW);
@@ -111,8 +116,7 @@ public class StencilRevisionStore {
                     throw new IllegalArgumentException("テンプレートが必要です");
                 if (!Files.isRegularFile(stage.resolve(StencilSource.SETTINGS)))
                     throw new IllegalArgumentException("stencil-settings.yml が必要です");
-                var settings = new Yaml(options()).loadAs(Files.readString(stage.resolve(StencilSource.SETTINGS)),
-                        StencilSettingsYml.class);
+                var settings = StencilSettingsReader.read(Files.readString(stage.resolve(StencilSource.SETTINGS)));
                 var config = settings.getStencil().getConfig();
                 if (!serial.equals(config.getSerial()))
                     throw new IllegalArgumentException("保存先と版の定義が一致しません");
@@ -143,7 +147,7 @@ public class StencilRevisionStore {
     }
 
     public synchronized void saveCommon(String categoryId, String text) throws IOException {
-        var parsed = new Yaml(options()).loadAs(text, StencilSettingsYml.class);
+        var parsed = StencilSettingsReader.read(text);
         if (parsed == null || parsed.getStencil() == null || parsed.getStencil().getDataDomain() == null)
             throw new IllegalArgumentException("stencil.dataDomain が必要です");
         Path dir = directory(categoryId);

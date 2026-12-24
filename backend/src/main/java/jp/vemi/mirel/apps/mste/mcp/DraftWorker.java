@@ -8,8 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import jp.vemi.mirel.foundation.mcp.McpGateway.Rejected;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
+import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
 
 /** Single stdin/stdout exchange. No Spring context, catalog, storage resolver or credentials. */
 public final class DraftWorker {
@@ -58,7 +58,7 @@ public final class DraftWorker {
         var options = new LoaderOptions();
         options.setAllowDuplicateKeys(false);
         options.setMaxAliasesForCollections(0);
-        var spec = new Yaml(options).loadAs(new ByteArrayInputStream(settings), StencilSettingsYml.class);
+        var spec = StencilSettingsReader.read(new ByteArrayInputStream(settings), options);
         var config = spec.getStencil().getConfig();
         if (!config.getId().matches("(/[a-zA-Z0-9_-]+)+") || !config.getSerial().matches("[0-9]{6}[A-Z]"))
             throw Rejected.unavailable();

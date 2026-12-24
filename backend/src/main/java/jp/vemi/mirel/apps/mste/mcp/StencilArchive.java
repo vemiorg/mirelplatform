@@ -2,7 +2,6 @@ package jp.vemi.mirel.apps.mste.mcp;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import freemarker.cache.StringTemplateLoader;
-import freemarker.core.TemplateClassResolver;
 import freemarker.template.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -95,14 +94,7 @@ final class StencilArchive {
             names.add(name);
         }
         if (names.isEmpty()) throw Rejected.unavailable();
-        var cfg = new Configuration(Configuration.VERSION_2_3_29);
-        cfg.setTemplateLoader(loader);
-        cfg.setLocalizedLookup(false);
-        cfg.setLogTemplateExceptions(false);
-        cfg.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);
-        cfg.setNewBuiltinClassResolver(TemplateClassResolver.ALLOWS_NOTHING_RESOLVER);
-        cfg.setAPIBuiltinEnabled(false);
-        cfg.setObjectWrapper(new SimpleObjectWrapper(Configuration.VERSION_2_3_29));
+        var cfg = jp.vemi.ste.domain.engine.StencilTemplateSecurity.configuration(loader);
         var paths = new HashSet<String>();
         int budget = LIMIT;
         var outputs = new LinkedHashMap<String,String>();

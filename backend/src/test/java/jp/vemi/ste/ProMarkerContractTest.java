@@ -50,6 +50,19 @@ class ProMarkerContractTest {
             "stencilCanonicalName", "/workspace/python","serialNo","261218A")));
     }
 
+    @Test void rejectsSymlinkToParentCommonSettingsOutsideLayer() throws Exception {
+        Path path = root.resolve("user/workspace/python/261218A");
+        Files.createDirectories(path.resolve("files"));
+        Files.writeString(path.resolve("stencil-settings.yml"),
+                "stencil: {config: {id: /workspace/python, name: Child}, dataElement: [{id: flag}]}");
+        Files.writeString(path.resolve("files/name.ftl"), "${flag}");
+        Path outside = root.resolve("outside.yml");
+        Files.writeString(outside, "stencil: {dataDomain: [{id: flag, type: text, value: outside}]}");
+        Files.createSymbolicLink(path.getParent().getParent().resolve("common_stencil-settings.yml"), outside);
+        assertThrows(IllegalArgumentException.class, () -> generate(Map.of(
+                "stencilCanonicalName", "/workspace/python", "serialNo", "261218A")));
+    }
+
     @Test void duplicateOutputsAndEmptyRevisionFail() throws Exception {
         Path path = root.resolve("standard/workspace/pair/261218A/files");
         var values = Map.<String,Object>of("stencilCanonicalName","/workspace/pair","serialNo","261218A");
