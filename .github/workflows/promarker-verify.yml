@@ -1,0 +1,83 @@
+name: ProMarker verification
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "backend/**"
+      - ".promarker/**"
+      - ".agents/skills/promarker/**"
+      - "tools/mcp/**"
+      - "tools/promarker-*/**"
+      - "gradle/**"
+      - "*.gradle"
+      - ".github/workflows/promarker-verify.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Check client validation and workspace operations
+        run: |
+          python -m pip install -r tools/promarker-contract/requirements.txt
+          for suite in mcp promarker-contract promarker-authoring promarker-workspace; do
+            python -IB -m unittest discover -s "tools/$suite"
+          done
+      - name: Build the isolated worker for controller and PostgreSQL tests
+        run: |
+          ./gradlew --max-workers=2 :backend:draftWorker
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          podman build -f tools/promarker-authoring/Containerfile -t localhost/promarker-draft:1 backend/build/draft-worker
+      - name: Compare draft, MCP preview and ZIP and compile generated Java
+        env:
+          MCP_TEST_DATABASE: disposable
+          MCP_TEST_PODMAN: "true"
+          DATABASE_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+          DATABASE_USER: postgres
+          DATABASE_PASS: disposable
+        run: |
+          MCP_TEST_PYTHON="$(command -v python)"
+          export MCP_TEST_PYTHON
+          ./gradlew --max-workers=2 :backend:test \
+            --tests '*DraftWorkerTest' --tests '*DraftPreviewControllerTest' \
+            --tests '*DraftRegistryTest' --tests '*DraftParityTest' --tests '*StencilArchiveTest' \
+            --tests '*PublishedInputTest' --tests '*StructuredHttpTest'
+          python - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          tests = ET.parse(glob.glob('backend/build/test-results/test/*DraftRegistryTest.xml')[0])
+          smoke = tests.find(".//testcase[@name='isolatedPreviewAndRegistration()']")
+          if smoke is None or smoke.find('skipped') is not None:
+              raise SystemExit("Missing isolated preview and registration check")
+          PY
+      - name: Test the isolated server image with synthetic data only
+        run: |
+          python -IB tools/promarker-authoring/check_worker.py podman run --rm --pull=never -i \
+            --network=none --read-only --read-only-tmpfs=false --cap-drop=all \
+            --security-opt=no-new-privileges --user=65532:65532 --pids-limit=48 \
+            --memory=256m --cpus=1 --timeout=10 --log-driver=none --http-proxy=false \
+            localhost/promarker-draft:1

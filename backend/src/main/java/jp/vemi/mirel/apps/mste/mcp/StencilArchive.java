@@ -48,8 +48,41 @@ final class StencilArchive {
 
     static Map<String,Object> render(StencilSource source, String expected, String settingsHash,
                                       Map<String,Object> model) throws Exception {
-        var files = snapshot(source, settingsHash);
+        return render(source, expected, settingsHash, model, true);
+    }
+
+    static Map<String,Object> render(StencilSource source, String expected, String settingsHash,
+                                      Map<String,Object> model, boolean includeArchive) throws Exception {
+        return render(snapshot(source, settingsHash), expected, model, includeArchive);
+    }
+
+    static Map<String,Object> render(SortedMap<String,byte[]> files, String expected,
+                                     Map<String,Object> model, boolean includeArchive) throws Exception {
         if (!expected.equals(fingerprint(files))) throw Rejected.unavailable();
+        var result = new ByteArrayOutputStream();
+        var manifest = new ArrayList<Map<String,String>>();
+        try (var zip = includeArchive ? new ZipOutputStream(result) : null) {
+            for (var output : renderText(files, model).entrySet()) {
+                var path = output.getKey();
+                var bytes = output.getValue().getBytes(StandardCharsets.UTF_8);
+                if (zip != null) {
+                    var file = new ZipEntry("generated/" + path);
+                    file.setTimeLocal(java.time.LocalDateTime.of(2000,1,1,0,0));
+                    zip.putNextEntry(file);
+                    zip.write(bytes);
+                    zip.closeEntry();
+                }
+                manifest.add(Map.of("path", path, "sha256", hash(bytes)));
+            }
+        }
+        if (!includeArchive) return Map.of("stencilSha256", expected, "files", manifest);
+        byte[] raw = result.toByteArray();
+        return Map.of("stencilSha256", expected, "archiveSha256", hash(raw),
+            "archiveBase64", Base64.getEncoder().encodeToString(raw), "files", manifest);
+    }
+
+    // Called only after publication checks, or in a disposable authoring worker.
+    static Map<String,String> renderText(SortedMap<String,byte[]> files, Map<String,Object> model) throws Exception {
         var loader = new StringTemplateLoader();
         var names = new TreeSet<String>();
         boolean nested = files.keySet().stream().anyMatch(n -> n.startsWith("files/"));
@@ -70,43 +103,33 @@ final class StencilArchive {
         cfg.setNewBuiltinClassResolver(TemplateClassResolver.ALLOWS_NOTHING_RESOLVER);
         cfg.setAPIBuiltinEnabled(false);
         cfg.setObjectWrapper(new SimpleObjectWrapper(Configuration.VERSION_2_3_29));
-        var result = new ByteArrayOutputStream();
-        var manifest = new ArrayList<Map<String,String>>();
         var paths = new HashSet<String>();
         int budget = LIMIT;
-        try (var zip = new ZipOutputStream(result)) {
-            for (var name : names) {
-                String path = name;
-                for (var value : model.entrySet()) {
-                    String marker = "_" + value.getKey() + "_";
-                    if (!path.contains(marker)) continue;
-                    if (!(value.getValue() instanceof String || value.getValue() instanceof Number
-                            || value.getValue() instanceof Boolean)) throw Rejected.unavailable();
-                    String part = value.getValue().toString();
-                    if (part.contains("/") || part.contains("\\")) throw Rejected.unavailable();
-                    path = path.replace(marker, part);
-                }
-                if (path.endsWith(".ftl")) path = path.substring(0, path.length()-4);
-                checkPath(path, paths);
-                var writer = new LimitedWriter(budget);
-                cfg.getTemplate(name, "UTF-8").process(model, writer);
-                var bytes = writer.text.toString().getBytes(StandardCharsets.UTF_8);
-                budget -= bytes.length;
-                if (budget < 0) throw Rejected.unavailable();
-                var file = new ZipEntry("generated/" + path);
-                file.setTimeLocal(java.time.LocalDateTime.of(2000,1,1,0,0));
-                zip.putNextEntry(file);
-                zip.write(bytes);
-                zip.closeEntry();
-                manifest.add(Map.of("path", path, "sha256", hash(bytes)));
+        var outputs = new LinkedHashMap<String,String>();
+        for (var name : names) {
+            String path = name;
+            for (var value : model.entrySet()) {
+                String marker = "_" + value.getKey() + "_";
+                if (!path.contains(marker)) continue;
+                if (!(value.getValue() instanceof String || value.getValue() instanceof Number
+                        || value.getValue() instanceof Boolean)) throw Rejected.unavailable();
+                String part = value.getValue().toString();
+                if (part.contains("/") || part.contains("\\")) throw Rejected.unavailable();
+                path = path.replace(marker, part);
             }
+            if (path.endsWith(".ftl")) path = path.substring(0, path.length()-4);
+            checkPath(path, paths);
+            var writer = new LimitedWriter(budget);
+            cfg.getTemplate(name, "UTF-8").process(model, writer);
+            var bytes = writer.text.toString().getBytes(StandardCharsets.UTF_8);
+            budget -= bytes.length;
+            if (budget < 0) throw Rejected.unavailable();
+            outputs.put(path, writer.text.toString());
         }
-        byte[] raw = result.toByteArray();
-        return Map.of("stencilSha256", expected, "archiveSha256", hash(raw),
-            "archiveBase64", Base64.getEncoder().encodeToString(raw), "files", manifest);
+        return outputs;
     }
 
-    private static void checkPath(String path, Set<String> paths) {
+    static void checkPath(String path, Set<String> paths) {
         String normalized = java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
         String[] parts = normalized.split("/", -1);
         if (path.length() > 1024 || parts.length > 64 || !paths.add(normalized)) throw Rejected.unavailable();

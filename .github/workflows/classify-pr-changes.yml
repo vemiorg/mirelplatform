@@ -1,0 +1,43 @@
+name: Classify PR changes
+
+on:
+  workflow_call:
+    outputs:
+      frontend:
+        value: ${{ jobs.classify.outputs.frontend }}
+      backend:
+        value: ${{ jobs.classify.outputs.backend }}
+      all-in-one:
+        value: ${{ jobs.classify.outputs.all-in-one }}
+      docker:
+        value: ${{ jobs.classify.outputs.docker }}
+      codeql:
+        value: ${{ jobs.classify.outputs.codeql }}
+
+permissions:
+  contents: read
+
+jobs:
+  classify:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      frontend: ${{ steps.paths.outputs.frontend }}
+      backend: ${{ steps.paths.outputs.backend }}
+      all-in-one: ${{ steps.paths.outputs.all-in-one }}
+      docker: ${{ steps.paths.outputs.docker }}
+      codeql: ${{ steps.paths.outputs.codeql }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: paths
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # pull_request GitHub checkout is the synthetic merge commit.
+            git diff --name-only --no-renames -z HEAD^1 HEAD | bash .github/scripts/classify-ci-paths.sh >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\0' .github/workflows/classify-pr-changes.yml | bash .github/scripts/classify-ci-paths.sh >> "$GITHUB_OUTPUT"
+          fi

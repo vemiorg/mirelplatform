@@ -58,6 +58,14 @@ record WorkbookInput(List<Block> blocks, int cells) {
         }
     }
 
+    static void checkSelector(JsonNode spec, Map<?,?> selector) {
+        var keys = spec.path("selector");
+        if (selector == null || !keys.isArray() || keys.size() != selector.size()) throw problem("selector");
+        for (var key : keys)
+            if (!(selector.get(key.asText()) instanceof String s) || s.isBlank() || s.length() > 128)
+                throw problem("selector");
+    }
+
     static WorkbookInput read(byte[] bytes, JsonNode mapping) {
         if (bytes.length > LIMIT || !mapping.path("outputs").isArray() || mapping.path("outputs").size() > 32)
             throw problem("limit");

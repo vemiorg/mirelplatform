@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "profiles": {
+    "boundary-check": {
+      "id": "/samples/python-boundary",
+      "serial": "261218A",
+      "stencilSha256": "db996e7aabdfd0efb1a535a6dddce7411fa2bb252f74639bb32cef43c496d266",
+      "inputs": { "forbidden": "httpx" }
+    }
+  }
+}

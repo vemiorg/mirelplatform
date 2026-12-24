@@ -1,0 +1,7 @@
+sales.product
+code string(12) nullable=false
+price integer nullable=true
+by_code: code
+audit=false
+tags=01,02
+note=-

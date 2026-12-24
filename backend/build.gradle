@@ -177,6 +177,24 @@ tasks.withType(Test) {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // MCP integration tests launch these clients outside the Gradle source sets.
+    // Track opt-ins without recording credentials, database URLs or interpreter paths.
+    def withPython = providers.environmentVariable('MCP_TEST_PYTHON').getOrElse('') != ''
+    def withBrowser = providers.environmentVariable('MCP_TEST_NODE').getOrElse('') != ''
+    def disposable = providers.environmentVariable('MCP_TEST_DATABASE').getOrElse('') == 'disposable'
+    inputs.property('mcpPython', withPython)
+    inputs.property('mcpBrowser', withBrowser)
+    inputs.property('mcpDisposable', disposable)
+    if (withPython || withBrowser) {
+        inputs.files(fileTree('../tools/mcp') { include '*.py', 'domain/**/*.py', '*.cjs', 'requirements.txt' },
+                     fileTree('../tools/promarker-workspace') { include 'workspace*.py' },
+                     file('../.promarker/project.json'))
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+    // A fresh database and live browser must always be exercised in an opted-in run.
+    if (disposable) {
+        doNotTrackState('MCP integration tests use a disposable PostgreSQL instance')
+    }
     maxHeapSize = '3g'
     jvmArgs '-XX:+UseG1GC'
     forkEvery = 50 // OOMを防止するため50テストごとにJVMをフォーク
@@ -204,5 +222,27 @@ tasks.named('processTestResources') {
         from("../tools/promarker-contract/${example}") {
             into "promarker/stencil/samples/example/${example}/261219C"
         }
+    }
+}
+
+// Minimal server-side preview image. No application resources, DB drivers or Boot startup.
+tasks.register('draftWorker', Sync) {
+    dependsOn classes
+    into layout.buildDirectory.dir('draft-worker')
+    from(sourceSets.main.output.classesDirs) {
+        include '**/mste/mcp/StructuredContract*.class', '**/mste/mcp/WorkbookInput*.class',
+                '**/mste/mcp/ScalarInputs.class', '**/mste/mcp/DraftWorker*.class', '**/mste/mcp/StencilArchive*.class',
+                '**/foundation/mcp/McpGateway$Rejected.class', '**/dto/yml/StencilSettingsYml*.class',
+                '**/engine/StencilInputs*.class'
+    }
+    from(configurations.runtimeClasspath) {
+        into 'lib'
+        include 'jackson-core-*.jar', 'jackson-annotations-*.jar', 'jackson-databind-*.jar',
+                'commons-lang3-*.jar', 'guava-*.jar', 'snakeyaml-*.jar', 'freemarker-*.jar',
+                'json-schema-validator-*.jar', 'itu-*.jar', 'jackson-dataformat-yaml-*.jar',
+                'slf4j-api-*.jar', 'log4j-api-*.jar', 'log4j-to-slf4j-*.jar',
+                'poi-?.*.jar', 'poi-ooxml-?.*.jar', 'poi-ooxml-lite-*.jar', 'xmlbeans-*.jar',
+                'commons-collections4-*.jar', 'commons-io-*.jar', 'commons-codec-*.jar',
+                'commons-math3-*.jar', 'commons-compress-*.jar', 'SparseBitSet-*.jar'
     }
 }
