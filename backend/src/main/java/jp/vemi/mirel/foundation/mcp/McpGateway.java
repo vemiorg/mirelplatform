@@ -60,10 +60,21 @@ public final class McpGateway {
 
     public static final class Rejected extends RuntimeException {
         private final List<Map<String,String>> diagnostics;
+        private final String detailKey;
         private Rejected(String outcome) { this(outcome, List.of()); }
         private Rejected(String outcome, List<Map<String,String>> diagnostics) {
+            this(outcome, "diagnostics", diagnostics);
+        }
+        private Rejected(String outcome, String detailKey, List<Map<String,String>> details) {
             super(outcome);
-            this.diagnostics = diagnostics;
+            this.detailKey = detailKey;
+            this.diagnostics = List.copyOf(details);
+        }
+        public static Rejected invalidInputs(List<Map<String,String>> errors) {
+            return new Rejected("invalid_inputs", "errors", errors);
+        }
+        public static Rejected unsupportedInputs(String field) {
+            return new Rejected("unsupported_inputs", "errors", List.of(Map.of("field", field, "code", "UNSUPPORTED_TYPE")));
         }
         public static Rejected input(String code, String pointer, String cell) {
             var problem = new LinkedHashMap<String,String>();
@@ -74,7 +85,7 @@ public final class McpGateway {
         }
         public Map<String,Object> body() {
             return diagnostics.isEmpty() ? Map.of("valid", false, "error", getMessage())
-                : Map.of("valid", false, "error", getMessage(), "diagnostics", diagnostics);
+                : Map.of("valid", false, "error", getMessage(), detailKey, diagnostics);
         }
         public static Rejected invalidInputs() { return new Rejected("invalid_inputs"); }
         public static Rejected unsupportedInputs() { return new Rejected("unsupported_inputs"); }

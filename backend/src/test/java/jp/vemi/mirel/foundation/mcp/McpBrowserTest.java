@@ -216,6 +216,16 @@ class McpBrowserTest {
                 id, id, McpOAuthTest.CLIENT, hash);
             var template = Files.writeString(revision.resolve("hello.txt.ftl"), "Hello ${field}!");
             store.db.update("update mcp_publication set revision_sha256=? where tenant_id=?", digest(settings, template), id);
+            // Only this disposable OAuth subject can use the pinned repository profile.
+            var sample = new org.springframework.core.io.ClassPathResource(
+                "promarker/stencil/samples/samples/python-boundary/261218A/stencil-settings.yml");
+            var sampleHash = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(sample.getContentAsByteArray()));
+            store.db.update("""
+                insert into mcp_publication values (?, ?, ?, '/samples/python-boundary', '261218A',
+                  'Python Domain Boundary', ?, ?)
+                """, id, id, McpOAuthTest.CLIENT, sampleHash,
+                "db996e7aabdfd0efb1a535a6dddce7411fa2bb252f74639bb32cef43c496d266");
             var config = Files.writeString(tls.resolve("openssl.cnf"), """
                 [req]
                 distinguished_name=dn

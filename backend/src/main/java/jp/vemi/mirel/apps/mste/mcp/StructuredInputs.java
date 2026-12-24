@@ -95,10 +95,8 @@ final class StructuredInputs {
                     : Set.of("mapping","selector","source","revision","sha256"))) throw problem("source");
             String name = text(binding, "mapping");
             var spec = mapping(contract, name, upload ? "upload" : "managed");
-            if (!(binding.get("selector") instanceof Map<?,?> selector)
-                    || !spec.path("selector").isArray() || spec.get("selector").size() != selector.size())
-                throw problem("selector");
-            for (JsonNode field : spec.get("selector")) text(selector, field.asText());
+            if (!(binding.get("selector") instanceof Map<?,?> selector)) throw problem("selector");
+            WorkbookInput.checkSelector(spec, selector);
             var book = upload ? books.getIfPresent(new BookKey(owner, name, text(binding,"uploadId"), null, text(binding,"sha256")))
                 : managed(owner, binding, spec);
             if (book == null) throw Rejected.unavailable();

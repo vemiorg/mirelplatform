@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import unicodedata
 import uuid
 import zipfile
@@ -186,12 +187,14 @@ def retract(fd, name, identity):
         pass
 
 
-def create(stack, fd, name, data, mode):
+def create(stack, fd, name, data, mode, *, exact_mode=None):
     handle = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, mode, dir_fd=fd)
     with os.fdopen(handle, "wb") as stream:
         stack.callback(retract, fd, name, os.fstat(handle))
         stream.write(data)
         stream.flush()
+        if exact_mode is not None:
+            os.fchmod(handle, exact_mode)
         os.fsync(handle)
 
 
@@ -216,7 +219,96 @@ def install(root, outputs, review):
         return receipt
 
 
+def unique(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate receipt key")
+    return fields
+
+
+def read_receipt(root, name):
+    if not re.fullmatch(r"\.promarker/history/[0-9a-f]{32}\.json", name):
+        raise ValueError("expected a receipt relative to the project root")
+    data = current(root, name)
+    if not data or len(data) > 4 * 1024 * 1024:
+        raise ValueError("missing or oversized receipt")
+    info = json.loads(data, object_pairs_hook=unique)
+    identity = os.fstat(root)
+    if (not isinstance(info, dict) or info.get("receipt") != name or info.get("verified") is not True
+            or info.get("schema") not in (1, 2) or info.get("device") != identity.st_dev
+            or info.get("inode") != identity.st_ino or not isinstance(info.get("stencil"), dict)):
+        raise ValueError("invalid receipt or wrong checkout")
+    ref = info["stencil"]
+    if (not all(isinstance(ref.get(k), str) and ref[k] for k in ("id", "serial", "sha256"))
+            or not re.fullmatch("[a-f0-9]{64}", ref["sha256"])):
+        raise ValueError("invalid receipt pin")
+    return info, digest(data)
+
+
+def revision_request(root_path, receipt):
+    root = os.open(root_path, DIR)
+    try:
+        ref = read_receipt(root, receipt)[0]["stencil"]
+        return dict(id=ref["id"], serial=ref["serial"], pin=ref["sha256"])
+    finally:
+        os.close(root)
+
+
+def initialize(args, root):
+    templates = Path(__file__).resolve().parent / "templates"
+    files = {".gitignore": b"/history/\n/runs/\n.env*\n"}
+    if args.mode in ("consumer", "both"):
+        files["project.json"] = b'{"version": 1, "profiles": {}}\n'
+        files["consumer.md"] = bounded(templates / "consumer.md")
+    if args.mode in ("author", "both"):
+        for name in ("AGENTS.md", "README.md", "workflow.md"):
+            files[name] = bounded(templates / name)
+        for folder in ("rules", "patterns", "stencils", "tests"):
+            files[folder + "/.gitkeep"] = b""
+    identity = os.fstat(root)
+    review = dict(operation="init", mode=args.mode, root=str(args.root.resolve()),
+                  device=identity.st_dev, inode=identity.st_ino, files=[])
+    outputs = {}
+    for name, data in sorted(files.items()):
+        path = ".promarker/" + name
+        old = current(root, path)
+        if old is None:
+            outputs[path] = data
+        # Never print an existing profile or a custom instruction file.
+        action = "create" if old is None else "unchanged" if old == data else "preserve"
+        review["files"].append(dict(path=path, action=action, sha256=digest(data),
+            before_sha256=digest(old) if old is not None else None,
+            diff=difference(path, b"", data) if old is None else None))
+    review["plan_sha256"] = digest(encode(review))
+    if args.approve is None:
+        return review, 0
+    if args.approve != review["plan_sha256"]:
+        return {"error": "stale initialization plan"}, 1
+    with ExitStack() as handles, ExitStack() as rollback:
+        for path, data in outputs.items():
+            fd, leaf = handles.enter_context(parent(root, path, True))
+            create(rollback, fd, leaf, data, 0o644)
+        for item in review["files"]:
+            expected = item["before_sha256"] if item["action"] == "preserve" else item["sha256"]
+            actual = current(root, item["path"])
+            if actual is None or digest(actual) != expected:
+                raise ValueError("initialization verification failed")
+        rollback.pop_all()
+    return dict(review, created=len(outputs), verified=True), 0
+
+
 def run(args):
+    if args.command in ("upgrade", "undo"):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import workspace_update
+        return workspace_update.run(args)
+    if args.command == "init":
+        root = os.open(args.root, DIR)
+        try:
+            return initialize(args, root)
+        finally:
+            os.close(root)
     if args.command == "digest":
         return {"sha256": source_digest(args.source)}, 0
     if args.source and args.digest != source_digest(args.source):
@@ -245,10 +337,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("digest").add_argument("source", type=Path)
-    for action in ("plan", "apply", "verify"):
+    init = commands.add_parser("init", help="review a project scaffold or apply a reviewed plan")
+    init.add_argument("--root", required=True, type=Path)
+    init.add_argument("--mode", choices=("consumer","author","both"), required=True)
+    init.add_argument("--approve")
+    for action in ("plan", "apply", "verify", "upgrade", "undo"):
         sub = commands.add_parser(action)
         sub.add_argument("archive", type=Path)
         sub.add_argument("--root", required=True, type=Path)
+        if action in ("upgrade", "undo"):
+            sub.add_argument("--receipt", required=True)
+            sub.add_argument("--previous", required=True, type=Path)
+            sub.add_argument("--approve")
+        if action == "undo":
+            continue
         sub.add_argument("--inputs", required=True, type=Path)
         sub.add_argument("--source", type=Path)
         for key in ["id", "serial", "digest"]:
@@ -257,7 +359,7 @@ def main():
             sub.add_argument("--approve")
     try:
         result, code = run(parser.parse_args())
-    except (ValueError, OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as exc:
+    except (ValueError, OSError, RuntimeError, KeyError, zipfile.BadZipFile, zlib.error) as exc:
         result, code = {"error": str(exc)}, 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return code
