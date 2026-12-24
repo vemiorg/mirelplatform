@@ -2,6 +2,9 @@ package jp.vemi.mirel.apps.mste.application.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import java.util.Map;
+import jp.vemi.framework.util.SanitizeUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.security.Principal;
@@ -36,13 +39,13 @@ public class DraftPreviewController {
 
     @PostMapping(value = "/apps/mste/authoring/preview", consumes = MediaType.APPLICATION_JSON_VALUE,
         produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ApiResponse<JsonNode>> preview(HttpServletRequest request, Principal principal) throws IOException {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> preview(HttpServletRequest request, Principal principal) throws IOException {
         return run(request, principal, null);
     }
 
     @PostMapping(value = "/apps/mste/authoring/drafts", consumes = MediaType.APPLICATION_JSON_VALUE,
         produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ApiResponse<JsonNode>> submit(HttpServletRequest request, Principal principal,
+    public ResponseEntity<ApiResponse<Map<String, Object>>> submit(HttpServletRequest request, Principal principal,
             @RequestHeader("X-Tenant-ID") String tenant, @RequestHeader("X-ProMarker-Source") String source,
             @RequestHeader("X-ProMarker-Serial") String serial, @RequestHeader("X-ProMarker-Request") String digest,
             @RequestHeader("X-ProMarker-Output") String output) throws IOException {
@@ -56,7 +59,7 @@ public class DraftPreviewController {
         }
     }
 
-    private ResponseEntity<ApiResponse<JsonNode>> run(HttpServletRequest request, Principal principal,
+    private ResponseEntity<ApiResponse<Map<String, Object>>> run(HttpServletRequest request, Principal principal,
             DraftRegistry.Submission item) throws IOException {
         if (request.getContentLengthLong() > LIMIT) return error(413, "too_large");
         if (!slots.tryAcquire()) return error(429, "busy");
@@ -69,8 +72,8 @@ public class DraftPreviewController {
             if (result == null || !result.isObject()) return error(503, "worker_unavailable");
             if (result.has("error")) {
                 outcome = "rejected";
-                var response = new ApiResponse<JsonNode>();
-                response.setData(result);
+                var response = new ApiResponse<Map<String, Object>>();
+                response.setData(payload(result));
                 response.addError(result.path("error").asText());
                 return ResponseEntity.unprocessableEntity().cacheControl(CacheControl.noStore()).body(response);
             }
@@ -89,7 +92,7 @@ public class DraftPreviewController {
                 }
             }
             outcome = "success";
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(result));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(payload(result)));
         } catch (TimeoutException e) {
             return error(504, "worker_timeout");
         } catch (InterruptedException e) {
@@ -100,13 +103,20 @@ public class DraftPreviewController {
         } finally {
             slots.release();
             LOG.info("ProMarker draft operation={} tenant={} actor={} outcome={}",
-                item == null ? "preview" : "submit", item == null ? TenantContext.getTenantId() : item.owner().tenant(),
-                principal.getName(), outcome);
+                item == null ? "preview" : "submit",
+                SanitizeUtil.forLog(item == null ? TenantContext.getTenantId() : item.owner().tenant()),
+                SanitizeUtil.forLog(principal.getName()), outcome);
         }
     }
 
-    private ResponseEntity<ApiResponse<JsonNode>> error(int status, String code) {
-        var result = new ApiResponse<JsonNode>();
+    // Spring Boot 4's MVC JSON mapper may be Jackson 3, while the isolated worker uses Jackson 2.
+    // A plain JSON-compatible map keeps the HTTP contract independent of either tree implementation.
+    private Map<String, Object> payload(JsonNode result) {
+        return json.convertValue(result, new TypeReference<Map<String, Object>>() {});
+    }
+
+    private ResponseEntity<ApiResponse<Map<String, Object>>> error(int status, String code) {
+        var result = new ApiResponse<Map<String, Object>>();
         result.addError(code);
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(result);
     }

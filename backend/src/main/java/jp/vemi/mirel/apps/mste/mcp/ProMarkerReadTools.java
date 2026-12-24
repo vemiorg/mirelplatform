@@ -6,9 +6,8 @@ import java.util.*;
 import jp.vemi.mirel.foundation.mcp.McpGateway.Rejected;
 import jp.vemi.mirel.foundation.mcp.McpGateway.Tool;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
+import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 import org.springframework.core.io.ClassPathResource;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
 
 /** Only curated, packaged samples. Never resolve user/standard overrides across tenants. */
 public final class ProMarkerReadTools {
@@ -42,7 +41,7 @@ public final class ProMarkerReadTools {
         var resource = new ClassPathResource("promarker/stencil/samples/" +
             (relative.startsWith("springboot/") ? "" : "samples/") + relative + "/" + serial + "/stencil-settings.yml");
         try (var stream = resource.getInputStream()) {
-            var settings = new Yaml(new LoaderOptions()).loadAs(stream, StencilSettingsYml.class);
+            var settings = StencilSettingsReader.read(stream);
             var config = settings.getStencil().getConfig();
             if (!serial.equals(config.getSerial()) || !("/samples/" + relative).equals(config.getId())) {
                 throw new IllegalStateException("Unexpected sample revision");

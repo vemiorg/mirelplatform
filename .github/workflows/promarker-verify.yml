@@ -66,7 +66,8 @@ jobs:
           ./gradlew --max-workers=2 :backend:test \
             --tests '*DraftWorkerTest' --tests '*DraftPreviewControllerTest' \
             --tests '*DraftRegistryTest' --tests '*DraftParityTest' --tests '*StencilArchiveTest' \
-            --tests '*PublishedInputTest' --tests '*StructuredHttpTest'
+            --tests '*PublishedInputTest' --tests '*StructuredHttpTest' \
+            --tests '*StencilSecurityTest' --tests '*ProMarkerContractTest'
           python - <<'PY'
           import glob, xml.etree.ElementTree as ET
           tests = ET.parse(glob.glob('backend/build/test-results/test/*DraftRegistryTest.xml')[0])

@@ -25,7 +25,6 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
-import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.ConstructorException;
 
 import jp.vemi.framework.exeption.MirelApplicationException;
@@ -43,6 +42,7 @@ import jp.vemi.mirel.foundation.abst.dao.repository.FileManagementRepository;
 import jp.vemi.mirel.foundation.web.api.dto.ApiRequest;
 import jp.vemi.mirel.foundation.web.api.dto.ApiResponse;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
+import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml.Stencil.Config;
 import jp.vemi.ste.domain.engine.TemplateEngineProcessor;
 
@@ -276,7 +276,7 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
      */
     private StencilSettingsYml loadStencilSettingsFromResource(Resource resource) {
         try (InputStream inputStream = resource.getInputStream()) {
-            StencilSettingsYml settings = new Yaml().loadAs(inputStream, StencilSettingsYml.class);
+            StencilSettingsYml settings = StencilSettingsReader.read(inputStream);
 
             // NOTE: 親設定のマージはDB保存時には不要。
             // 実行時にTemplateEngineProcessor.getStencilSettings()が統一的にマージします。
@@ -524,7 +524,7 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
             try (InputStream stream = storageService.exists(filePath)
                     ? storageService.getInputStream(filePath)
                     : new FileSystemResource(filePath).getInputStream()) {
-                settings = new Yaml().loadAs(stream, StencilSettingsYml.class);
+                settings = StencilSettingsReader.read(stream);
             }
 
             // NOTE: 親設定のマージはDB保存時には不要。

@@ -26,7 +26,6 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.yaml.snakeyaml.Yaml;
 
 import jp.vemi.framework.config.StorageConfig;
 import jp.vemi.ste.domain.engine.StencilSource;
@@ -42,6 +41,7 @@ import jp.vemi.mirel.apps.mste.domain.dto.StencilVersionDto;
 import jp.vemi.mirel.foundation.web.api.dto.ApiRequest;
 import jp.vemi.mirel.foundation.web.api.dto.ApiResponse;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
+import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml.Stencil.Config;
 
 /**
@@ -161,27 +161,19 @@ public class StencilEditorServiceImp implements StencilEditorService {
      * YAMLからStencilConfigDtoをパース
      */
     private StencilConfigDto parseStencilConfig(String yamlContent, String stencilId, String serial) {
-        Yaml yaml = new Yaml();
-        @SuppressWarnings("unchecked")
-        var data = (java.util.Map<String, Object>) yaml.load(yamlContent);
-        @SuppressWarnings("unchecked")
-        var stencilData = (java.util.Map<String, Object>) data.get("stencil");
-        @SuppressWarnings("unchecked")
-        var configData = (java.util.Map<String, Object>) stencilData.get("config");
-
+        var config = StencilSettingsReader.read(yamlContent).getStencil().getConfig();
         return StencilConfigDto.builder()
                 .id(stencilId)
-                .name((String) configData.get("name"))
-                .categoryId((String) configData.get("categoryId"))
-                .categoryName((String) configData.get("categoryName"))
+                .name(config.getName())
+                .categoryId(config.getCategoryId())
+                .categoryName(config.getCategoryName())
                 .serial(serial)
-                .lastUpdate((String) configData.get("lastUpdate"))
-                .lastUpdateUser((String) configData.get("lastUpdateUser"))
-                .description((String) configData.get("description"))
-                .useCase((String) configData.get("useCase"))
-                .icon((String) configData.get("icon"))
-                .tags(configData.get("tags") instanceof List<?> tags
-                        ? tags.stream().filter(String.class::isInstance).map(String.class::cast).toList() : null)
+                .lastUpdate(config.getLastUpdate())
+                .lastUpdateUser(config.getLastUpdateUser())
+                .description(config.getDescription())
+                .useCase(config.getUseCase())
+                .icon(config.getIcon())
+                .tags(config.getTags())
                 .build();
     }
 
@@ -277,10 +269,9 @@ public class StencilEditorServiceImp implements StencilEditorService {
             Map<String, List<Config>> stencilMap = new LinkedHashMap<>();
 
             // YAMLファイルを解析
-            Yaml yaml = new Yaml();
             for (String filePath : stencilFiles) {
                 try {
-                    StencilSettingsYml settings = loadStencilSettings(filePath, yaml);
+                    StencilSettingsYml settings = loadStencilSettings(filePath);
                     if (settings == null || settings.getStencil() == null
                             || settings.getStencil().getConfig() == null) {
                         continue;
@@ -540,7 +531,7 @@ public class StencilEditorServiceImp implements StencilEditorService {
     /**
      * ステンシル設定ファイルを読み込む
      */
-    private StencilSettingsYml loadStencilSettings(String filePath, Yaml yaml) {
+    private StencilSettingsYml loadStencilSettings(String filePath) {
         try {
             if (filePath.startsWith("classpath:")) {
                 // classpathリソースの処理
@@ -548,20 +539,20 @@ public class StencilEditorServiceImp implements StencilEditorService {
                 Resource resource = resolver.getResource(resourcePath);
                 if (resource.exists()) {
                     try (InputStream is = resource.getInputStream()) {
-                        return yaml.loadAs(is, StencilSettingsYml.class);
+                        return StencilSettingsReader.read(is);
                     }
                 }
             } else {
                 // ファイルシステムの処理 - StorageService経由 or ローカル
                 if (storageService.exists(filePath)) {
                     try (InputStream is = storageService.getInputStream(filePath)) {
-                        return yaml.loadAs(is, StencilSettingsYml.class);
+                        return StencilSettingsReader.read(is);
                     }
                 }
                 File file = new File(filePath);
                 if (file.exists()) {
                     try (InputStream is = Files.newInputStream(file.toPath())) {
-                        return yaml.loadAs(is, StencilSettingsYml.class);
+                        return StencilSettingsReader.read(is);
                     }
                 }
             }
