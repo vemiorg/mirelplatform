@@ -29,12 +29,10 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.util.Assert;
 import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.ConstructorException;
 
 import freemarker.template.Configuration;
 import freemarker.template.TemplateException;
-import freemarker.template.TemplateExceptionHandler;
 import groovy.lang.Tuple3;
 import jp.vemi.framework.exeption.MirelApplicationException;
 import jp.vemi.framework.exeption.MirelSystemException;
@@ -50,6 +48,7 @@ import jp.vemi.ste.domain.EngineBinds;
 import jp.vemi.ste.domain.context.SteContext;
 import jp.vemi.ste.domain.context.SteContext.StringContent;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
+import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 
 /**
  * ロジックのテンプレートエンジンです。<br/>
@@ -204,12 +203,7 @@ public class TemplateEngineProcessor {
                 }
                 names.add(name);
             }
-            cfg = new Configuration(Configuration.VERSION_2_3_29);
-            cfg.setTemplateLoader(loader);
-            cfg.setDefaultEncoding("UTF-8");
-            cfg.setLocalizedLookup(false);
-            cfg.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);
-            cfg.setFallbackOnNullLoopVariable(false);
+            cfg = StencilTemplateSecurity.configuration(loader);
             return names;
         } catch (IOException e) {
             throw new MirelSystemException("テンプレート読込エラー", e);
@@ -487,8 +481,7 @@ public class TemplateEngineProcessor {
         FileSystemResource fileResource = new FileSystemResource(file);
         try (InputStream stream = fileResource.getInputStream()) {
             LoaderOptions options = new LoaderOptions();
-            Yaml yaml = new Yaml(options);
-            settings = yaml.loadAs(stream, StencilSettingsYml.class);
+            settings = StencilSettingsReader.read(stream, options);
         } catch (final ConstructorException e) {
             e.printStackTrace();
             String msg = "yamlの読込でエラーが発生しました。";
@@ -517,7 +510,7 @@ public class TemplateEngineProcessor {
         try {
             source = StencilSource.resolve(context.getStencilCanonicalName(), context.getSerialNo(), resourcePatternResolver);
             try (InputStream input = source.settings().getInputStream()) {
-                var settings = new Yaml(new LoaderOptions()).loadAs(input, StencilSettingsYml.class);
+                var settings = StencilSettingsReader.read(input);
                 Assert.notNull(settings.getStencil().getConfig(), "stencil.config is required");
                 settings.getStencil().getConfig().setSerial(context.getSerialNo());
                 mergeParentStencilSettingsUnified(settings);
@@ -602,7 +595,7 @@ public class TemplateEngineProcessor {
         };
 
         for (String layerDir : searchLayers) {
-            if (layerDir.startsWith("classpath:")) {
+            if (layerDir == null || layerDir.isBlank() || layerDir.startsWith("classpath:")) {
                 // classpathレイヤーは親検索スキップ（ディレクトリ構造が異なる）
                 logger.debug("[FIND_PARENT] Skipping classpath layer: {}", layerDir);
                 continue;
@@ -610,24 +603,12 @@ public class TemplateEngineProcessor {
 
             logger.debug("[FIND_PARENT] Searching in layer: {}", layerDir);
 
-            // 親ディレクトリのパス構築
-            String parentDirPath;
-            if (layerDir.endsWith("/")) {
-                parentDirPath = layerDir + parentPath.substring(1); // 先頭の"/"を除去
-            } else {
-                parentDirPath = layerDir + parentPath;
-            }
+            // Resolve parent settings under the same local layer boundary as revision files.
+            Path parentPathInLayer = StencilSource.safeResolve(Path.of(layerDir),
+                    StencilSource.canonical(parentPath).substring(1));
+            File parentDir = parentPathInLayer.toFile();
+            if (!Files.isDirectory(parentPathInLayer, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
 
-            File parentDir = new File(parentDirPath);
-            logger.debug("[FIND_PARENT] Checking directory: {}, exists: {}",
-                    parentDirPath, parentDir.exists());
-
-            if (!parentDir.exists() || !parentDir.isDirectory()) {
-                logger.debug("[FIND_PARENT] Directory not found: {}", parentDirPath);
-                continue;
-            }
-
-            // *_stencil-settings.yml を検索
             File[] parentSettingsFiles = parentDir.listFiles((dir, name) -> name.endsWith("_stencil-settings.yml"));
 
             if (parentSettingsFiles != null && parentSettingsFiles.length > 0) {
@@ -637,10 +618,12 @@ public class TemplateEngineProcessor {
                 logger.debug("[FIND_PARENT] Found parent settings file: {}",
                         parentSettingsFile.getName());
 
-                try (InputStream stream = new FileInputStream(parentSettingsFile)) {
+                Path parentSettingsPath = StencilSource.safeResolve(parentPathInLayer, parentSettingsFile.getName());
+                if (!Files.isRegularFile(parentSettingsPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                    throw new IllegalArgumentException("共通ステンシル設定が不正です");
+                try (InputStream stream = Files.newInputStream(parentSettingsPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                     LoaderOptions options = new LoaderOptions();
-                    Yaml yaml = new Yaml(options);
-                    StencilSettingsYml parentSettings = yaml.loadAs(stream, StencilSettingsYml.class);
+                    StencilSettingsYml parentSettings = StencilSettingsReader.read(stream, options);
 
                     logger.info("[FIND_PARENT] Loaded parent settings from: {}",
                             parentSettingsFile.getName());
@@ -651,7 +634,7 @@ public class TemplateEngineProcessor {
                             parentSettingsFile.getName(), e.getMessage());
                 }
             } else {
-                logger.debug("[FIND_PARENT] No *_stencil-settings.yml found in: {}", parentDirPath);
+                logger.debug("[FIND_PARENT] No *_stencil-settings.yml found in: {}", parentPathInLayer);
             }
         }
 

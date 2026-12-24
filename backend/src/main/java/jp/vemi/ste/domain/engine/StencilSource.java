@@ -5,6 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import org.springframework.core.io.Resource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.web.util.UriUtils;
 import jp.vemi.framework.config.StorageConfig;
@@ -14,6 +16,35 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** A physical revision. Settings, editor and renderer must use this same root. */
 public record StencilSource(String root, ResourcePatternResolver resolver) {
     public static final String SETTINGS = "stencil-settings.yml";
+    private static final String CLASSPATH = "classpath:";
+
+    public StencilSource {
+        if (!root.startsWith(CLASSPATH) && !root.startsWith("file:"))
+            throw new IllegalArgumentException("ローカルのステンシルのみ使用できます");
+        Objects.requireNonNull(resolver);
+        if (root.startsWith("file:")) {
+            Path.of(java.net.URI.create(root));
+        } else {
+            classpathName(root);
+        }
+        if (!root.endsWith("/")) root += "/";
+    }
+
+    private static String classpathName(String location) {
+        String name = location.substring(CLASSPATH.length()).replaceFirst("^/+", "").replaceFirst("/+$", "");
+        if (name.isBlank() || name.contains("\\") || name.contains(":") || name.contains("%")
+                || name.contains("*") || name.contains("?"))
+            throw new IllegalArgumentException("不正なクラスパスです");
+        for (String part : name.split("/", -1)) {
+            if (part.isBlank() || part.equals(".") || part.equals(".."))
+                throw new IllegalArgumentException("不正なクラスパスです");
+        }
+        return name;
+    }
+
+    private Path localRoot() {
+        return Path.of(java.net.URI.create(root));
+    }
 
     public static String canonical(String id) {
         if (id == null || id.isBlank() || id.endsWith("/") || id.contains("//"))
@@ -24,14 +55,19 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
     public static Path safeResolve(Path root, String name) {
         if (name.isBlank() || name.contains("\\") || name.startsWith("/") || name.matches("^[a-zA-Z]:.*"))
             throw new IllegalArgumentException("不正な相対パスです");
-        Path path = root;
+        Path normalizedRoot = root.toAbsolutePath().normalize();
+        Path resolved = normalizedRoot.resolve(name).normalize();
+        if (!resolved.startsWith(normalizedRoot) || resolved.equals(normalizedRoot))
+            throw new IllegalArgumentException("不正な相対パスです");
+        if (Files.isSymbolicLink(normalizedRoot)) throw new IllegalArgumentException("リンクは使用できません");
+        Path path = normalizedRoot;
         for (String part : name.split("/", -1)) {
             if (part.isBlank() || part.equals(".") || part.equals(".."))
                 throw new IllegalArgumentException("不正な相対パスです");
             path = path.resolve(part);
             if (Files.isSymbolicLink(path)) throw new IllegalArgumentException("リンクは使用できません");
         }
-        return path;
+        return resolved;
     }
 
     private static List<String> roots(String id) {
@@ -56,12 +92,27 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
     public static List<String> versions(String id, ResourcePatternResolver resolver) throws IOException {
         Set<String> versions = new LinkedHashSet<>();
         for (String base : roots(id)) {
-            if (!resolver.getResource(base + "/").exists()) continue;
             Set<String> layer = new TreeSet<>(Comparator.reverseOrder());
-            for (Resource r : resolver.getResources(base + "/*/" + SETTINGS)) {
-                String[] parts = r.getURL().getPath().split("/");
-                String serial = parts[parts.length-2];
-                if (TemplateEngineProcessor.isSerialNoVal(serial)) layer.add(serial);
+            if (base.startsWith("file:")) {
+                Path directory = Path.of(java.net.URI.create(base));
+                if (!Files.isDirectory(directory, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
+                try (var entries = Files.list(directory)) {
+                    for (Path entry : entries.toList()) {
+                        String serial = entry.getFileName().toString();
+                        if (TemplateEngineProcessor.isSerialNoVal(serial)
+                                && Files.isDirectory(entry, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                                && Files.isRegularFile(safeResolve(directory, serial + "/" + SETTINGS),
+                                        java.nio.file.LinkOption.NOFOLLOW_LINKS)) layer.add(serial);
+                    }
+                }
+            } else {
+                String name = classpathName(base);
+                if (!new ClassPathResource(name + "/", resolver.getClassLoader()).exists()) continue;
+                for (Resource r : resolver.getResources(CLASSPATH + "/" + name + "/*/" + SETTINGS)) {
+                    String[] parts = r.getURL().getPath().split("/");
+                    String serial = parts[parts.length-2];
+                    if (TemplateEngineProcessor.isSerialNoVal(serial)) layer.add(serial);
+                }
             }
             versions.addAll(layer);
         }
@@ -79,19 +130,36 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
     }
 
     public Resource settings() {
-        return resolver.getResource(root + SETTINGS);
+        if (root.startsWith("file:"))
+            return new FileSystemResource(safeResolve(localRoot(), SETTINGS));
+        return new ClassPathResource(classpathName(root) + "/" + SETTINGS, resolver.getClassLoader());
     }
 
     public Map<String,Resource> files() throws IOException {
         Map<String,Resource> result = new TreeMap<>();
+        if (root.startsWith("file:")) {
+            Path directory = localRoot();
+            // Check the root and settings before walking. Files.walk does not follow links.
+            settings();
+            try (var entries = Files.walk(directory)) {
+                for (Path entry : entries.toList()) {
+                    if (entry.equals(directory)) continue;
+                    if (Files.isSymbolicLink(entry)) throw new IOException("リンクは使用できません");
+                    if (Files.isRegularFile(entry, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        String relative = directory.relativize(entry).toString().replace(java.io.File.separatorChar, '/');
+                        result.put(relative, new FileSystemResource(safeResolve(directory, relative)));
+                    }
+                }
+            }
+            return result;
+        }
         String url = settings().getURL().toExternalForm();
         String prefix = url.substring(0, url.length() - SETTINGS.length());
-        for (Resource r : resolver.getResources(root + "**")) {
+        for (Resource r : resolver.getResources(CLASSPATH + "/" + classpathName(root) + "/**")) {
             if (!r.isReadable()) continue;
             String full = r.getURL().toExternalForm();
             if (!full.startsWith(prefix)) throw new IOException("版の外にあるファイルです");
             String relative = UriUtils.decode(full.substring(prefix.length()), UTF_8);
-            if (root.startsWith("file:")) safeResolve(Path.of(java.net.URI.create(root)), relative);
             if (result.putIfAbsent(relative, r) != null) throw new IOException("重複したファイル: " + relative);
         }
         return result;
