@@ -84,7 +84,7 @@ dependencies {
         exclude group: 'stax', module: 'stax-api'
     }
     implementation 'commons-io:commons-io:2.22.0'
-    implementation 'com.networknt:json-schema-validator:1.5.9'
+    implementation 'com.networknt:json-schema-validator:3.0.9'
     implementation 'org.springframework.boot:spring-boot-starter-freemarker'
     implementation 'org.freemarker:freemarker:2.3.35'
     implementation 'com.codeborne:selenide:7.19.3'
