@@ -135,10 +135,10 @@ public class StuModelService {
         if (tenantId != null) {
             return tenantId;
         }
-        var user = executionContext.getCurrentUser();
-        if (user == null || user.getTenantId() == null) {
+        tenantId = executionContext.getCurrentTenantId();
+        if (tenantId == null) {
             throw new AccessDeniedException("No active Studio tenant");
         }
-        return user.getTenantId();
+        return tenantId;
     }
 }

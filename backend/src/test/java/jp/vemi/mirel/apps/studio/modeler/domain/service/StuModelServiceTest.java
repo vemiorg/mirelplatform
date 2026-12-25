@@ -4,6 +4,7 @@ import jp.vemi.mirel.apps.studio.modeler.domain.entity.StuModel;
 import jp.vemi.mirel.apps.studio.modeler.domain.entity.StuModelHeader;
 import jp.vemi.mirel.apps.studio.modeler.domain.repository.StuModelHeaderRepository;
 import jp.vemi.mirel.apps.studio.modeler.domain.repository.StuModelRepository;
+import jp.vemi.mirel.foundation.context.ExecutionContext;
 import jp.vemi.mirel.foundation.feature.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +13,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.util.Collections;
 import java.util.List;
@@ -27,6 +29,8 @@ class StuModelServiceTest {
     private StuModelRepository schDicModelRepository;
     @Mock
     private StuModelHeaderRepository schDicModelHeaderRepository;
+    @Mock
+    private ExecutionContext executionContext;
 
     @InjectMocks
     private StuModelService stuModelService;
@@ -43,6 +47,24 @@ class StuModelServiceTest {
     @AfterEach
     void tearDown() {
         tenantContextMock.close();
+    }
+
+    @Test
+    void findAllUsesResolvedRequestTenantWhenLegacyTenantIsAbsent() {
+        tenantContextMock.when(TenantContext::getTenantId).thenReturn(null);
+        when(executionContext.getCurrentTenantId()).thenReturn("active-tenant");
+
+        stuModelService.findAll();
+
+        verify(schDicModelHeaderRepository).findByTenantId("active-tenant");
+    }
+
+    @Test
+    void findAllRejectsMissingTenant() {
+        tenantContextMock.when(TenantContext::getTenantId).thenReturn(null);
+
+        assertThrows(AccessDeniedException.class, stuModelService::findAll);
+        verifyNoInteractions(schDicModelHeaderRepository);
     }
 
     @Test
