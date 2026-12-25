@@ -14,6 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Private, mutable source only. Never pass an unverified Web file to the rendering engine. */
 public record WorkingCopies(JdbcTemplate db, TransactionTemplate tx, DraftRegistry registry, Trial trial) {
     private static final ObjectMapper JSON = new ObjectMapper();
+    static final int SOURCE_LIMIT = 1048576;
     public interface Trial { JsonNode run(byte[] packet) throws Exception; }
     public record Key(String id, String serial, UUID version) {}
     public record Work(Key key, Map<String,String> files, boolean createOnly) {
@@ -51,7 +52,7 @@ public record WorkingCopies(JdbcTemplate db, TransactionTemplate tx, DraftRegist
             throw new IllegalArgumentException();
         var paths = new HashSet<String>();
         var result = new TreeMap<String,byte[]>();
-        int remaining = 1048576;
+        int remaining = SOURCE_LIMIT;
         for (var file : files.entrySet()) {
             try { StencilArchive.checkPath(file.getKey(),paths); }
             catch (RuntimeException invalid) { throw new IllegalArgumentException(); }
