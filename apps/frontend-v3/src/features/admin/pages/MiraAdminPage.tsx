@@ -832,7 +832,11 @@ const InsightsTab = () => {
                     onValueChange={setTenantId}
                     className="w-[150px]"
                  />
-                 <Button variant="outline" size="sm" onClick={() => window.open(`/apps/mira/api/admin/conversations/export?tenantId=${tenantId}`, '_blank')}>
+                 <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => window.open(miraAdminApi.getConversationExportUrl(tenantId), '_blank', 'noopener,noreferrer')}
+                 >
                     <Save className="mr-2 h-4 w-4" /> CSV
                  </Button>
             </div>

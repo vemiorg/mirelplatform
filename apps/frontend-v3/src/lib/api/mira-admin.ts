@@ -91,6 +91,12 @@ export const miraAdminApi = {
     return response.data;
   },
 
+  getConversationExportUrl: (tenantId: string): string => {
+    const params = new URLSearchParams({ tenantId });
+    const baseUrl = (apiClient.defaults.baseURL ?? '/mapi').replace(/\/$/, '');
+    return `${baseUrl}/apps/mira/api/admin/conversations/export?${params.toString()}`;
+  },
+
   // Dynamic Settings
   getAiConfig: async (tenantId?: string): Promise<AiConfig> => {
     const params = new URLSearchParams();
