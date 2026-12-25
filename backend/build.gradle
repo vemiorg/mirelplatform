@@ -49,6 +49,7 @@ dependencyManagement {
             entry 'poi-ooxml-full'
             entry 'poi-scratchpad'
         }
+        dependency 'org.jsoup:jsoup:1.23.2' // CVE-2026-75140
     }
 }
 
