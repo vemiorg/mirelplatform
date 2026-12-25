@@ -4,6 +4,8 @@ import jp.vemi.mirel.foundation.abst.dao.entity.SystemUser;
 import jp.vemi.mirel.foundation.abst.dao.repository.SystemUserRepository;
 import jp.vemi.mirel.foundation.service.EmailService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,7 +22,9 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
@@ -69,5 +73,33 @@ class PasswordResetSecurityIntegrationTest {
                 .andExpect(status().isOk());
 
         verify(emailService).sendTemplateEmail(eq(email), anyString(), eq("password-reset-link"), anyMap());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "false,false,false", "true,false,false", "true,true,true" })
+    void anonymousRequestForIneligibleAccountReturnsGenericSuccess(boolean exists, boolean active, boolean locked)
+            throws Exception {
+        String email = "ineligible-reset@example.com";
+        if (exists) {
+            SystemUser user = new SystemUser();
+            user.setId(UUID.randomUUID());
+            user.setUsername("ineligible-reset");
+            user.setEmail(email);
+            user.setPasswordHash("dummy");
+            user.setEmailVerified(true);
+            user.setIsActive(active);
+            user.setAccountLocked(locked);
+            systemUserRepository.save(user);
+        }
+
+        mockMvc.perform(post("/auth/password-reset-request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email":"ineligible-reset@example.com"}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Password reset email sent"));
+
+        verifyNoInteractions(emailService);
     }
 }

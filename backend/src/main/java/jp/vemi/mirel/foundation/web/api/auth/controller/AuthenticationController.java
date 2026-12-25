@@ -415,8 +415,7 @@ public class AuthenticationController {
             return ResponseEntity.ok("Password reset email sent");
 
         } catch (IllegalArgumentException e) {
-            // Don't reveal if user exists - always return success
-            logger.warn("Password reset requested for non-existent email: {}", SanitizeUtil.forLog(request.getEmail()));
+            logger.warn("Password reset requested for ineligible account: {}", SanitizeUtil.forLog(request.getEmail()));
             return ResponseEntity.ok("Password reset email sent");
         } catch (Exception e) {
             logger.error("Password reset request failed", e);
