@@ -42,7 +42,6 @@ export const EntityEditPage: React.FC = () => {
       setModelType(header.modelType === 'transaction' ? 'transaction' : 'master');
       setIsHidden(header.isHidden ?? false);
       setFields(modelers);
-      setSelectedFieldIndex(null);
     } catch (error) {
       console.error('Failed to load model:', error);
       toast({
