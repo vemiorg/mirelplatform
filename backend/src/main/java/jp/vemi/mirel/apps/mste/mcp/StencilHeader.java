@@ -9,9 +9,9 @@ import org.yaml.snakeyaml.nodes.*;
 /** Read the literal config only. Never construct application objects or evaluate templates on save. */
 record StencilHeader(String id, String serial, String name, String useCase, List<String> tags) {
     static Optional<StencilHeader> read(String text) {
-        if (text == null || text.length() > 65536) return Optional.empty();
+        if (text == null || text.length() > WorkingCopies.SOURCE_LIMIT) return Optional.empty();
         var limits = new LoaderOptions();
-        limits.setCodePointLimit(65536);
+        limits.setCodePointLimit(WorkingCopies.SOURCE_LIMIT);
         limits.setMaxAliasesForCollections(0);
         limits.setNestingDepthLimit(40);
         try {

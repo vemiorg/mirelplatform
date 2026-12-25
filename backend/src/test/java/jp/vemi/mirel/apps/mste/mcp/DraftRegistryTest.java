@@ -372,6 +372,29 @@ class DraftRegistryTest {
         assertThrows(McpGateway.Rejected.class, () -> tools.call(actor("member","tenant","cli"),"promarker_generate",args));
         assertThrows(DraftReviews.Conflict.class, () -> reviews.publish(publish));
     }
+    @Test void largeWorkingCopyStillRejectsAMismatchedHeader() throws Exception {
+        installCatalog();
+        installSql("web-review");
+        installSql("versions");
+        var work = new WorkingCopies(db,null,registry,null);
+        var key = new WorkingCopies.Key("/test/record","261219A",null);
+        var padding = "# padding\n".repeat(104_800);
+        java.util.function.BiFunction<String,String,Map<String,String>> settings = (id,serial) ->
+            Map.of("stencil-settings.yml", "stencil:\n  config: {id: " + id + ", serial: " + serial + "}\n" + padding);
+        var matching = settings.apply(key.id(),key.serial());
+        assertTrue(matching.get("stencil-settings.yml").length() > 65536);
+        var mismatched = List.of(settings.apply(key.id(),"261219B"), settings.apply("/test/other",key.serial()));
+        for (var files : mismatched)
+            assertThrows(WorkingCopies.HeaderMismatch.class, () -> work.save(bob,new WorkingCopies.Work(key,files)));
+        assertTrue(work.list(bob).isEmpty());
+        var saved = work.save(bob,new WorkingCopies.Work(key,matching));
+        for (var files : mismatched)
+            assertThrows(WorkingCopies.HeaderMismatch.class, () -> work.save(bob,new WorkingCopies.Work(saved,files)));
+        assertEquals(matching,work.read(bob,saved).files());
+        var incomplete = Map.of("stencil-settings.yml", "stencil: [\n" + padding);
+        var draft = work.save(bob,new WorkingCopies.Work(saved,incomplete));
+        assertEquals(incomplete,work.read(bob,draft).files());
+    }
     @Test void workingCopyIsPrivateAndConfirmationDoesNotPublish() throws Exception {
         installCatalog();
         installSql("web-review");
