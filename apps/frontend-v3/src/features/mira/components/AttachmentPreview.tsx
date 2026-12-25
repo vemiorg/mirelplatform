@@ -10,6 +10,7 @@ import {
   Eye 
 } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, cn } from '@mirel/ui';
+import { apiClient } from '@/lib/api/client';
 
 export type AttachmentType = 'image' | 'code' | 'text' | 'document' | 'other';
 
@@ -59,6 +60,8 @@ export function AttachmentPreview({
   const [isLoadingContent, setIsLoadingContent] = useState(false);
   
   const IconComponent = FILE_ICON_MAP[item.type];
+  const baseUrl = (apiClient.defaults.baseURL ?? '/mapi').replace(/\/$/, '');
+  const remoteFileUrl = item.fileId ? `${baseUrl}/apps/mira/api/files/${item.fileId}` : undefined;
 
   // テキスト/コードファイルの内容を読み込み
   const loadContent = async () => {
@@ -71,12 +74,12 @@ export function AttachmentPreview({
         setTextContent(e.target?.result as string);
       };
       reader.readAsText(item.file);
-    } else if (item.fileId) {
+    } else if (remoteFileUrl) {
       // リモートファイル読み込み（将来的にAPI実装）
       // 今回はMiraFileController経由で取得することを想定
       try {
         setIsLoadingContent(true);
-        const response = await fetch(`/apps/mira/api/files/${item.fileId}`);
+        const response = await fetch(remoteFileUrl);
         if (response.ok) {
             const text = await response.text();
             setTextContent(text);
@@ -293,13 +296,13 @@ export function AttachmentPreview({
                   コピー
                 </Button>
                 {/* ダウンロード（リモートファイルの場合） */}
-                {item.fileId && (
+                {remoteFileUrl && (
                     <Button
                         variant="outline" 
                         size="sm"
                         onClick={() => {
                             const link = document.createElement('a');
-                            link.href = `/apps/mira/api/files/${item.fileId}`;
+                            link.href = remoteFileUrl;
                             link.download = item.name;
                             link.click();
                         }}
@@ -360,9 +363,9 @@ export function AttachmentPreview({
 
       {/* ダウンロードボタン（Readonly時のみ表示推奨だが、常に表示でも良いかも。今回はReadonly時、またはクリック動作として実装） */}
       {/* その他のファイルはクリックでダウンロードさせる */}
-      {readonly && item.fileId && (
+      {readonly && remoteFileUrl && (
         <a 
-            href={`/apps/mira/api/files/${item.fileId}`}
+            href={remoteFileUrl}
             download={item.name}
             className="absolute inset-0 z-10"
             title="ダウンロード"
