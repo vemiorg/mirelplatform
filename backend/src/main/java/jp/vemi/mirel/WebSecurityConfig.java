@@ -157,6 +157,8 @@ public class WebSecurityConfig {
             } else {
                 csrf.ignoringRequestMatchers(
                         "/auth/login",
+                        "/auth/password-reset-request",
+                        "/auth/password-reset",
                         "/auth/refresh", // リフレッシュトークンはCSRF対象外とする場合が多いが、Cookie保存なら必要かも。ここでは一旦除外
                         "/api/auth/device/**", // デバイスフロー認証エンドポイント（CLI用）
                         "/api/bootstrap/**", // Bootstrap API（初期セットアップ用）
@@ -215,6 +217,9 @@ public class WebSecurityConfig {
                     "/auth/login",
                     "/auth/signup",
                     "/auth/otp/**",
+                    "/auth/password-reset-request",
+                    "/auth/password-reset/verify",
+                    "/auth/password-reset",
                     "/auth/verify-setup-token", // アカウントセットアップトークン検証 (Issue #57)
                     "/auth/setup-account", // アカウントセットアップ（パスワード設定） (Issue #57)
                     "/auth/health",

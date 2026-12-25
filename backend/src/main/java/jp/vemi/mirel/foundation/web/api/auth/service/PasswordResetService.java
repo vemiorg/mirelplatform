@@ -53,17 +53,9 @@ public class PasswordResetService {
      */
     @Transactional
     public String requestPasswordReset(String email, String requestIp, String userAgent) {
-        // Find SystemUser by email
         SystemUser systemUser = systemUserRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
-
-        // Check if account is active and not locked
-        if (!systemUser.getIsActive()) {
-            throw new IllegalStateException("Account is not active");
-        }
-        if (systemUser.getAccountLocked()) {
-            throw new IllegalStateException("Account is locked");
-        }
+                .filter(user -> user.getIsActive() && !user.getAccountLocked())
+                .orElseThrow(() -> new IllegalArgumentException("Account is not eligible for password reset"));
 
         // Generate random token (32 bytes = 256 bits)
         byte[] tokenBytes = new byte[32];
