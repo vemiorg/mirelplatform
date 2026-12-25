@@ -2,6 +2,9 @@ package jp.vemi.mirel.apps.studio.modeler.domain.service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -84,6 +87,8 @@ public class StuModelService {
 
         // Replace fields
         List<StuModel> existingFields = schDicModelRepository.findByPk_ModelIdAndTenantId(modelId, tenantId);
+        Map<String, StuModel> previousFields = existingFields.stream()
+                .collect(Collectors.toMap(field -> field.getPk().getFieldId(), Function.identity()));
         schDicModelRepository.deleteAll(existingFields);
         if (!existingFields.isEmpty()) {
             schDicModelRepository.flush();
@@ -100,8 +105,9 @@ public class StuModelService {
             }
             field.setTenantId(tenantId);
             field.setVersion(null);
-            field.setCreatedAt(now);
-            field.setCreatedBy(model.getUpdatedBy());
+            StuModel previousField = previousFields.get(field.getPk().getFieldId());
+            field.setCreatedAt(previousField == null ? now : previousField.getCreatedAt());
+            field.setCreatedBy(previousField == null ? model.getUpdatedBy() : previousField.getCreatedBy());
             field.setUpdatedAt(now);
             field.setUpdatedBy(model.getUpdatedBy());
         });

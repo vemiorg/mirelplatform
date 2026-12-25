@@ -15,6 +15,7 @@ import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -101,5 +102,34 @@ class StuModelServiceTest {
         verify(schDicModelHeaderRepository, times(1)).save(any(StuModelHeader.class));
         verify(schDicModelRepository, times(1)).deleteAll(anyList());
         verify(schDicModelRepository, times(1)).saveAll(anyList());
+    }
+
+    @Test
+    void updateDraftPreservesCreationAuditOfExistingFields() {
+        String modelId = "id-1";
+        StuModelHeader header = StuModelHeader.builder().status("DRAFT").updatedBy("editor").build();
+        LocalDateTime createdAt = LocalDateTime.of(2025, 1, 1, 0, 0);
+        StuModel previousField = StuModel.builder()
+                .pk(new StuModel.PK(modelId, "field-1"))
+                .createdAt(createdAt)
+                .createdBy("creator")
+                .build();
+        when(schDicModelHeaderRepository.findByModelIdAndTenantId(modelId, "tenant-1"))
+                .thenReturn(Optional.of(header));
+        when(schDicModelRepository.findByPk_ModelIdAndTenantId(modelId, "tenant-1"))
+                .thenReturn(List.of(previousField));
+        StuModel editedField = StuModel.builder().pk(new StuModel.PK(null, "field-1")).build();
+        StuModel newField = StuModel.builder().pk(new StuModel.PK(null, "field-2")).build();
+        List<StuModel> fields = List.of(editedField, newField);
+
+        stuModelService.updateDraft(modelId, "New Name", "New Desc", fields);
+
+        verify(schDicModelRepository).saveAll(fields);
+        assertEquals(createdAt, editedField.getCreatedAt());
+        assertEquals("creator", editedField.getCreatedBy());
+        assertEquals("editor", editedField.getUpdatedBy());
+        assertNotNull(newField.getCreatedAt());
+        assertEquals(newField.getUpdatedAt(), newField.getCreatedAt());
+        assertEquals("editor", newField.getCreatedBy());
     }
 }
