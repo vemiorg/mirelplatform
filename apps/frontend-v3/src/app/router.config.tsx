@@ -2,6 +2,8 @@ import { createBrowserRouter, Outlet, redirect } from 'react-router-dom';
 import { RootLayout } from '@/layouts/RootLayout';
 import { HomePage } from '@/features/home/pages/HomePage';
 import { ProductLineupPage } from '@/features/home/pages/ProductLineupPage';
+import { WorkflowComingSoonPage } from '@/features/workflow/pages/WorkflowComingSoonPage';
+import { workflowSections } from '@/features/workflow/workflowSections';
 import { UiCatalogPage } from '@/features/catalog/pages/UiCatalogPage';
 import { SiteMapPage } from '@/features/sitemap/pages/SiteMapPage';
 import ProMarkerPageWithErrorBoundary from '@/features/promarker/pages/ProMarkerPage';
@@ -235,6 +237,11 @@ export const router = createBrowserRouter([
             element: <ProductLineupPage />,
             handle: { title: '製品ラインナップ' },
           },
+          ...workflowSections.map((section) => ({
+            path: section.path,
+            element: <WorkflowComingSoonPage section={section} />,
+            handle: { title: section.title },
+          })),
           {
             index: true,
             loader: () => redirect('/home'),
