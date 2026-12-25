@@ -1,6 +1,38 @@
-import type { SchemaApiResponse } from '../types/modeler';
+import { apiClient } from '@/lib/api/client';
+import type { ApiResponse } from '@/lib/api/types';
+import type { SchDicModel, SchemaApiResponse } from '../types/modeler';
 
 const BASE_URL = '/mapi/api/studio/modeler';
+const MODELS_PATH = '/api/studio/models';
+
+type ModelField = Omit<SchDicModel, 'modelId' | 'fieldId' | 'modelType'> & {
+  pk: { modelId: string; fieldId: string };
+};
+
+interface ModelHeader {
+  modelName: string;
+  modelType: string;
+  isHidden: boolean | null;
+}
+
+function toModelField({ fieldId, ...field }: SchDicModel) {
+  return {
+    pk: { fieldId },
+    ...field,
+    modelId: undefined,
+    modelType: undefined,
+    tenantId: undefined,
+    version: undefined,
+    createdAt: undefined,
+    createdBy: undefined,
+    updatedAt: undefined,
+    updatedBy: undefined,
+  };
+}
+
+function checkModelWrite(response: ApiResponse<unknown>) {
+  if (response.errors?.length) throw new Error(response.errors.join(', '));
+}
 
 async function request(path: string, content: Record<string, any>): Promise<SchemaApiResponse> {
   const response = await fetch(`${BASE_URL}/${path}`, {
@@ -47,31 +79,30 @@ export const modelerApi = {
   },
 
   listModel: async (modelId: string) => {
-      const response = await fetch(`/mapi/api/studio/models/${modelId}`);
-      if (!response.ok) throw new Error('Failed to get model');
-      const result = await response.json();
-      // Transform to expected format if necessary. 
-      // Previous RPC 'listModel' returned something specific?
-      // Check EntityListPage usage? EntityListPage lists models. 
-      // FormDesigner uses loadModel/getModel?
-      // Let's assume result.data (ModelDetailsDto) is what we need or adaptable.
-      return { data: result.data };
+    const response = await fetch(`/mapi${MODELS_PATH}/${encodeURIComponent(modelId)}`);
+    if (!response.ok) throw new Error('Failed to get model');
+    const result: ApiResponse<{ header: ModelHeader | null; fields: ModelField[] }> = await response.json();
+    if (!result.data?.header) throw new Error('Model not found');
+    const { header, fields } = result.data;
+    const modelers = fields.map(({ pk, ...field }) => ({ ...field, ...pk }));
+    return { data: { header, modelers } };
   },
 
-  saveModel: async (modelId: string, modelName: string, isHiddenModel: boolean, _modelType: 'transaction' | 'master', fields: any[]) => {
-      // 1. Update Header
-      await fetch(`/mapi/api/studio/models/${modelId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ modelName, isHidden: isHiddenModel })
-      });
-      // 2. Update Draft (Fields)
-      await fetch(`/mapi/api/studio/models/${modelId}/draft`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ headerName: modelName, fields })
-      });
-      return { data: { modelId } };
+  createModel: async (modelId: string, modelName: string, isHidden: boolean, modelType: 'transaction' | 'master', fields: SchDicModel[]) => {
+    const response = await apiClient.post<ApiResponse<ModelHeader>>(MODELS_PATH, {
+      modelId, modelName, isHidden, modelType, fields: fields.map(toModelField),
+    });
+    checkModelWrite(response.data);
+  },
+
+  updateModel: async (modelId: string, modelName: string, isHidden: boolean, fields: SchDicModel[]) => {
+    const path = `${MODELS_PATH}/${encodeURIComponent(modelId)}`;
+    const header = await apiClient.put<ApiResponse<ModelHeader>>(path, { modelName, isHidden });
+    checkModelWrite(header.data);
+    const draft = await apiClient.put<ApiResponse<null>>(`${path}/draft`, {
+      headerName: modelName, fields: fields.map(toModelField),
+    });
+    checkModelWrite(draft.data);
   },
 
   deleteModel: async (modelId: string) => {

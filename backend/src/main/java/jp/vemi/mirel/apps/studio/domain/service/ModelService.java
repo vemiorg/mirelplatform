@@ -1,11 +1,14 @@
 package jp.vemi.mirel.apps.studio.domain.service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import jp.vemi.mirel.foundation.context.ExecutionContext;
 import jp.vemi.mirel.apps.studio.modeler.domain.repository.StuModelHeaderRepository;
 import jp.vemi.mirel.apps.studio.domain.dao.entity.StuFlow;
 import jp.vemi.mirel.apps.studio.modeler.domain.entity.StuModel;
@@ -29,6 +32,7 @@ public class ModelService {
     private final FlowManageService flowManageService;
     private final ReleaseService releaseService;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final ExecutionContext executionContext;
 
     /**
      * Search models.
@@ -69,23 +73,31 @@ public class ModelService {
      */
     @Transactional
     public StuModelHeader create(CreateModelRequest request) {
+        String userId = requireCurrentUserId();
         // Validation: Check if ID exists
         if (modelHeaderRepository.existsById(request.modelId())) {
             throw new IllegalArgumentException("Model ID already exists: " + request.modelId());
         }
 
+        LocalDateTime now = LocalDateTime.now();
         StuModelHeader header = StuModelHeader.builder()
                 .modelId(request.modelId())
                 .modelName(request.modelName())
                 .modelType(request.modelType())
                 .modelCategory(request.modelCategory())
                 .description(request.description())
+                .isHidden(request.isHidden())
                 .status("DRAFT") // Initial status
-                .tenantId("default") // TODO: Multi-tenant support
-                .version(1)
+                .createdAt(now)
+                .createdBy(userId)
+                .updatedAt(now)
+                .updatedBy(userId)
                 .build();
 
         stuModelService.saveHeader(header);
+        if (request.fields() != null && !request.fields().isEmpty()) {
+            stuModelService.updateDraft(header.getModelId(), header.getModelName(), header.getDescription(), request.fields());
+        }
         return header;
     }
 
@@ -238,9 +250,17 @@ public class ModelService {
     }
 
     public record CreateModelRequest(String modelId, String modelName, String modelType, String modelCategory,
-            String description) {
+            String description, Boolean isHidden, List<StuModel> fields) {
     }
 
     public record UpdateModelHeaderRequest(String modelName, String description, Boolean isHidden) {
+    }
+
+    private String requireCurrentUserId() {
+        String userId = executionContext.getCurrentUserId();
+        if (userId == null) {
+            throw new AccessDeniedException("Studio model saves require an authenticated user");
+        }
+        return userId;
     }
 }

@@ -1,7 +1,9 @@
 package jp.vemi.mirel.apps.studio.modeler.domain.service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -9,6 +11,7 @@ import jp.vemi.mirel.apps.studio.modeler.domain.entity.StuModel;
 import jp.vemi.mirel.apps.studio.modeler.domain.entity.StuModelHeader;
 import jp.vemi.mirel.apps.studio.modeler.domain.repository.StuModelHeaderRepository;
 import jp.vemi.mirel.apps.studio.modeler.domain.repository.StuModelRepository;
+import jp.vemi.mirel.foundation.context.ExecutionContext;
 import jp.vemi.mirel.foundation.feature.TenantContext;
 import lombok.RequiredArgsConstructor;
 
@@ -19,13 +22,14 @@ public class StuModelService {
 
     private final StuModelRepository schDicModelRepository;
     private final StuModelHeaderRepository schDicModelHeaderRepository;
+    private final ExecutionContext executionContext;
 
     public List<StuModel> findModels(String modelId) {
-        return schDicModelRepository.findByPk_ModelIdAndTenantId(modelId, TenantContext.getTenantId());
+        return schDicModelRepository.findByPk_ModelIdAndTenantId(modelId, currentTenantId());
     }
 
     public StuModelHeader findHeader(String modelId) {
-        return schDicModelHeaderRepository.findByModelIdAndTenantId(modelId, TenantContext.getTenantId()).orElse(null);
+        return schDicModelHeaderRepository.findByModelIdAndTenantId(modelId, currentTenantId()).orElse(null);
     }
 
     public void saveModel(List<StuModel> models) {
@@ -41,12 +45,13 @@ public class StuModelService {
     }
 
     public void saveHeader(StuModelHeader header) {
+        String tenantId = currentTenantId();
         if (header.getTenantId() == null) {
-            header.setTenantId(TenantContext.getTenantId());
+            header.setTenantId(tenantId);
         }
         // Ensure we are not overwriting another tenant's header
         if (schDicModelHeaderRepository.existsById(header.getModelId())) {
-            schDicModelHeaderRepository.findByModelIdAndTenantId(header.getModelId(), TenantContext.getTenantId())
+            schDicModelHeaderRepository.findByModelIdAndTenantId(header.getModelId(), tenantId)
                     .orElseThrow(() -> new SecurityException("Access denied to model header: " + header.getModelId()));
         }
         schDicModelHeaderRepository.save(header);
@@ -65,7 +70,7 @@ public class StuModelService {
     }
 
     public void updateDraft(String modelId, String name, String description, List<StuModel> fields) {
-        String tenantId = TenantContext.getTenantId();
+        String tenantId = currentTenantId();
         StuModelHeader model = schDicModelHeaderRepository.findByModelIdAndTenantId(modelId, tenantId)
                 .orElseThrow(() -> new java.util.NoSuchElementException("Model not found: " + modelId));
 
@@ -80,7 +85,11 @@ public class StuModelService {
         // Replace fields
         List<StuModel> existingFields = schDicModelRepository.findByPk_ModelIdAndTenantId(modelId, tenantId);
         schDicModelRepository.deleteAll(existingFields);
+        if (!existingFields.isEmpty()) {
+            schDicModelRepository.flush();
+        }
 
+        LocalDateTime now = LocalDateTime.now();
         fields.forEach(field -> {
             if (field.getPk() == null) {
                 field.setPk(new StuModel.PK());
@@ -90,12 +99,17 @@ public class StuModelService {
                 field.getPk().setFieldId(java.util.UUID.randomUUID().toString());
             }
             field.setTenantId(tenantId);
+            field.setVersion(null);
+            field.setCreatedAt(now);
+            field.setCreatedBy(model.getUpdatedBy());
+            field.setUpdatedAt(now);
+            field.setUpdatedBy(model.getUpdatedBy());
         });
         schDicModelRepository.saveAll(fields);
     }
 
     public List<StuModelHeader> findAll() {
-        return schDicModelHeaderRepository.findByTenantId(TenantContext.getTenantId());
+        return schDicModelHeaderRepository.findByTenantId(currentTenantId());
     }
 
     public void publish(String modelId) {
@@ -114,5 +128,17 @@ public class StuModelService {
         // Delete fields
         List<StuModel> fields = schDicModelRepository.findByPk_ModelIdAndTenantId(modelId, tenantId);
         schDicModelRepository.deleteAll(fields);
+    }
+
+    private String currentTenantId() {
+        String tenantId = TenantContext.getTenantId();
+        if (tenantId != null) {
+            return tenantId;
+        }
+        var user = executionContext.getCurrentUser();
+        if (user == null || user.getTenantId() == null) {
+            throw new AccessDeniedException("No active Studio tenant");
+        }
+        return user.getTenantId();
     }
 }

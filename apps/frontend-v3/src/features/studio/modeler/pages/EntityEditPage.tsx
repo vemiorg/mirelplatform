@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { modelerApi } from '../api/modelerApi';
 import type { SchDicModel } from '../types/modeler';
 import { StudioLayout } from '../../layouts';
@@ -11,6 +11,7 @@ import { useToast, cn, Button } from '@mirel/ui';
 
 export const EntityEditPage: React.FC = () => {
   const { toast } = useToast();
+  const navigate = useNavigate();
   const { entityId: paramEntityId } = useParams<{ entityId: string }>();
   // Use entityId from params. If 'new', treat as creation.
   const isNew = paramEntityId === 'new';
@@ -36,20 +37,12 @@ export const EntityEditPage: React.FC = () => {
   const loadModel = useCallback(async (id: string) => {
     try {
       const response = await modelerApi.listModel(id);
-      setFields(response.data.modelers);
-      
-      if (response.data.modelers.length > 0) {
-        // Infer basic info if available. 
-        // Note: listModel returns fields, not metadata directly in this API design apparently.
-        // We might need to handle metadata better in future.
-        const first = response.data.modelers[0];
-        if (first) {
-           // We assume all fields belong to same model, so pick first for metadata if provided
-           // Use defaults or infer? 
-           // In original code, it didn't set name/type from response? 
-           // Ah, existing code was partial. I'll stick to it.
-        }
-      }
+      const { header, modelers } = response.data;
+      setModelName(header.modelName ?? '');
+      setModelType(header.modelType === 'transaction' ? 'transaction' : 'master');
+      setIsHidden(header.isHidden ?? false);
+      setFields(modelers);
+      setSelectedFieldIndex(null);
     } catch (error) {
       console.error('Failed to load model:', error);
       toast({
@@ -108,13 +101,17 @@ export const EntityEditPage: React.FC = () => {
       return;
     }
     try {
-      await modelerApi.saveModel(modelId, modelName, isHidden, modelType, fields);
+      if (isNew) {
+        await modelerApi.createModel(modelId, modelName, isHidden, modelType, fields);
+      } else {
+        await modelerApi.updateModel(modelId, modelName, isHidden, fields);
+      }
       toast({
         title: "保存完了",
         description: "モデル定義を保存しました。",
         variant: "success",
       });
-      // Optionally navigate if it was new
+      if (isNew) navigate('/apps/studio/modeler/entities', { replace: true });
     } catch (error) {
       console.error('Failed to save model:', error);
       toast({
