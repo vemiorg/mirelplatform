@@ -74,3 +74,4 @@ echo "🎉 全サービスが正常に起動しました!"
 echo "   Frontend: http://localhost:5173/"
 echo "   Backend API: http://localhost:3000/mipla2"
 echo "サービスを停止するには: ./scripts/stop-services.sh"
+bash scripts/dev-ready.sh

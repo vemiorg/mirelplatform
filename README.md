@@ -134,6 +134,19 @@ SpringBootベースで構築されており、一般的なエンタープライ�
 ./scripts/startup-monitor.sh
 ```
 
+#### Codex Cloud 開発環境での起動
+
+`/workspace/.mirel-dev/cloud.yml` を備えた開発テンプレート専用です。依存関係と現在の版の `./gradlew :backend:bootJar` を準備し、現在の HTTP 5173 の URL を `PREVIEW_URL` に指定します。
+
+```bash
+bash scripts/cloud-dev-up.sh "$PREVIEW_URL"           # 初回・再作成
+bash scripts/cloud-dev-up.sh "$PREVIEW_URL" --report  # 稼働中に案内を再表示
+```
+
+Cloud 用の Compose 設定で、既存の開発用 Origin に `http://127.0.0.1:15173` を追加します。Preview が使えない場合は案内に沿って Mac の Codex CLI と SSH で転送し、[ログイン画面](http://127.0.0.1:15173/login) を開きます。環境を切り替えたら接続先 ID と鍵指紋を再確認します。
+
+新規 dev DB では `DatabaseInitializer` がサンプル CSV を読み込みます。「パスワードでログイン」で `admin` と[開発用テストの初期値](packages/e2e/tests/specs/studio_seeded_data.spec.ts)を使います。既定の `INSERT_ONLY` では既存行を上書きしません。DB ボリュームを削除すると利用者の変更は復元されません。
+
 #### 個別起動の場合
 
 **Backend (Spring Boot)**
