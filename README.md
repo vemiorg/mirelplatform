@@ -138,9 +138,13 @@ SpringBootベースで構築されており、一般的なエンタープライ�
 
 **Backend (Spring Boot)**
 
+[バックエンド起動スキル](.agents/skills/backend-startup/SKILL.md) に沿って、未起動の場合に実行します。
+
 ```bash
 SPRING_PROFILES_ACTIVE=dev SERVER_PORT=3000 ./gradlew :backend:bootRun
 ```
+
+別のターミナルで `node scripts/wait-for-backend.mjs` を実行すると、一括起動と同じ条件（HTTP 200 かつ Actuator の状態が `UP`）で最大 600 秒待機します。時間を延長するには `BACKEND_STARTUP_TIMEOUT_SECONDS=900 node scripts/wait-for-backend.mjs` を実行します。起動処理は継続するので、一括起動の再実行は不要です。
 
 **Frontend (Vite)**
 

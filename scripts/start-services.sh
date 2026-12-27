@@ -7,8 +7,8 @@ echo "🚀 mirelplatform サービス起動中..."
 echo "======================================"
 
 # プロジェクトルートに移動（scriptsフォルダから実行されることを想定）
-PROJECT_ROOT="$(dirname "$0")"/.. 
-cd "$PROJECT_ROOT"
+PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
+cd "$PROJECT_ROOT" || exit 1
 
 # ログディレクトリの作成
 mkdir -p logs
@@ -63,73 +63,14 @@ echo "$BACKEND_PID" > logs/backend.pid
 echo "$FRONTEND_PID" > logs/frontend.pid
 
 echo ""
-echo "✅ サービス起動完了!"
-echo "======================================"
-echo "🌐 アクセスURL:"
-echo "   Frontend: http://localhost:5173/"
-echo "   Backend API: http://localhost:3000"
-echo ""
-echo "📊 リアルタイムログ監視コマンド:"
+echo "起動状況を監視中..."
 echo "   Backend:  tail -f logs/backend.log"
 echo "   Frontend: tail -f logs/frontend.log"
-echo "   両方:     tail -f logs/*.log"
-echo ""
-echo "🛑 サービス停止コマンド:"
-echo "   ./stop-services.sh"
-echo ""
-echo "⏰ 起動完了まで約30-60秒お待ちください..."
-
-# 起動状況ファイルのクリーンアップ
 rm -f logs/.backend_ready logs/.frontend_ready
 
-# 起動状況を監視（フォアグラウンドで実行）
-echo ""
-echo "起動状況を監視中..."
-for i in {1..180}; do
-    sleep 1
-    echo -n "."
-    
-    # Backend起動チェック (アプリのコンテキストパス配下)
-    if curl -s http://localhost:3000/mipla2/actuator/health >/dev/null 2>&1; then
-        if [ ! -f "logs/.backend_ready" ]; then
-            echo ""
-            echo "✅ Backend起動完了 (http://localhost:3000/mipla2)"
-            touch logs/.backend_ready
-        fi
-    fi
-    
-    # Frontend 起動チェック
-    if curl -s http://localhost:5173/ >/dev/null 2>&1; then
-        if [ ! -f "logs/.frontend_ready" ]; then
-            echo ""
-            echo "✅ Frontend起動完了 (http://localhost:5173/)"
-            touch logs/.frontend_ready
-        fi
-    fi
-    
-    # 両方起動したら終了
-    if [ -f "logs/.backend_ready" ] && [ -f "logs/.frontend_ready" ]; then
-        echo ""
-        echo "🎉 全サービスが正常に起動しました!"
-        echo "======================================"
-        echo "🌐 アクセス可能:"
-        echo "   Frontend: http://localhost:5173/"
-        echo "   Backend API: http://localhost:3000/mipla2"
-        echo ""
-        echo "📊 ログ監視:"
-        echo "   tail -f logs/backend.log"
-        echo "   tail -f logs/frontend.log"
-        echo ""
-        echo "このターミナルは閉じても問題ありません。"
-        echo "サービスを停止するには: ./scripts/stop-services.sh"
-        exit 0
-    fi
-done
-
-# タイムアウトした場合
-echo ""
-echo "⚠️  起動監視がタイムアウトしました（180秒）"
-echo "サービスは継続実行中です。ログを確認してください:"
-echo "   tail -f logs/backend.log"
-echo "   tail -f logs/frontend.log"
-exit 1
+node scripts/wait-for-backend.mjs --frontend || exit $?
+touch logs/.backend_ready logs/.frontend_ready
+echo "🎉 全サービスが正常に起動しました!"
+echo "   Frontend: http://localhost:5173/"
+echo "   Backend API: http://localhost:3000/mipla2"
+echo "サービスを停止するには: ./scripts/stop-services.sh"
