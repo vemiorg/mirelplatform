@@ -12,43 +12,10 @@ echo "=========================================="
 echo "📅 $(date)"
 echo ""
 
-# 起動状況チェック関数
-check_service() {
-    local service_name=$1
-    local port=$2
-    local process_pattern=$3
-    
-    echo "🔍 ${service_name} (Port: ${port}) をチェック中..."
-    
-    # プロセス確認
-    if pgrep -f "${process_pattern}" > /dev/null; then
-        echo "✅ プロセス: 実行中"
-    else
-        echo "❌ プロセス: 停止中"
-    fi
-    
-    # ポート確認
-    if netstat -tuln 2>/dev/null | grep ":${port}" > /dev/null; then
-        echo "✅ ポート ${port}: リスニング中"
-    else
-        echo "❌ ポート ${port}: 停止中"
-    fi
-    
-    # HTTP確認（可能な場合）
-    if curl -s -o /dev/null -w "%{http_code}" "http://localhost:${port}" | grep -q "200\|302\|404"; then
-        echo "✅ HTTP: 応答あり"
-    else
-        echo "❌ HTTP: 応答なし"
-    fi
-    
-    echo ""
-}
-
-# Backend チェック
-check_service "Backend (Spring Boot)" "3000" "bootRun"
-
-# Frontend チェック
-check_service "Frontend v3 (Vite)" "5173" "vite"
+# コンテナや JAR 起動時も、クライアントが利用する HTTP 経由で判定する。
+node scripts/wait-for-backend.mjs --check --frontend
+status=$?
+echo ""
 
 # ログファイル確認
 echo "📄 ログファイル状況:"
@@ -75,8 +42,9 @@ echo "   ProMarker (v3 UI 予定地): http://localhost:5173/"
 echo "   Backend API: http://localhost:3000/mipla2"
 echo ""
 
-# 再起動コマンド表示
-echo "🔧 手動起動コマンド:"
-echo "   Backend:  SPRING_PROFILES_ACTIVE=dev SERVER_PORT=3000 ./gradlew :backend:bootRun > logs/backend.log 2>&1 &"
-echo "   Frontend: pnpm --filter frontend-v3 dev > logs/frontend.log 2>&1 &  # または: (cd apps/frontend-v3 && npm run dev)"
+if [ "$status" -ne 0 ]; then
+    echo "起動中の場合は再起動せず、次のコマンドで待機してください。"
+    echo "   node scripts/wait-for-backend.mjs --frontend"
+fi
 echo "=========================================="
+exit "$status"

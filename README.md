@@ -134,13 +134,30 @@ SpringBootベースで構築されており、一般的なエンタープライ�
 ./scripts/startup-monitor.sh
 ```
 
+#### Codex Cloud 開発環境での起動
+
+`/workspace/.mirel-dev/cloud.yml` を備えた開発テンプレート専用です。依存関係と現在の版の `./gradlew :backend:bootJar` を準備し、現在の HTTP 5173 の URL を `PREVIEW_URL` に指定します。
+
+```bash
+bash scripts/cloud-dev-up.sh "$PREVIEW_URL"           # 初回・再作成
+bash scripts/cloud-dev-up.sh "$PREVIEW_URL" --report  # 稼働中に案内を再表示
+```
+
+Cloud 用の Compose 設定で、既存の開発用 Origin に `http://127.0.0.1:15173` を追加します。Preview が使えない場合は案内に沿って Mac の Codex CLI と SSH で転送し、[ログイン画面](http://127.0.0.1:15173/login) を開きます。環境を切り替えたら接続先 ID と鍵指紋を再確認します。
+
+新規 dev DB では `DatabaseInitializer` がサンプル CSV を読み込みます。「パスワードでログイン」で `admin` と[開発用テストの初期値](packages/e2e/tests/specs/studio_seeded_data.spec.ts)を使います。既定の `INSERT_ONLY` では既存行を上書きしません。DB ボリュームを削除すると利用者の変更は復元されません。
+
 #### 個別起動の場合
 
 **Backend (Spring Boot)**
 
+[バックエンド起動スキル](.agents/skills/backend-startup/SKILL.md) に沿って、未起動の場合に実行します。
+
 ```bash
 SPRING_PROFILES_ACTIVE=dev SERVER_PORT=3000 ./gradlew :backend:bootRun
 ```
+
+別のターミナルで `node scripts/wait-for-backend.mjs` を実行すると、一括起動と同じ条件（HTTP 200 かつ Actuator の状態が `UP`）で最大 600 秒待機します。時間を延長するには `BACKEND_STARTUP_TIMEOUT_SECONDS=900 node scripts/wait-for-backend.mjs` を実行します。起動処理は継続するので、一括起動の再実行は不要です。
 
 **Frontend (Vite)**
 

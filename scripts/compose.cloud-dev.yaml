@@ -1,0 +1,8 @@
+# Overlay for the Codex Cloud dev API only. Keep the supplied preview origins.
+services:
+  api:
+    environment:
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:?missing origins},http://127.0.0.1:15173"
+      # This runtime uses the mock provider without external AI credentials.
+      SPRING_AI_MODEL_DECISION: none
+      SPRING_AI_MODEL_CHAT: none

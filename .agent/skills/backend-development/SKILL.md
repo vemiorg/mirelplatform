@@ -7,6 +7,8 @@ description: mirelplatform バックエンド拡張のためのJavaコードパ�
 
 mirelplatform (Spring Boot 3.3 + Java 21) にカスタム機能を追加する際のパターン集。
 
+開発サーバーの起動・待機には [backend-startup](../../../.agents/skills/backend-startup/SKILL.md) を参照する。
+
 ## レイヤードアーキテクチャ
 
 ```
