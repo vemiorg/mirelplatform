@@ -7,14 +7,12 @@ import jp.vemi.mirel.foundation.service.EmailService;
 import jp.vemi.mirel.foundation.service.EmailTemplateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import jp.vemi.framework.util.SanitizeUtil;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
-import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import java.util.Map;
 
@@ -47,10 +45,9 @@ public class SmtpEmailServiceImpl implements EmailService {
             message.setText(body);
 
             mailSender.send(message);
-            log.info("プレーンテキストメール送信成功: to={}, subject={}", SanitizeUtil.forLog(to), SanitizeUtil.forLog(subject));
+            log.info("プレーンテキストメール送信成功");
         } catch (Exception e) {
-            log.error("プレーンテキストメール送信失敗: to={}, error={}", SanitizeUtil.forLog(to), SanitizeUtil.forLog(e.getMessage()),
-                    e);
+            log.warn("プレーンテキストメール送信失敗");
             // システムエラーの詳細は隠蔽し、一般的なメッセージのみスロー
             throw new RuntimeException("メール送信に失敗しました");
         }
@@ -68,9 +65,9 @@ public class SmtpEmailServiceImpl implements EmailService {
             helper.setText(htmlBody, true);
 
             mailSender.send(message);
-            log.info("HTMLメール送信成功: to={}, subject={}", SanitizeUtil.forLog(to), SanitizeUtil.forLog(subject));
-        } catch (MessagingException e) {
-            log.error("HTMLメール送信失敗: to={}, error={}", SanitizeUtil.forLog(to), SanitizeUtil.forLog(e.getMessage()), e);
+            log.info("HTMLメール送信成功");
+        } catch (Exception e) {
+            log.warn("HTMLメール送信失敗");
             // システムエラーの詳細は隠蔽し、一般的なメッセージのみスロー
             throw new RuntimeException("メール送信に失敗しました");
         }

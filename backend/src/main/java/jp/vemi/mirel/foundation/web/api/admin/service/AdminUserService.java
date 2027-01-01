@@ -277,9 +277,9 @@ public class AdminUserService {
         try {
             String setupToken = otpService.createAccountSetupToken(systemUser.getId(), systemUser.getEmail());
             sendAccountSetupEmail(user, setupToken);
-            logger.info("Account setup email sent: email={}", SanitizeUtil.forLog(user.getEmail()));
+            logger.info("Account setup email accepted");
         } catch (Exception e) {
-            logger.error("Failed to send account setup email: email={}", SanitizeUtil.forLog(user.getEmail()), e);
+            logger.warn("Account setup email not accepted");
             // メール送信失敗してもユーザー作成は成功とする
         }
 

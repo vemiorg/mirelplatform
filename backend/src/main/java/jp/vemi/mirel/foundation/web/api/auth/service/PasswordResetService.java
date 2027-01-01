@@ -85,8 +85,7 @@ public class PasswordResetService {
 
         passwordResetTokenRepository.save(resetToken);
 
-        log.info("Password reset requested for user: {} (SystemUser ID: {})", SanitizeUtil.forLog(email),
-                systemUser.getId());
+        log.info("Password reset requested");
 
         // Send password reset email
         sendPasswordResetEmail(email, plainToken);
@@ -225,9 +224,9 @@ public class PasswordResetService {
                     "password-reset-link",
                     variables);
 
-            log.info("Password reset email sent to: {}", SanitizeUtil.forLog(email));
+            log.info("Password reset email accepted");
         } catch (Exception e) {
-            log.error("Failed to send password reset email to: {}", SanitizeUtil.forLog(email), e);
+            log.warn("Password reset email not accepted");
             // メール送信失敗はトークン生成を無効化しない
             // ユーザーはトークンを直接利用できる可能性がある
         }
