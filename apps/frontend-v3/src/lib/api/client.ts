@@ -1,5 +1,6 @@
 import axios, { AxiosError, type AxiosResponse } from 'axios';
 import type { ApiResponse } from './types';
+import { ensureCsrfCookie } from './csrf';
 
 /**
  * Axios client configuration for ProMarker API
@@ -45,6 +46,7 @@ async function handleLogout() {
  */
 apiClient.interceptors.request.use(
   async (config) => {
+    await ensureCsrfCookie(config.method, config.url, config.baseURL);
     // Dynamically import authStore to get JWT token
     const { useAuthStore } = await import('@/stores/authStore');
     const tokens = useAuthStore.getState().tokens;

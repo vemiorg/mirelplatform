@@ -57,9 +57,29 @@ public class JwtAuthenticationTest {
     @Test
     public void csrfTokenShouldBeGenerated() throws Exception {
         // CSRFトークンがCookieとして発行されることを確認
-        mockMvc.perform(get("/auth/health"))
+        var result = mockMvc.perform(get("/mipla2/auth/health").contextPath("/mipla2"))
                 .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("X-Mirel-CSRF-Required", "true"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie()
-                        .exists("XSRF-TOKEN"));
+                        .path("XSRF-TOKEN", "/"))
+                .andReturn();
+        var csrfCookie = result.getResponse().getCookie("XSRF-TOKEN");
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/mipla2/auth/otp/request").contextPath("/mipla2")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .cookie(csrfCookie).header("X-XSRF-TOKEN", csrfCookie.getValue())
+                .content("{\"model\":null}"))
+                .andExpect(status().isBadRequest()); // reaches validation; no OTP is issued
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/mipla2/auth/otp/request").contextPath("/mipla2")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .cookie(csrfCookie).content("{\"model\":null}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/mipla2/auth/otp/request").contextPath("/mipla2")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .header("X-XSRF-TOKEN", csrfCookie.getValue()).content("{\"model\":null}"))
+                .andExpect(status().isForbidden());
     }
 }

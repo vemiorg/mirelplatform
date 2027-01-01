@@ -17,6 +17,9 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -155,6 +158,9 @@ public class WebSecurityConfig {
             if (!securityProperties.isCsrfEnabled()) {
                 csrf.disable();
             } else {
+                // The public SPA and Pages proxy use /login and /mapi, not the servlet context /mipla2.
+                CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+                repository.setCookiePath("/");
                 csrf.ignoringRequestMatchers(
                         "/auth/login",
                         "/auth/password-reset-request",
@@ -164,7 +170,7 @@ public class WebSecurityConfig {
                         "/api/bootstrap/**", // Bootstrap API（初期セットアップ用）
                         "/login/oauth2/code/**", // OAuth2コールバックをCSRF除外
                         "/oauth2/**") // OAuth2認証エンドポイントをCSRF除外
-                        .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRepository(repository)
                         .csrfTokenRequestHandler(
                                 new org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler());
 
@@ -190,6 +196,11 @@ public class WebSecurityConfig {
             if (csrfToken != null) {
                 // Render the token value to a cookie by causing the deferred token to be loaded
                 csrfToken.getToken();
+                // Tell the SPA when an enabled CSRF policy requires a visible seed cookie.
+                if ("GET".equals(request.getMethod()) &&
+                        (request.getContextPath() + "/auth/health").equals(request.getRequestURI())) {
+                    response.setHeader("X-Mirel-CSRF-Required", "true");
+                }
             }
             filterChain.doFilter(request, response);
         }
@@ -213,6 +224,10 @@ public class WebSecurityConfig {
     private void configureAuthorization(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(authz -> {
             // 認証不要なAPIエンドポイント
+            // Preserve the original error status; direct requests to /error remain protected.
+            authz.requestMatchers(new AndRequestMatcher(
+                    new DispatcherTypeRequestMatcher(jakarta.servlet.DispatcherType.ERROR),
+                    PathPatternRequestMatcher.withDefaults().matcher("/error"))).permitAll();
             authz.requestMatchers(
                     "/auth/login",
                     "/auth/signup",
