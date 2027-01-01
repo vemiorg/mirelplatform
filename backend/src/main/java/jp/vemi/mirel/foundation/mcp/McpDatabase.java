@@ -12,15 +12,19 @@ final class McpDatabase implements AutoCloseable {
     final TransactionTemplate tx;
 
     McpDatabase(String url, String user, String password) {
+        this(url, user, password, McpPoolSettings.defaults());
+    }
+
+    McpDatabase(String url, String user, String password, McpPoolSettings settings) {
         if (!url.startsWith("jdbc:postgresql://") || user.isBlank() || password.isBlank())
             throw new IllegalArgumentException("Dedicated MCP PostgreSQL credentials required");
         pool.setJdbcUrl(url);
         pool.setUsername(user);
         pool.setPassword(password);
         pool.setSchema("mirel_mcp");
-        pool.setMaximumPoolSize(4);
-        pool.setMinimumIdle(0);
-        pool.setConnectionTimeout(5000);
+        pool.setMaximumPoolSize(settings.maximumPoolSize());
+        pool.setMinimumIdle(settings.minimumIdle());
+        pool.setConnectionTimeout(settings.connectionTimeoutMs());
         db = new JdbcTemplate(pool);
         tx = new TransactionTemplate(new JdbcTransactionManager(pool));
         try {
