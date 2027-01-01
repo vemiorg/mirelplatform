@@ -46,7 +46,8 @@ class McpConfiguration {
 
     @Bean McpDatabase mcpDatabase(Environment env) {
         return new McpDatabase(env.getRequiredProperty("mirel.mcp.db.url"),
-            env.getRequiredProperty("mirel.mcp.db.user"), env.getRequiredProperty("mirel.mcp.db.password"));
+            env.getRequiredProperty("mirel.mcp.db.user"), env.getRequiredProperty("mirel.mcp.db.password"),
+            McpPoolSettings.from(env));
     }
 
     @Bean RegisteredClientRepository mcpClients(McpDatabase store, Environment env) {
