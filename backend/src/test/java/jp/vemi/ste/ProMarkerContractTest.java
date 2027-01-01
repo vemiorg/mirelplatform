@@ -103,6 +103,51 @@ class ProMarkerContractTest {
         assertEquals(1,out.size(),out.keySet().toString());
         assertTrue(out.values().iterator().next().contains(prefix+" Alice"));
     }
+    @Test void catalogSampleCanBeSelectedWhenRestoredDatabaseStencilMasterIsEmpty() throws Exception {
+        var catalog = new jp.vemi.mirel.apps.mste.domain.service.StencilEditorServiceImp();
+        ReflectionTestUtils.setField(catalog, "storageService", mock(jp.vemi.framework.storage.StorageService.class));
+        var list = catalog.listStencils(null);
+        assertTrue(list.getErrors() == null || list.getErrors().isEmpty());
+        @SuppressWarnings("unchecked")
+        var stencils = (List<Map<String,Object>>) list.getData().get("stencils");
+        var hello = stencils.stream().filter(s -> "/samples/hello-world".equals(s.get("id"))).findFirst().orElseThrow();
+        assertEquals("250913A", hello.get("latestSerial"));
+        var suggest = new jp.vemi.mirel.apps.mste.domain.service.SuggestServiceImp();
+        ReflectionTestUtils.setField(suggest, "stencilCatalog", catalog);
+        ReflectionTestUtils.setField(suggest, "resourcePatternResolver", new PathMatchingResourcePatternResolver());
+        var input = jp.vemi.mirel.apps.mste.domain.dto.SuggestParameter.builder()
+            .stencilCategory((String)hello.get("categoryId")).stencilCd((String)hello.get("id"))
+            .serialNo((String)hello.get("latestSerial")).selectFirstIfWildcard(false).build();
+        var response = suggest.invoke(ApiRequest.<jp.vemi.mirel.apps.mste.domain.dto.SuggestParameter>builder().model(input).build());
+        assertTrue(response.getErrors() == null || response.getErrors().isEmpty(), String.valueOf(response.getErrors()));
+        Object data = response.getData();
+        var model = (jp.vemi.mirel.apps.mste.domain.dto.SuggestResult)ReflectionTestUtils.getField(data, "model");
+        assertEquals(hello.get("id"), model.fltStrStencilCd.selected);
+        assertEquals(hello.get("latestSerial"), model.fltStrSerialNo.selected);
+        assertNotNull(model.stencil);
+        assertFalse(model.params.childs.isEmpty());
+
+        // Other deployed samples must use their own catalog category and exact revision.
+        for (var expected : Map.of("/samples/python-boundary", "261218A",
+                "/samples/springboot/spring-boot-service", "250101A").entrySet()) {
+            var sample = stencils.stream().filter(s -> expected.getKey().equals(s.get("id"))).findFirst().orElseThrow();
+            assertEquals(expected.getValue(), sample.get("latestSerial"));
+            var moreInput = jp.vemi.mirel.apps.mste.domain.dto.SuggestParameter.builder()
+                .stencilCategory((String)sample.get("categoryId")).stencilCd(expected.getKey())
+                .serialNo(expected.getValue()).selectFirstIfWildcard(false).build();
+            var more = suggest.invoke(ApiRequest.<jp.vemi.mirel.apps.mste.domain.dto.SuggestParameter>builder().model(moreInput).build());
+            assertTrue(more.getErrors() == null || more.getErrors().isEmpty(), String.valueOf(more.getErrors()));
+            var moreModel = (jp.vemi.mirel.apps.mste.domain.dto.SuggestResult)ReflectionTestUtils.getField(more.getData(), "model");
+            assertEquals(expected.getKey(), moreModel.fltStrStencilCd.selected);
+            assertEquals(expected.getValue(), moreModel.fltStrSerialNo.selected);
+            assertNotNull(moreModel.stencil);
+        }
+        var badInput = jp.vemi.mirel.apps.mste.domain.dto.SuggestParameter.builder()
+            .stencilCategory((String)hello.get("categoryId")).stencilCd((String)hello.get("id"))
+            .serialNo("990101Z").selectFirstIfWildcard(false).build();
+        var bad = suggest.invoke(ApiRequest.<jp.vemi.mirel.apps.mste.domain.dto.SuggestParameter>builder().model(badInput).build());
+        assertFalse(bad.getErrors().isEmpty(), "An unavailable explicit revision must never silently fall back");
+    }
     @Test void japanese() throws Exception { greeting("ja","こんにちは"); }
     @Test void english() throws Exception { greeting("en","Hello"); }
     @Test void requiredIdentity() {

@@ -17,14 +17,12 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
-import jp.vemi.mirel.apps.mste.domain.dao.entity.MsteStencil;
 
-import java.util.Arrays;
-import java.util.Collections;
+import java.util.Map;
+
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyString;
 
 @SpringBootTest(classes = jp.vemi.mirel.MiplaApplication.class)
 @ActiveProfiles("e2e")
@@ -47,30 +45,16 @@ public class SuggestServiceImpTest {
     @MockitoBean
     ResourcePatternResolver resolver; // engine内部呼び出しの null 回避
 
-    private MsteStencil make(String cd, String name, String kind) {
-        MsteStencil s = new MsteStencil();
-        s.stencilCd = cd;
-        s.stencilName = name;
-        s.itemKind = kind; // 0:category,1:item
-        return s;
-    }
+    @MockitoBean
+    StencilEditorService catalog;
 
     @BeforeEach
     void setup() {
-        // デフォルト: categories + items for /samples
-        List<MsteStencil> all = Arrays.asList(
-                make("/samples", "Sample Stencils", "0"),
-                make("/samples/hello-world", "Hello World Generator", "1"));
-        Mockito.when(repository.findAll()).thenReturn(all);
-        Mockito.when(repository.findByStencilCd(anyString(), anyString()))
-                .thenAnswer(inv -> {
-                    String cd = inv.getArgument(0);
-                    String kind = inv.getArgument(1);
-                    if ("/samples".equals(cd) && "1".equals(kind)) {
-                        return Collections.singletonList(make("/samples/hello-world", "Hello World Generator", "1"));
-                    }
-                    return Collections.emptyList();
-                });
+        Mockito.when(catalog.listStencils(null)).thenReturn(ApiResponse.<Map<String, Object>>builder()
+                .data(Map.of("categories", List.of(Map.of("id", "/samples", "name", "Sample Stencils")),
+                        "stencils", List.of(Map.of("id", "/samples/hello-world", "name", "Hello World Generator",
+                                "categoryId", "/samples"))))
+                .build());
     }
 
     private ApiResponse<SuggestResult> invoke(SuggestParameter p) {
@@ -138,8 +122,7 @@ public class SuggestServiceImpTest {
         // ModelWrapper(data.model) の取り出し (unsafe cast 前提)
         Object data = resp.getData();
         try {
-            java.lang.reflect.Field f = data.getClass().getField("model");
-            return (SuggestResult) f.get(data);
+            return (SuggestResult) org.springframework.test.util.ReflectionTestUtils.getField(data, "model");
         } catch (Exception e) {
             fail("ModelWrapper unwrap failed: " + e.getMessage());
             return null;

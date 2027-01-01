@@ -20,15 +20,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import jp.vemi.framework.util.SanitizeUtil;
 
-import jp.vemi.mirel.apps.mste.domain.dao.entity.MsteStencil;
-import jp.vemi.mirel.apps.mste.domain.dao.repository.MsteStencilRepository;
+
 import jp.vemi.mirel.apps.mste.domain.dto.SuggestParameter;
 import jp.vemi.mirel.apps.mste.domain.dto.SuggestResult;
 import jp.vemi.mirel.foundation.web.api.dto.ApiRequest;
@@ -51,21 +49,13 @@ public class SuggestServiceImp implements SuggestService {
 
     private static final Logger logger = LoggerFactory.getLogger(SuggestServiceImp.class);
 
-    /** {@link MsteStencilRepository} */
+    /** Same read-only storage catalog as the stencil browser. */
     @Autowired
-    protected MsteStencilRepository stencilRepository;
+    protected StencilEditorService stencilCatalog;
 
     /** Spring標準のリソース検索機能 */
     @Autowired
     protected ResourcePatternResolver resourcePatternResolver;
-
-    /**
-     * Const
-     */
-    protected static class Const {
-        final static String STENCIL_ITEM_KIND_CATEGORY = "0";
-        final static String STENCIL_ITEM_KIND_ITEM = "1";
-    }
 
     /** {@inheritDoc} */
     @Override
@@ -83,8 +73,20 @@ public class SuggestServiceImp implements SuggestService {
 
         SuggestParameter p = parameter.getModel();
 
+        // Discover once per request from the same source as the editor/explorer.
+        // The legacy database master can be empty after restore or disabled startup reload.
+        var catalogResponse = stencilCatalog.listStencils(null);
+        if (catalogResponse.getData() == null ||
+                (catalogResponse.getErrors() != null && !catalogResponse.getErrors().isEmpty())) {
+            var failure = wrap(resultModel);
+            failure.addError("ステンシル一覧を取得できません");
+            return failure;
+        }
+        Map<String, Object> catalog = catalogResponse.getData();
+
         // 1) Category list
-        resultModel.fltStrStencilCategory = getStencils(Const.STENCIL_ITEM_KIND_CATEGORY, p.stencilCategory);
+        resultModel.fltStrStencilCategory = new ValueTextItems(catalogItems(catalog, "categories", null),
+                p.stencilCategory);
 
         logger.debug("[SUGGEST] Category: selected={}, items={}",
                 SanitizeUtil.forLog(resultModel.fltStrStencilCategory.selected),
@@ -103,9 +105,8 @@ public class SuggestServiceImp implements SuggestService {
         }
 
         // 2) Stencil list (depends on category)
-        List<MsteStencil> stencils = stencilRepository.findByStencilCd(resultModel.fltStrStencilCategory.selected,
-                Const.STENCIL_ITEM_KIND_ITEM);
-        resultModel.fltStrStencilCd = new ValueTextItems(convertStencilToValueTexts(stencils), p.stencilCd);
+        resultModel.fltStrStencilCd = new ValueTextItems(
+                catalogItems(catalog, "stencils", resultModel.fltStrStencilCategory.selected), p.stencilCd);
 
         logger.debug("[SUGGEST] Stencil: selected={}, items={}",
                 SanitizeUtil.forLog(resultModel.fltStrStencilCd.selected),
@@ -507,48 +508,17 @@ public class SuggestServiceImp implements SuggestService {
         return java.util.Objects.toString(map.get(key), null);
     }
 
-    /**
-     * 
-     */
-    protected ValueTextItems getStencils(String kind, String selected) {
-
-        Assert.notNull(kind, "kind must not be null");
-
-        List<MsteStencil> stencils = new ArrayList<>(stencilRepository.findAll());
-        /*
-         * 0：ステンシル分類, 1：ステンシル
-         */
-        stencils.removeIf(item -> {
-            return false == kind.equals(item.itemKind);
-        });
-
-        return new ValueTextItems(convertStencilToValueTexts(stencils), selected);
-    }
-
-    /**
-     * convertStencilToValueTexts.<br/>
-     * 
-     * @param stencils
-     * @return
-     */
-    protected static List<ValueText> convertStencilToValueTexts(List<MsteStencil> stencils) {
-
-        List<ValueText> valueTexts = new ArrayList<>();
-
-        if (null == stencils) {
-            return valueTexts;
+    /** Project category and stencil choices from the shared catalog contract. */
+    private static List<ValueText> catalogItems(Map<String, Object> catalog, String key, String category) {
+        if (!(catalog.get(key) instanceof List<?> rows)) return List.of();
+        List<ValueText> values = new ArrayList<>();
+        for (Object row : rows) {
+            if (!(row instanceof Map<?, ?> item) || !(item.get("id") instanceof String id) || id.isBlank())
+                continue;
+            if (category != null && !category.equals(item.get("categoryId"))) continue;
+            String name = item.get("name") instanceof String label && !label.isBlank() ? label : id;
+            values.add(new ValueText(id, name));
         }
-
-        valueTexts = Lists.transform(stencils, new Function<MsteStencil, ValueText>() {
-            /**
-             * {@inheritDoc}
-             */
-            @Override
-            public ValueText apply(MsteStencil input) {
-                return new ValueText(input.stencilCd, input.stencilName);
-            }
-        });
-
-        return valueTexts;
+        return values;
     }
 }
