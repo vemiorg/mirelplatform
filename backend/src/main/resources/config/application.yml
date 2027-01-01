@@ -208,6 +208,10 @@ email:
       email:
         from: ${SMTP_FROM_ADDRESS:no-reply@localhost}
         from-name: mirelplatform
+  cloudflare:
+    account-id: ${CLOUDFLARE_EMAIL_ACCOUNT_ID:}
+    api-token: ${CLOUDFLARE_EMAIL_API_TOKEN:}
+    from: ${EMAIL_FROM_ADDRESS:}
 
 # アプリケーション設定
 app:

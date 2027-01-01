@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * メール送信サービスインターフェース.
- * 開発環境SMTP・本番Azure Communication Servicesの抽象化
+ * 開発環境SMTP・本番Cloudflare Email Sendingの抽象化
  */
 public interface EmailService {
     

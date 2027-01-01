@@ -35,8 +35,9 @@ public class EmailTemplateService {
             Template template = freemarkerConfig.getTemplate("email/" + templateName + ".ftl");
             return FreeMarkerTemplateUtils.processTemplateIntoString(template, variables);
         } catch (Exception e) {
-            log.error("テンプレート処理失敗: template={}, error={}", templateName, e.getMessage(), e);
-            throw new RuntimeException("メールテンプレート処理エラー: " + templateName, e);
+            // Rendering errors can include template variables (OTP, magic links, identity).
+            log.error("メールテンプレート処理失敗");
+            throw new RuntimeException("メールテンプレート処理エラー");
         }
     }
 }

@@ -175,8 +175,7 @@ public class OtpService {
         // メトリクス: リクエスト成功
         otpRequestSuccessCounter.increment();
 
-        log.info("OTPリクエスト成功: email={}, purpose={}, requestId={}", SanitizeUtil.forLog(email),
-                SanitizeUtil.forLog(purpose), SanitizeUtil.forLog(requestId));
+        log.info("OTPリクエスト成功: purpose={}, requestId={}", SanitizeUtil.forLog(purpose), SanitizeUtil.forLog(requestId));
         return requestId;
     }
 
@@ -215,8 +214,7 @@ public class OtpService {
         SystemUser systemUser = null;
 
         if ("EMAIL_VERIFICATION".equals(purpose)) {
-            log.info("OTP検証開始 (サインアップ): email={}, purpose={}", SanitizeUtil.forLog(email),
-                    SanitizeUtil.forLog(purpose));
+            log.info("OTP検証開始 (サインアップ): purpose={}", SanitizeUtil.forLog(purpose));
 
             // emailベースでOTPトークン取得（サインアップ用）
             token = otpTokenRepository
@@ -228,8 +226,7 @@ public class OtpService {
             systemUser = systemUserRepository.findByEmail(email)
                     .orElseThrow(() -> new RuntimeException("ユーザーが見つかりません"));
 
-            log.info("OTP検証開始: email={}, purpose={}, systemUserId={}", SanitizeUtil.forLog(email),
-                    SanitizeUtil.forLog(purpose), systemUser.getId());
+            log.info("OTP検証開始: purpose={}", SanitizeUtil.forLog(purpose));
 
             // SystemUser IDベースでOTPトークン取得
             token = otpTokenRepository
@@ -242,15 +239,13 @@ public class OtpService {
 
         if (token == null) {
             otpVerifyFailedCounter.increment();
-            log.warn("OTP検証失敗: トークンが見つからないか期限切れ - email={}, purpose={}, systemUserId={}",
-                    SanitizeUtil.forLog(email), SanitizeUtil.forLog(purpose), systemUserId);
+            log.warn("OTP検証失敗: トークンが見つからないか期限切れ - purpose={}", SanitizeUtil.forLog(purpose));
             logAudit(requestId, systemUserId, email, purpose, "VERIFY", false,
                     "トークンが見つからないか期限切れ", ipAddress, userAgent, null);
             return false;
         }
 
-        log.info("OTPトークン発見: tokenId={}, expiresAt={}, attemptCount={}/{}",
-                token.getId(), token.getExpiresAt(), token.getAttemptCount(), token.getMaxAttempts());
+        log.info("OTPトークン発見: attemptCount={}/{}", token.getAttemptCount(), token.getMaxAttempts());
 
         // 試行回数チェック
         if (token.getAttemptCount() >= token.getMaxAttempts()) {
@@ -264,15 +259,10 @@ public class OtpService {
         String otpHash = hashOtp(otpCode);
         token.incrementAttemptCount();
 
-        log.info("OTPコード検証: 入力={}, 入力Hash={}, 保存Hash={}",
-                SanitizeUtil.forLog(otpCode), otpHash.substring(0, 16) + "...",
-                token.getOtpHash().substring(0, 16) + "...");
-
         if (!token.getOtpHash().equals(otpHash)) {
             otpTokenRepository.save(token);
             otpVerifyFailedCounter.increment();
-            log.warn("OTP検証失敗: コード不一致 - email={}, attemptCount={}", SanitizeUtil.forLog(email),
-                    token.getAttemptCount());
+            log.warn("OTP検証失敗: コード不一致 - attemptCount={}", token.getAttemptCount());
             logAudit(requestId, systemUserId, email, purpose, "VERIFY", false,
                     "OTPコード不一致", ipAddress, userAgent, null);
             return false;
@@ -294,7 +284,7 @@ public class OtpService {
         // メトリクス: 検証成功
         otpVerifySuccessCounter.increment();
 
-        log.info("OTP検証成功: email={}, purpose={}", SanitizeUtil.forLog(email), SanitizeUtil.forLog(purpose));
+        log.info("OTP検証成功: purpose={}", SanitizeUtil.forLog(purpose));
         return true;
     }
 
@@ -313,7 +303,7 @@ public class OtpService {
      */
     @Transactional
     public String resendOtp(String email, String purpose, String ipAddress, String userAgent) {
-        log.info("OTP再送信リクエスト: email={}, purpose={}", SanitizeUtil.forLog(email), SanitizeUtil.forLog(purpose));
+        log.info("OTP再送信リクエスト: purpose={}", SanitizeUtil.forLog(purpose));
         return requestOtp(email, purpose, ipAddress, userAgent);
     }
 
@@ -561,7 +551,7 @@ public class OtpService {
      */
     @Transactional
     public String createAccountSetupToken(UUID systemUserId, String email) {
-        log.info("Creating account setup token: systemUserId={}, email={}", systemUserId, SanitizeUtil.forLog(email));
+        log.info("Creating account setup token");
 
         // 既存の未検証ACCOUNT_SETUPトークンを無効化
         otpTokenRepository.findBySystemUserIdAndPurposeAndIsVerifiedFalse(systemUserId, "ACCOUNT_SETUP")
@@ -587,8 +577,7 @@ public class OtpService {
 
         otpTokenRepository.save(token);
 
-        log.info("Account setup token created: tokenId={}, expiresAt={}",
-                token.getId(), token.getExpiresAt());
+        log.info("Account setup token created");
 
         return magicLinkToken;
     }

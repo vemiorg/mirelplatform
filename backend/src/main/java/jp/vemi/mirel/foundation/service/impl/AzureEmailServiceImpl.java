@@ -11,7 +11,6 @@ import com.azure.communication.email.models.EmailSendResult;
 import com.azure.core.util.polling.SyncPoller;
 import jp.vemi.mirel.foundation.service.EmailService;
 import jp.vemi.mirel.foundation.service.EmailTemplateService;
-import jp.vemi.framework.util.SanitizeUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -41,7 +40,7 @@ public class AzureEmailServiceImpl implements EmailService {
                 .buildClient();
         this.senderAddress = senderAddress;
         this.templateService = templateService;
-        log.info("Azure Email Service初期化完了: sender={}", senderAddress);
+        log.info("Azure Email Service初期化完了");
     }
 
     @Override
@@ -60,12 +59,11 @@ public class AzureEmailServiceImpl implements EmailService {
                     .setBodyPlainText(body);
 
             SyncPoller<EmailSendResult, EmailSendResult> poller = emailClient.beginSend(message);
-            EmailSendResult result = poller.getFinalResult();
+            poller.getFinalResult();
 
-            log.info("Azure プレーンテキストメール送信成功: to={}, messageId={}", SanitizeUtil.forLog(to), result.getId());
+            log.info("Azure プレーンテキストメール送信成功");
         } catch (Exception e) {
-            log.error("Azure プレーンテキストメール送信失敗: to={}, error={}", SanitizeUtil.forLog(to),
-                    SanitizeUtil.forLog(e.getMessage()), e);
+            log.warn("Azure プレーンテキストメール送信失敗");
             // システムエラーの詳細は隠蔽し、一般的なメッセージのみスロー
             throw new RuntimeException("メール送信に失敗しました");
         }
@@ -81,12 +79,11 @@ public class AzureEmailServiceImpl implements EmailService {
                     .setBodyHtml(htmlBody);
 
             SyncPoller<EmailSendResult, EmailSendResult> poller = emailClient.beginSend(message);
-            EmailSendResult result = poller.getFinalResult();
+            poller.getFinalResult();
 
-            log.info("Azure HTMLメール送信成功: to={}, messageId={}", SanitizeUtil.forLog(to), result.getId());
+            log.info("Azure HTMLメール送信成功");
         } catch (Exception e) {
-            log.error("Azure HTMLメール送信失敗: to={}, error={}", SanitizeUtil.forLog(to),
-                    SanitizeUtil.forLog(e.getMessage()), e);
+            log.warn("Azure HTMLメール送信失敗");
             // システムエラーの詳細は隠蔽し、一般的なメッセージのみスロー
             throw new RuntimeException("メール送信に失敗しました");
         }
