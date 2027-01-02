@@ -16,6 +16,7 @@ import org.yaml.snakeyaml.LoaderOptions;
 /** The legacy stencil master has no tenant column. Only read explicitly published revisions. */
 public final class PublishedStencils {
     private final JdbcOperations db;
+    private final jp.vemi.ste.domain.engine.DurableStencilLayer durable;
     private final PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
     private final String ownerSql;
     private final String selectSql;
@@ -33,7 +34,10 @@ public final class PublishedStencils {
 
     public PublishedStencils(JdbcOperations db) { this(db, false); }
     public PublishedStencils(JdbcOperations db, boolean generation) { this(db, generation, false); }
-    public PublishedStencils(JdbcOperations db, boolean generation, boolean catalog) {
+    public PublishedStencils(JdbcOperations db, boolean generation, boolean catalog) { this(db,generation,catalog,null); }
+    public PublishedStencils(JdbcOperations db, boolean generation, boolean catalog,
+            jp.vemi.ste.domain.engine.DurableStencilLayer durable) {
+        this.durable=durable;
         ownerSql = " from " + (catalog ? "promarker_visible" : "mcp_publication")
             + " where tenant_id=? and subject_id=? and client_id=?";
         selectSql = "select stencil_id, serial, stencil_name, settings_sha256, "
@@ -155,7 +159,7 @@ public final class PublishedStencils {
             }
             if (!generate) return Map.of("id", revision.id(), "serial", revision.serial(), "valid", true);
             var output = loaded.files() == null
-                ? StencilArchive.render(StencilSource.resolve(revision.id(), revision.serial(), resolver),
+                ? StencilArchive.render(StencilSource.resolve(revision.id(), revision.serial(), resolver,durable),
                     hash, revision.hash(), values, !preview)
                 : StencilArchive.render(loaded.files(), hash, values, !preview);
             if (!hash.equals(approved(actor, revision))) throw Rejected.unavailable();
@@ -241,7 +245,7 @@ public final class PublishedStencils {
         try {
             if (!revision.id().equals(StencilSource.canonical(revision.id()))) return Optional.empty();
             var files = revision.sourcePin() == null ? null : publishedFiles(actor, revision);
-            var source = files == null ? StencilSource.resolve(revision.id(), revision.serial(), resolver) : null;
+            var source = files == null ? StencilSource.resolve(revision.id(), revision.serial(), resolver,durable) : null;
             try (var stream = files == null ? source.settings().getInputStream()
                     : new java.io.ByteArrayInputStream(files.get(StencilSource.SETTINGS))) {
                 byte[] bytes = stream.readNBytes(65537);

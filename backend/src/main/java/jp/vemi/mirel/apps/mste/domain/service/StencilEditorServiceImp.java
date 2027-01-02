@@ -12,6 +12,7 @@ import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -55,6 +56,8 @@ public class StencilEditorServiceImp implements StencilEditorService {
 
     @Autowired
     private StencilRevisionStore store;
+    @Autowired(required=false)
+    private JdbcStencilRevisionAuthority durable;
     private final ResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
 
     @Autowired
@@ -72,7 +75,7 @@ public class StencilEditorServiceImp implements StencilEditorService {
             String stencilId = param.getStencilId();
             String serial = param.getSerial();
 
-            var source = StencilSource.resolve(stencilId, serial, resolver);
+            var source = StencilSource.resolve(stencilId, serial, resolver,durable);
             List<StencilFileDto> files = new ArrayList<>();
             for (var entry : source.files().entrySet()) {
                 String path = entry.getKey();
@@ -179,8 +182,8 @@ public class StencilEditorServiceImp implements StencilEditorService {
 
     private List<StencilVersionDto> loadVersionHistory(String stencilId) throws IOException {
         List<StencilVersionDto> versions = new ArrayList<>();
-        for (String serial : StencilSource.versions(stencilId, resolver)) {
-            Resource settings = StencilSource.resolve(stencilId, serial, resolver).settings();
+        for (String serial : StencilSource.versions(stencilId, resolver,durable)) {
+            Resource settings = StencilSource.resolve(stencilId, serial, resolver,durable).settings();
             versions.add(StencilVersionDto.builder().serial(serial)
                     .createdAt(java.time.Instant.ofEpochMilli(settings.lastModified()).toString())
                     .isActive(versions.isEmpty()).build());
@@ -189,6 +192,7 @@ public class StencilEditorServiceImp implements StencilEditorService {
     }
 
     @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ApiResponse<Void> saveCommonSettings(String categoryId, String text) {
         var response = new ApiResponse<Void>();
         try {
@@ -267,7 +271,16 @@ public class StencilEditorServiceImp implements StencilEditorService {
             Map<String, String> categoryMap = new LinkedHashMap<>();
             // ステンシルマップ（stencilId -> List<Config>）
             Map<String, List<Config>> stencilMap = new LinkedHashMap<>();
+            Map<String, Config> latestDurable = new HashMap<>();
 
+            // Durable user records precede lower layers; catalog metadata does not load their archives.
+            if (durable != null) for (var revision : durable.catalog()) {
+                var config=StencilSettingsReader.read(revision.settings()).getStencil().getConfig();
+                config.setId(revision.id()); config.setSerial(revision.serial());
+                if (!StringUtils.isEmpty(config.getCategoryId())) categoryMap.putIfAbsent(config.getCategoryId(),config.getCategoryName());
+                stencilMap.computeIfAbsent(revision.id(),k -> new ArrayList<>()).add(config);
+                latestDurable.putIfAbsent(revision.id(),config);
+            }
             // YAMLファイルを解析
             for (String filePath : stencilFiles) {
                 try {
@@ -306,7 +319,8 @@ public class StencilEditorServiceImp implements StencilEditorService {
 
                     // ステンシル情報を収集（バージョンごとにグループ化）
                     String stencilId = config.getId();
-                    stencilMap.computeIfAbsent(stencilId, k -> new ArrayList<>()).add(config);
+                    var known=stencilMap.computeIfAbsent(stencilId,k -> new ArrayList<>());
+                    if (known.stream().noneMatch(v -> java.util.Objects.equals(v.getSerial(),config.getSerial()))) known.add(config);
 
                 } catch (Exception e) {
                     logger.warn("Failed to parse stencil settings: {}", SanitizeUtil.forLog(filePath), e);
@@ -347,7 +361,8 @@ public class StencilEditorServiceImp implements StencilEditorService {
                         List<Config> versions = entry.getValue();
 
                         // 最新バージョンを取得（serialNoでソート）
-                        Config latest = versions.stream()
+                        Config latest = latestDurable.get(stencilId);
+                        if (latest == null) latest = versions.stream()
                                 .max((a, b) -> {
                                     String serialA = a.getSerial() != null ? a.getSerial() : "";
                                     String serialB = b.getSerial() != null ? b.getSerial() : "";
@@ -479,11 +494,12 @@ public class StencilEditorServiceImp implements StencilEditorService {
 
         // user/standardレイヤーからファイルシステムで検索
         String[] layerDirs = {
-                StorageConfig.getUserStencilDir(),
+                durable == null ? StorageConfig.getUserStencilDir() : null,
                 StorageConfig.getStandardStencilDir()
         };
 
         for (String layerDir : layerDirs) {
+            if (layerDir == null || layerDir.isBlank()) continue;
             File dir = new File(layerDir);
             if (dir.exists() && dir.isDirectory()) {
                 List<String> layerFiles = FileUtil.findByFileName(layerDir, "stencil-settings.yml");

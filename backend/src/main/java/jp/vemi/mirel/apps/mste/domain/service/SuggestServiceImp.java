@@ -57,6 +57,9 @@ public class SuggestServiceImp implements SuggestService {
     @Autowired
     protected ResourcePatternResolver resourcePatternResolver;
 
+    @Autowired(required=false)
+    private JdbcStencilRevisionAuthority durable;
+
     /** {@inheritDoc} */
     @Override
     public ApiResponse<SuggestResult> invoke(ApiRequest<SuggestParameter> parameter) {
@@ -145,7 +148,7 @@ public class SuggestServiceImp implements SuggestService {
                 engine = TemplateEngineProcessor.create(
                         SteContext.standard(resultModel.fltStrStencilCd.selected,
                                 isWildcard(requestedSerial) ? "" : requestedSerial),
-                        resourcePatternResolver);
+                        resourcePatternResolver,durable);
             } catch (RuntimeException e) {
                 var failure = wrap(resultModel);
                 failure.addError("ステンシルの版を解決できません");

@@ -42,6 +42,7 @@ import jp.vemi.mirel.foundation.abst.dao.repository.FileManagementRepository;
 import jp.vemi.mirel.foundation.web.api.dto.ApiRequest;
 import jp.vemi.mirel.foundation.web.api.dto.ApiResponse;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
+import jp.vemi.framework.util.SanitizeUtil;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml.Stencil.Config;
 import jp.vemi.ste.domain.engine.TemplateEngineProcessor;
@@ -68,16 +69,24 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
 
     @Autowired
     protected StorageService storageService;
+    @Autowired(required=false)
+    private JdbcStencilRevisionAuthority durable;
+    @Autowired
+    private org.springframework.transaction.support.TransactionTemplate localTx;
 
     /**
      * {@inheritDoc}
      */
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ApiResponse<ReloadStencilMasterResult> invoke(ApiRequest<ReloadStencilMasterParameter> parameter) {
 
         ApiResponse<ReloadStencilMasterResult> resp = ApiResponse.<ReloadStencilMasterResult>builder().build();
 
-        this.read();
+        // Preserve the local-mode transaction boundary. In database mode the authority owns
+        // each lock/write transaction; no idle outer transaction may consume a second pool slot.
+        if (durable == null) localTx.executeWithoutResult(status -> this.read());
+        else this.read();
         resp.setData(ReloadStencilMasterResult.builder().build());
 
         return resp;
@@ -100,6 +109,15 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
 
             logger.info("Found {} stencil-settings.yml files", allFiles.size());
 
+            // The durable user layer is authoritative and wins over lower layers.
+            var durableIds=new java.util.HashSet<String>();
+            if (durable != null) for (var revision : durable.catalog()) {
+                if (!durableIds.add(revision.id())) continue; // newest serial first
+                Config config=StencilSettingsReader.read(revision.settings()).getStencil().getConfig();
+                // The registry is committed with the immutable source under its per-ID DB lock.
+                // A reload must not replay stale catalog metadata over a concurrent editor save.
+                if (!StringUtils.isEmpty(config.getCategoryId())) categories.putIfAbsent(config.getCategoryId(),config.getCategoryName());
+            }
             // save stencil record.
             for (String fileName : allFiles) {
                 try {
@@ -111,6 +129,7 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
                     }
 
                     Config config = settings.getStencil().getConfig();
+                    if (durableIds.contains(config.getId())) continue;
 
                     MsteStencil entry = new MsteStencil();
                     entry.setStencilCd(config.getId());
@@ -165,11 +184,12 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
 
             // StorageConfigから新しいレイヤーディレクトリを取得
             String[] layerDirs = {
-                    StorageConfig.getUserStencilDir(),
+                    durable == null ? StorageConfig.getUserStencilDir() : null,
                     StorageConfig.getStandardStencilDir()
             };
 
             for (String layerDir : layerDirs) {
+                if (layerDir == null || layerDir.isBlank()) continue;
                 logger.debug("Searching layer directory: {}", layerDir);
                 if (storageService.exists(layerDir) || new File(layerDir).exists()) {
                     List<String> layerFiles = FileUtil.findByFileName(layerDir, "stencil-settings.yml");
@@ -186,6 +206,7 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
         } catch (Exception e) {
             logger.error("Error in collectStencilSettingsFromLayers: {}", e.getMessage(), e);
 
+            if (durable != null) throw e instanceof RuntimeException r ? r : new IllegalStateException(e);
             // フォールバック: 最低限の既存ディレクトリ検索
             try {
                 String dir = StorageUtil.getBaseDir() + TemplateEngineProcessor.getStencilMasterStorageDir();
@@ -385,8 +406,14 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
      * 楽観ロック競合を回避するため新しいトランザクションでステンシル保存
      * 並列実行時の重複save操作を安全に処理
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     private void saveStencilSafely(MsteStencil entry) {
+        // Both stencil records and category records can collide with the same canonical ID.
+        // Delegate to the transactional authority before any lower-layer metadata write.
+        if (durable != null) {
+            if (!durable.saveLowerLayerRegistry(entry))
+                logger.debug("Durable stencil registry takes precedence: {}", SanitizeUtil.forLog(entry.getStencilCd()));
+            return;
+        }
         try {
             // 重複チェック: 既存エンティティの確認 -> Update (Upsert)
             // if (stencilRepository.existsById(entry.getStencilCd())) {

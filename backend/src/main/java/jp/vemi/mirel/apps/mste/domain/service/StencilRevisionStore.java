@@ -27,6 +27,8 @@ import jp.vemi.ste.domain.engine.StencilSource;
 public class StencilRevisionStore {
     private final MsteStencilRepository repository;
     private final TransactionTemplate tx;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private JdbcStencilRevisionAuthority durable;
 
     public StencilRevisionStore(MsteStencilRepository repository, TransactionTemplate tx) {
         this.repository = repository;
@@ -74,8 +76,51 @@ public class StencilRevisionStore {
         return text.substring(0, start) + serial + text.substring(end);
     }
 
+    static String nextSerial(String date, List<String> versions) {
+        String latest = versions.stream().filter(v -> v.startsWith(date)).max(String::compareTo).orElse(date);
+        return latest.length() == date.length() || latest.endsWith("Z") ? latest + "A"
+                : latest.substring(0, latest.length()-1) + (char)(latest.charAt(latest.length()-1)+1);
+    }
+
+    /** Common validation for local and durable paths. No file is visible before publication. */
+    static Map<String,String> prepareFiles(SaveStencilParameter request,String id,String serial) {
+        if (request.getFiles() == null || request.getConfig() == null)
+            throw new IllegalArgumentException("config と files が必要です");
+        Map<String,String> files = new TreeMap<>();
+        for (var file : request.getFiles()) {
+            String path=file.getPath();
+            if (path==null || path.isBlank() || path.indexOf(0)>=0 || path.contains("\\") || path.startsWith("/") || path.matches("^[a-zA-Z]:.*")
+                    || Arrays.stream(path.split("/",-1)).anyMatch(x -> x.isBlank() || x.equals(".") || x.equals("..")))
+                throw new IllegalArgumentException("不正な相対パスです");
+            String text=file.getContent();
+            if (text==null || text.indexOf(0)>=0 || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text))
+                throw new IllegalArgumentException("UTF-8 テキストのみ保存できます");
+            if (path.equals(StencilSource.SETTINGS)) text=withRevision(text,id,serial);
+            if (path.endsWith(".ftl")) {
+                try { jp.vemi.ste.domain.engine.StencilTemplateSecurity.validate(text); }
+                catch (IOException e) { throw new IllegalArgumentException("不正なテンプレートです",e); }
+            }
+            if (files.putIfAbsent(path,text)!=null) throw new IllegalArgumentException("重複した相対パスです");
+        }
+        for (String path : files.keySet()) {
+            int slash=path.indexOf('/');
+            while (slash>=0) {
+                if (files.containsKey(path.substring(0,slash))) throw new IllegalArgumentException("ファイルとディレクトリの重複です");
+                slash=path.indexOf('/',slash+1);
+            }
+        }
+        boolean nested=files.keySet().stream().anyMatch(p -> p.startsWith("files/"));
+        if (files.keySet().stream().noneMatch(p -> p.endsWith(".ftl") && (!nested || p.startsWith("files/"))))
+            throw new IllegalArgumentException("テンプレートが必要です");
+        if (!files.containsKey(StencilSource.SETTINGS)) throw new IllegalArgumentException("stencil-settings.yml が必要です");
+        var config=StencilSettingsReader.read(files.get(StencilSource.SETTINGS)).getStencil().getConfig();
+        if (!serial.equals(config.getSerial())) throw new IllegalArgumentException("保存先と版の定義が一致しません");
+        return files;
+    }
+
     public synchronized String save(SaveStencilParameter request) throws IOException {
         String id = StencilSource.canonical(request.getStencilId());
+        if (durable != null) return durable.save(id,request.isCreateOnly(),serial -> prepareFiles(request,id,serial));
         if (request.getFiles() == null || request.getConfig() == null)
             throw new IllegalArgumentException("config と files が必要です");
         Path dir = directory(id);
@@ -87,39 +132,18 @@ public class StencilRevisionStore {
             var versions = StencilSource.versions(id, new org.springframework.core.io.support.PathMatchingResourcePatternResolver());
             if (request.isCreateOnly() && (!versions.isEmpty() || repository.existsById(id)))
                 throw new IllegalArgumentException("同じIDのステンシルが既に存在します");
-            String latest = versions.stream().filter(v -> v.startsWith(date)).max(String::compareTo).orElse(date);
-            // Keep lexical ordering after Z and never reuse an earlier gap.
-            String serial = latest.length() == date.length() || latest.endsWith("Z")
-                    ? latest + "A"
-                    : latest.substring(0, latest.length()-1) + (char)(latest.charAt(latest.length()-1)+1);
+            String serial = nextSerial(date,versions);
             if (Files.exists(dir.resolve(serial), LinkOption.NOFOLLOW_LINKS))
                 throw new IOException("版番号が既に使用されています");
             Path stage = Files.createTempDirectory(work, "draft-");
             try {
-                for (var file : request.getFiles()) {
-                    Path target = StencilSource.safeResolve(stage, file.getPath()).normalize();
-                    if (!target.startsWith(stage) || target.equals(stage))
-                        throw new IllegalArgumentException("不正な相対パスです");
-                    String text = file.getContent();
-                    if (text == null || text.indexOf(0) >= 0)
-                        throw new IllegalArgumentException("UTF-8 テキストのみ保存できます");
-                    if (file.getPath().equals(StencilSource.SETTINGS)) text = withRevision(text, id, serial);
-                    if (file.getPath().endsWith(".ftl")) {
-                        jp.vemi.ste.domain.engine.StencilTemplateSecurity.validate(text);
-                    }
+                var files=prepareFiles(request,id,serial);
+                for (var file : files.entrySet()) {
+                    Path target=StencilSource.safeResolve(stage,file.getKey()).normalize();
                     Files.createDirectories(target.getParent());
-                    Files.writeString(target, text, StandardOpenOption.CREATE_NEW);
+                    Files.writeString(target,file.getValue(),StandardOpenOption.CREATE_NEW);
                 }
-                boolean nested = request.getFiles().stream().anyMatch(f -> f.getPath().startsWith("files/"));
-                if (request.getFiles().stream().noneMatch(f -> f.getPath().endsWith(".ftl")
-                        && (!nested || f.getPath().startsWith("files/"))))
-                    throw new IllegalArgumentException("テンプレートが必要です");
-                if (!Files.isRegularFile(stage.resolve(StencilSource.SETTINGS)))
-                    throw new IllegalArgumentException("stencil-settings.yml が必要です");
-                var settings = StencilSettingsReader.read(Files.readString(stage.resolve(StencilSource.SETTINGS)));
-                var config = settings.getStencil().getConfig();
-                if (!serial.equals(config.getSerial()))
-                    throw new IllegalArgumentException("保存先と版の定義が一致しません");
+                var settings=StencilSettingsReader.read(files.get(StencilSource.SETTINGS));
                 MsteStencil entry = new MsteStencil();
                 entry.setStencilCd(id);
                 entry.setStencilName(settings.getStencil().getConfig().getName());
@@ -150,6 +174,8 @@ public class StencilRevisionStore {
         var parsed = StencilSettingsReader.read(text);
         if (parsed == null || parsed.getStencil() == null || parsed.getStencil().getDataDomain() == null)
             throw new IllegalArgumentException("stencil.dataDomain が必要です");
+        if (!java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text)) throw new IllegalArgumentException("UTF-8 テキストのみ保存できます");
+        if (durable != null) { durable.saveCommon(categoryId,text); return; }
         Path dir = directory(categoryId);
         Path target;
         try (var paths = Files.list(dir)) {
