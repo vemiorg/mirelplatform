@@ -184,6 +184,49 @@ class JdbcStencilRevisionAuthorityTest {
         }
     }
 
+    @Test void databaseReloadDoesNotHoldAnOuterPoolConnection() throws Exception {
+        // One connection is sufficient for one reload, even though the authority establishes
+        // its own REQUIRES_NEW transaction. The production pool has a bounded small size.
+        var config=new com.zaxxer.hikari.HikariConfig();
+        config.setJdbcUrl(dataSource().getUrl());config.setUsername("postgres");
+        config.setPassword(System.getenv("MIREL_EDITOR_TEST_PASSWORD"));
+        config.setMaximumPoolSize(1);config.setMinimumIdle(0);config.setConnectionTimeout(500);
+        try(var pool=new com.zaxxer.hikari.HikariDataSource(config)) {
+            var txManager=new DataSourceTransactionManager(pool);
+            var db=new JdbcTemplate(pool);
+            var registry=registry(db,()->{});
+            var authority=new JdbcStencilRevisionAuthority(db,txManager,registry,2097152);
+            String id=id();
+            var service=new ReloadStencilMasterServiceImp() {
+                @Override protected void read() {
+                    var entry=new MsteStencil();entry.setStencilCd(id);
+                    entry.setStencilName("lower layer");entry.setItemKind("1");entry.setSort(0);
+                    ReflectionTestUtils.invokeMethod(this,"saveStencilSafely",entry);
+                }
+            };
+            ReflectionTestUtils.setField(service,"durable",authority);
+            if (org.springframework.util.ReflectionUtils.findField(ReloadStencilMasterServiceImp.class,"localTx")!=null)
+                ReflectionTestUtils.setField(service,"localTx",new TransactionTemplate(txManager));
+            var attributes=new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource();
+            var interceptor=new org.springframework.transaction.interceptor.TransactionInterceptor(txManager,attributes);
+            var factory=new org.springframework.aop.framework.ProxyFactory(service);
+            factory.setProxyTargetClass(true);factory.addAdvice(interceptor);
+            var proxied=(ReloadStencilMasterService)factory.getProxy();
+            assertNotNull(proxied.invoke(null).getData());
+            assertEquals("lower layer",db.queryForObject("select name from fixture_registry where id=?",String.class,id));
+            var local=new ReloadStencilMasterServiceImp() {
+                @Override protected void read() {
+                    assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                }
+            };
+            if (org.springframework.util.ReflectionUtils.findField(ReloadStencilMasterServiceImp.class,"localTx")!=null)
+                ReflectionTestUtils.setField(local,"localTx",new TransactionTemplate(txManager));
+            var localFactory=new org.springframework.aop.framework.ProxyFactory(local);
+            localFactory.setProxyTargetClass(true);localFactory.addAdvice(interceptor);
+            assertNotNull(((ReloadStencilMasterService)localFactory.getProxy()).invoke(null).getData());
+        }
+    }
+
     @Test void actualJpaRepositoryAndJdbcRevisionShareTransaction() throws Exception {
         var ds=dataSource();var db=new JdbcTemplate(ds);
         var factory=new org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean();

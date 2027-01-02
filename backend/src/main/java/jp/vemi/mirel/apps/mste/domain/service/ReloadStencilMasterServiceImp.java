@@ -71,16 +71,22 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
     protected StorageService storageService;
     @Autowired(required=false)
     private JdbcStencilRevisionAuthority durable;
+    @Autowired
+    private org.springframework.transaction.support.TransactionTemplate localTx;
 
     /**
      * {@inheritDoc}
      */
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ApiResponse<ReloadStencilMasterResult> invoke(ApiRequest<ReloadStencilMasterParameter> parameter) {
 
         ApiResponse<ReloadStencilMasterResult> resp = ApiResponse.<ReloadStencilMasterResult>builder().build();
 
-        this.read();
+        // Preserve the local-mode transaction boundary. In database mode the authority owns
+        // each lock/write transaction; no idle outer transaction may consume a second pool slot.
+        if (durable == null) localTx.executeWithoutResult(status -> this.read());
+        else this.read();
         resp.setData(ReloadStencilMasterResult.builder().build());
 
         return resp;
