@@ -47,7 +47,7 @@ class JdbcStencilRevisionAuthorityTest {
                 new Class<?>[]{MsteStencilRepository.class}, (proxy,method,args) -> {
             if (method.getName().equals("existsById")) return Boolean.TRUE.equals(db.queryForObject(
                     "select exists(select 1 from fixture_registry where id=?)",Boolean.class,args[0]));
-            if (method.getName().equals("saveAndFlush")) {
+            if (method.getName().equals("saveAndFlush") || method.getName().equals("save")) {
                 beforeWrite.run(); var item=(MsteStencil)args[0];
                 db.update("insert into fixture_registry(id,name) values (?,?) on conflict(id) do update set name=excluded.name",
                         item.getStencilCd(),item.getStencilName()); return item;
@@ -145,6 +145,45 @@ class JdbcStencilRevisionAuthorityTest {
         assertThrows(org.springframework.dao.DataAccessException.class,()->db.update("update mste_editor_revision set settings='changed' where stencil_id=? and serial=?",id,serial));
         assertEquals("ok",text(source(id,serial,a),"files/nested/hello.ftl"));
     }
+    @Test void firstSaveAndReloadSerializeInBothOrdersIncludingCategoryCollision() throws Exception {
+        var ds=dataSource();var db=new JdbcTemplate(ds);
+        for (boolean editorFirst : List.of(true,false)) for (String kind : List.of("1","0")) {
+            String id=id();
+            var inWrite=new CountDownLatch(1);
+            var allowCommit=new CountDownLatch(1);
+            var competingStarted=new CountDownLatch(1);
+            Runnable block=()->{
+                inWrite.countDown();
+                try {if (!allowCommit.await(10,TimeUnit.SECONDS)) throw new IllegalStateException("fixture latch timeout");}
+                catch (InterruptedException e) {Thread.currentThread().interrupt();throw new IllegalStateException(e);}
+            };
+            var editor=authority(ds,editorFirst?block:()->{});
+            var reload=authority(dataSource(),editorFirst?()->{}:block);
+            var entry=new MsteStencil();entry.setStencilCd(kind.equals("0")?id.substring(1):id); // canonical category alias
+            entry.setStencilName("lower layer");entry.setItemKind(kind);entry.setSort(0);
+            var service=new ReloadStencilMasterServiceImp();
+            ReflectionTestUtils.setField(service,"durable",reload);
+            ReflectionTestUtils.setField(service,"stencilRepository",registry(db,editorFirst?()->{}:block));
+            Callable<String> save=()->store(ds,editor).save(request(id,"first durable source"));
+            Callable<String> lower=()->{
+                ReflectionTestUtils.invokeMethod(service,"saveStencilSafely",entry);
+                return "reload completed";
+            };
+            try(var workers=Executors.newVirtualThreadPerTaskExecutor()) {
+                var first=workers.submit(editorFirst?save:lower);
+                assertTrue(inWrite.await(10,TimeUnit.SECONDS));
+                var competing=workers.submit(()->{competingStarted.countDown();return (editorFirst?lower:save).call();});
+                assertTrue(competingStarted.await(5,TimeUnit.SECONDS));
+                try {assertThrows(TimeoutException.class,()->competing.get(200,TimeUnit.MILLISECONDS));}
+                finally {allowCommit.countDown();}
+                first.get(10,TimeUnit.SECONDS);competing.get(10,TimeUnit.SECONDS);
+            } finally {allowCommit.countDown();}
+            assertEquals("Durable",db.queryForObject("select name from fixture_registry where id=?",String.class,id));
+            assertEquals(1,editor.versions(id).size());
+            assertEquals("first durable source",text(source(id,editor.versions(id).getFirst(),reload),"files/nested/hello.ftl"));
+        }
+    }
+
     @Test void actualJpaRepositoryAndJdbcRevisionShareTransaction() throws Exception {
         var ds=dataSource();var db=new JdbcTemplate(ds);
         var factory=new org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean();

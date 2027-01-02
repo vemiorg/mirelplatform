@@ -42,6 +42,7 @@ import jp.vemi.mirel.foundation.abst.dao.repository.FileManagementRepository;
 import jp.vemi.mirel.foundation.web.api.dto.ApiRequest;
 import jp.vemi.mirel.foundation.web.api.dto.ApiResponse;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml;
+import jp.vemi.framework.util.SanitizeUtil;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsReader;
 import jp.vemi.ste.domain.dto.yml.StencilSettingsYml.Stencil.Config;
 import jp.vemi.ste.domain.engine.TemplateEngineProcessor;
@@ -399,8 +400,14 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
      * 楽観ロック競合を回避するため新しいトランザクションでステンシル保存
      * 並列実行時の重複save操作を安全に処理
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     private void saveStencilSafely(MsteStencil entry) {
+        // Both stencil records and category records can collide with the same canonical ID.
+        // Delegate to the transactional authority before any lower-layer metadata write.
+        if (durable != null) {
+            if (!durable.saveLowerLayerRegistry(entry))
+                logger.debug("Durable stencil registry takes precedence: {}", SanitizeUtil.forLog(entry.getStencilCd()));
+            return;
+        }
         try {
             // 重複チェック: 既存エンティティの確認 -> Update (Upsert)
             // if (stencilRepository.existsById(entry.getStencilCd())) {

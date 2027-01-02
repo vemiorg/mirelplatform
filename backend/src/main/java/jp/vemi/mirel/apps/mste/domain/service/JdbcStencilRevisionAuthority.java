@@ -39,6 +39,7 @@ public class JdbcStencilRevisionAuthority implements DurableStencilLayer {
     private static final TypeReference<Map<String,String>> FILES = new TypeReference<>() {};
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
+    private final TransactionTemplate reloadTx;
     private final MsteStencilRepository registry;
     private final int maxBytes;
 
@@ -47,6 +48,11 @@ public class JdbcStencilRevisionAuthority implements DurableStencilLayer {
         if (maxBytes < 1 || maxBytes > 16 * 1024 * 1024) throw new IllegalArgumentException("Invalid revision byte limit");
         this.db = db;
         this.tx = new TransactionTemplate(manager);
+        // Reload is invoked from an outer service transaction. Use a real per-entry transaction,
+        // not a self-invoked @Transactional method, to release each lock after its write.
+        this.reloadTx = new TransactionTemplate(manager);
+        this.reloadTx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.reloadTx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.registry = registry;
         this.maxBytes = maxBytes;
     }
@@ -130,6 +136,20 @@ public class JdbcStencilRevisionAuthority implements DurableStencilLayer {
             return serial;
         }));
     }
+    /** Registry metadata of a lower layer/category may never replace a durable user revision. */
+    boolean saveLowerLayerRegistry(MsteStencil entry) {
+        final String key=StencilSource.canonical(entry.getStencilCd());
+        return Boolean.TRUE.equals(reloadTx.execute(status -> {
+            lock("revision:" + key);
+            if (Boolean.TRUE.equals(db.queryForObject(
+                    "select exists(select 1 from mste_editor_revision where stencil_id=?)",Boolean.class,key)))
+                return false;
+            entry.setStencilCd(key);
+            registry.saveAndFlush(entry);
+            return true;
+        }));
+    }
+
     public void saveCommon(String categoryId, String body) {
         String key = StencilSource.canonical(categoryId);
         if (body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > maxBytes)
