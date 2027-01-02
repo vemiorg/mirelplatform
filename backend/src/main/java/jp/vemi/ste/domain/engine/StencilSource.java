@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import org.springframework.core.io.Resource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.support.ResourcePatternResolver;
@@ -14,18 +15,18 @@ import jp.vemi.framework.util.SanitizeUtil;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** A physical revision. Settings, editor and renderer must use this same root. */
-public record StencilSource(String root, ResourcePatternResolver resolver) {
+public record StencilSource(String root, ResourcePatternResolver resolver, DurableStencilLayer.Revision durable) {
+    public StencilSource(String root, ResourcePatternResolver resolver) { this(root,resolver,null); }
     public static final String SETTINGS = "stencil-settings.yml";
     private static final String CLASSPATH = "classpath:";
 
     public StencilSource {
-        if (!root.startsWith(CLASSPATH) && !root.startsWith("file:"))
+        if (durable == null && !root.startsWith(CLASSPATH) && !root.startsWith("file:"))
             throw new IllegalArgumentException("ローカルのステンシルのみ使用できます");
         Objects.requireNonNull(resolver);
-        if (root.startsWith("file:")) {
-            Path.of(java.net.URI.create(root));
-        } else {
-            classpathName(root);
+        if (durable == null) {
+            if (root.startsWith("file:")) Path.of(java.net.URI.create(root));
+            else classpathName(root);
         }
         if (!root.endsWith("/")) root += "/";
     }
@@ -74,10 +75,10 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
         return resolved;
     }
 
-    private static List<String> roots(String id) {
+    private static List<String> roots(String id, boolean localUser) {
         String name = canonical(id);
         List<String> roots = new ArrayList<>();
-        for (String layer : new String[]{StorageConfig.getUserStencilDir(), StorageConfig.getStandardStencilDir(),
+        for (String layer : new String[]{localUser ? StorageConfig.getUserStencilDir() : null, StorageConfig.getStandardStencilDir(),
                 StorageConfig.getSamplesStencilDir()}) {
             if (layer == null || layer.isBlank()) continue;
             if (layer.startsWith("classpath:")) {
@@ -96,9 +97,13 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
     }
 
     public static List<String> versions(String id, ResourcePatternResolver resolver) throws IOException {
+        return versions(id,resolver,null);
+    }
+    public static List<String> versions(String id, ResourcePatternResolver resolver, DurableStencilLayer layer) throws IOException {
         Set<String> versions = new LinkedHashSet<>();
-        for (String base : roots(id)) {
-            Set<String> layer = new TreeSet<>(Comparator.reverseOrder());
+        if (layer != null) versions.addAll(layer.versions(canonical(id)));
+        for (String base : roots(id,layer == null)) {
+            Set<String> layerVersions = new TreeSet<>(Comparator.reverseOrder());
             if (base.startsWith("file:")) {
                 Path directory = Path.of(java.net.URI.create(base));
                 if (!Files.isDirectory(directory, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
@@ -108,7 +113,7 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
                         if (TemplateEngineProcessor.isSerialNoVal(serial)
                                 && Files.isDirectory(entry, java.nio.file.LinkOption.NOFOLLOW_LINKS)
                                 && Files.isRegularFile(safeResolve(directory, serial + "/" + SETTINGS),
-                                        java.nio.file.LinkOption.NOFOLLOW_LINKS)) layer.add(serial);
+                                        java.nio.file.LinkOption.NOFOLLOW_LINKS)) layerVersions.add(serial);
                     }
                 }
             } else {
@@ -117,17 +122,24 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
                 for (Resource r : resolver.getResources(CLASSPATH + "/" + name + "/*/" + SETTINGS)) {
                     String[] parts = r.getURL().getPath().split("/");
                     String serial = parts[parts.length-2];
-                    if (TemplateEngineProcessor.isSerialNoVal(serial)) layer.add(serial);
+                    if (TemplateEngineProcessor.isSerialNoVal(serial)) layerVersions.add(serial);
                 }
             }
-            versions.addAll(layer);
+            versions.addAll(layerVersions);
         }
         return List.copyOf(versions);
     }
 
     public static StencilSource resolve(String id, String serial, ResourcePatternResolver resolver) throws IOException {
+        return resolve(id,serial,resolver,null);
+    }
+    public static StencilSource resolve(String id, String serial, ResourcePatternResolver resolver, DurableStencilLayer layer) throws IOException {
         if (!TemplateEngineProcessor.isSerialNoVal(serial)) throw new IllegalArgumentException("不正な版番号です");
-        for (String base : roots(id)) {
+        if (layer != null) {
+            var stored = layer.find(canonical(id),serial);
+            if (stored.isPresent()) return new StencilSource("database:" + canonical(id) + "/" + serial,resolver,stored.get());
+        }
+        for (String base : roots(id,layer == null)) {
             var source = new StencilSource(base + "/" + serial + "/", resolver);
             if (base.startsWith("file:")) safeResolve(Path.of(java.net.URI.create(base)), serial + "/" + SETTINGS);
             if (source.settings().exists()) return source;
@@ -135,7 +147,15 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
         throw new java.io.FileNotFoundException("ステンシル定義が見つかりません: " + id + "/" + serial);
     }
 
+    private Resource storedResource(String name, String text) {
+        if (text == null) throw new IllegalStateException("Stored revision lacks " + name);
+        return new ByteArrayResource(text.getBytes(UTF_8),name) {
+            @Override public String getFilename() { return name.substring(name.lastIndexOf('/')+1); }
+            @Override public long lastModified() { return durable.createdAt().toEpochMilli(); }
+        };
+    }
     public Resource settings() {
+        if (durable != null) return storedResource(SETTINGS,durable.files().get(SETTINGS));
         if (root.startsWith("file:"))
             return new FileSystemResource(safeResolve(localRoot(), SETTINGS));
         return new ClassPathResource(classpathName(root) + "/" + SETTINGS, resolver.getClassLoader());
@@ -143,6 +163,10 @@ public record StencilSource(String root, ResourcePatternResolver resolver) {
 
     public Map<String,Resource> files() throws IOException {
         Map<String,Resource> result = new TreeMap<>();
+        if (durable != null) {
+            durable.files().forEach((name,text) -> result.put(name,storedResource(name,text)));
+            return result;
+        }
         if (root.startsWith("file:")) {
             Path directory = localRoot();
             // Check the root and settings before walking. Files.walk does not follow links.

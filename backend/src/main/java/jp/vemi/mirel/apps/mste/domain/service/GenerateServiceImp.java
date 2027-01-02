@@ -51,6 +51,9 @@ public class GenerateServiceImp implements GenerateService {
     @Autowired
     protected ResourcePatternResolver resourcePatternResolver;
 
+    @Autowired(required=false)
+    private JdbcStencilRevisionAuthority durable;
+
     @Autowired
     protected StorageService storageService;
 
@@ -77,7 +80,7 @@ public class GenerateServiceImp implements GenerateService {
             String filePath;
             try {
                 var context = SteContext.newSteContext(once);
-                TemplateEngineProcessor engine = TemplateEngineProcessor.create(context, resourcePatternResolver);
+                TemplateEngineProcessor engine = TemplateEngineProcessor.create(context, resourcePatternResolver,durable);
                 var errors = engine.validateInputs();
                 if (!errors.isEmpty()) {
                     resp.addErrors(errors);
@@ -168,7 +171,7 @@ public class GenerateServiceImp implements GenerateService {
         List<String> errors = validateIdentity(param);
         if (!errors.isEmpty()) return errors;
         try {
-            return TemplateEngineProcessor.create(SteContext.newSteContext(param), resourcePatternResolver).validateInputs();
+            return TemplateEngineProcessor.create(SteContext.newSteContext(param), resourcePatternResolver,durable).validateInputs();
         } catch (RuntimeException e) {
             errors.add(e.getMessage());
             return errors;

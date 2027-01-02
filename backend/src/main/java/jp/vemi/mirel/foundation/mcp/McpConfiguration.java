@@ -143,12 +143,13 @@ class McpConfiguration {
 
     @Bean ServletRegistrationBean<McpServlet> mcpTools(McpResourceMetadata metadata, McpAuthorization profile,
             McpSigningKeys keys, McpIdentity identity, AuditLogRepository audit, StringRedisTemplate redis,
-            Environment env, McpDatabase store) {
+            Environment env, McpDatabase store,
+            org.springframework.beans.factory.ObjectProvider<jp.vemi.ste.domain.engine.DurableStencilLayer> durable) {
         var verifier = new McpTokenVerifier(keys.decoder(), metadata.issuer(), metadata.resource(),
             identity.memberships(), profile::active);
         var sink = new McpAuditSink(audit);
         var stencils = new PublishedStencils(store.db, metadata.scopes().contains(McpResourceMetadata.GENERATE),
-            env.getProperty("promarker.authoring.catalog", Boolean.class, false));
+            env.getProperty("promarker.authoring.catalog", Boolean.class, false),durable.getIfAvailable());
         var gateway = new McpGateway(stencils.catalog(), stencils::permitted, sink);
         var limiter = new McpRateLimit(redis, env.getRequiredProperty("mirel.mcp.namespace"),
             env.getProperty("mirel.mcp.limit.peer", Integer.class, 60),

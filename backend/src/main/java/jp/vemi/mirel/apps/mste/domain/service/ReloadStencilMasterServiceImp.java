@@ -68,6 +68,8 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
 
     @Autowired
     protected StorageService storageService;
+    @Autowired(required=false)
+    private JdbcStencilRevisionAuthority durable;
 
     /**
      * {@inheritDoc}
@@ -100,6 +102,15 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
 
             logger.info("Found {} stencil-settings.yml files", allFiles.size());
 
+            // The durable user layer is authoritative and wins over lower layers.
+            var durableIds=new java.util.HashSet<String>();
+            if (durable != null) for (var revision : durable.catalog()) {
+                if (!durableIds.add(revision.id())) continue; // newest serial first
+                Config config=StencilSettingsReader.read(revision.settings()).getStencil().getConfig();
+                // The registry is committed with the immutable source under its per-ID DB lock.
+                // A reload must not replay stale catalog metadata over a concurrent editor save.
+                if (!StringUtils.isEmpty(config.getCategoryId())) categories.putIfAbsent(config.getCategoryId(),config.getCategoryName());
+            }
             // save stencil record.
             for (String fileName : allFiles) {
                 try {
@@ -111,6 +122,7 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
                     }
 
                     Config config = settings.getStencil().getConfig();
+                    if (durableIds.contains(config.getId())) continue;
 
                     MsteStencil entry = new MsteStencil();
                     entry.setStencilCd(config.getId());
@@ -165,11 +177,12 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
 
             // StorageConfigから新しいレイヤーディレクトリを取得
             String[] layerDirs = {
-                    StorageConfig.getUserStencilDir(),
+                    durable == null ? StorageConfig.getUserStencilDir() : null,
                     StorageConfig.getStandardStencilDir()
             };
 
             for (String layerDir : layerDirs) {
+                if (layerDir == null || layerDir.isBlank()) continue;
                 logger.debug("Searching layer directory: {}", layerDir);
                 if (storageService.exists(layerDir) || new File(layerDir).exists()) {
                     List<String> layerFiles = FileUtil.findByFileName(layerDir, "stencil-settings.yml");
@@ -186,6 +199,7 @@ public class ReloadStencilMasterServiceImp implements ReloadStencilMasterService
         } catch (Exception e) {
             logger.error("Error in collectStencilSettingsFromLayers: {}", e.getMessage(), e);
 
+            if (durable != null) throw e instanceof RuntimeException r ? r : new IllegalStateException(e);
             // フォールバック: 最低限の既存ディレクトリ検索
             try {
                 String dir = StorageUtil.getBaseDir() + TemplateEngineProcessor.getStencilMasterStorageDir();

@@ -81,6 +81,7 @@ public class TemplateEngineProcessor {
     protected boolean isLegacy = true;
 
     private StencilSource source;
+    private DurableStencilLayer durable;
     private StencilSettingsYml resolvedSettings;
 
     private static final Logger logger = LoggerFactory.getLogger(TemplateEngineProcessor.class);
@@ -107,7 +108,12 @@ public class TemplateEngineProcessor {
      */
     public static TemplateEngineProcessor create(final SteContext context,
             final ResourcePatternResolver resourcePatternResolver) {
+        return create(context,resourcePatternResolver,null);
+    }
+    public static TemplateEngineProcessor create(final SteContext context,
+            final ResourcePatternResolver resourcePatternResolver, DurableStencilLayer durable) {
         final TemplateEngineProcessor instance = new TemplateEngineProcessor();
+        instance.durable=durable;
 
         // context.
         instance.context = context;
@@ -508,7 +514,7 @@ public class TemplateEngineProcessor {
     public StencilSettingsYml getStencilSettings() {
         if (resolvedSettings != null) return resolvedSettings;
         try {
-            source = StencilSource.resolve(context.getStencilCanonicalName(), context.getSerialNo(), resourcePatternResolver);
+            source = StencilSource.resolve(context.getStencilCanonicalName(), context.getSerialNo(), resourcePatternResolver,durable);
             try (InputStream input = source.settings().getInputStream()) {
                 var settings = StencilSettingsReader.read(input);
                 Assert.notNull(settings.getStencil().getConfig(), "stencil.config is required");
@@ -589,8 +595,12 @@ public class TemplateEngineProcessor {
         logger.debug("[FIND_PARENT] Searching for parent: {}", parentPath);
 
         // レイヤー検索: user → standard の順（samplesはclasspathなのでスキップ）
+        if (durable != null) {
+            var shared=durable.common(parentPath);
+            if (shared.isPresent()) return StencilSettingsReader.read(shared.get());
+        }
         String[] searchLayers = {
-                StorageConfig.getUserStencilDir(),
+                durable == null ? StorageConfig.getUserStencilDir() : null,
                 StorageConfig.getStandardStencilDir()
         };
 
@@ -672,7 +682,7 @@ public class TemplateEngineProcessor {
 
     public List<String> getSerialNos() {
         try {
-            return StencilSource.versions(context.getStencilCanonicalName(), resourcePatternResolver);
+            return StencilSource.versions(context.getStencilCanonicalName(), resourcePatternResolver,durable);
         } catch (IOException e) {
             throw new MirelSystemException("版一覧を取得できません", e);
         }
