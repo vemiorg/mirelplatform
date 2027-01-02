@@ -53,6 +53,16 @@ jobs:
           ./gradlew --max-workers=2 :backend:draftWorker
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
           podman build -f tools/promarker-authoring/Containerfile -t localhost/promarker-draft:1 backend/build/draft-worker
+      - name: Prepare disposable editor revision database
+        env:
+          EDITOR_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$EDITOR_POSTGRES_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c 'create database mirel_durable_fixture'
+          docker exec -i "$EDITOR_POSTGRES_CONTAINER" psql -U postgres -d mirel_durable_fixture -v ON_ERROR_STOP=1 \
+            < backend/src/main/resources/promarker/editor-revisions.sql
+          docker exec -i "$EDITOR_POSTGRES_CONTAINER" psql -U postgres -d mirel_durable_fixture -v ON_ERROR_STOP=1 \
+            < backend/src/test/resources/promarker/editor-revisions-fixture.sql
       - name: Compare draft, MCP preview and ZIP and compile generated Java
         env:
           MCP_TEST_DATABASE: disposable
@@ -60,6 +70,9 @@ jobs:
           DATABASE_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
           DATABASE_USER: postgres
           DATABASE_PASS: disposable
+          MIREL_EDITOR_TEST_DATABASE: disposable
+          MIREL_EDITOR_TEST_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/mirel_durable_fixture
+          MIREL_EDITOR_TEST_PASSWORD: disposable
         run: |
           MCP_TEST_PYTHON="$(command -v python)"
           export MCP_TEST_PYTHON
@@ -67,13 +80,21 @@ jobs:
             --tests '*DraftWorkerTest' --tests '*DraftPreviewControllerTest' \
             --tests '*DraftRegistryTest' --tests '*DraftParityTest' --tests '*StencilArchiveTest' \
             --tests '*PublishedInputTest' --tests '*StructuredHttpTest' \
-            --tests '*StencilSecurityTest' --tests '*ProMarkerContractTest'
+            --tests '*StencilSecurityTest' --tests '*ProMarkerContractTest' \
+            --tests '*JdbcStencilRevisionAuthorityTest' --tests '*StencilRevisionBackendConfigurationTest'
           python - <<'PY'
           import glob, xml.etree.ElementTree as ET
           tests = ET.parse(glob.glob('backend/build/test-results/test/*DraftRegistryTest.xml')[0])
           smoke = tests.find(".//testcase[@name='isolatedPreviewAndRegistration()']")
           if smoke is None or smoke.find('skipped') is not None:
               raise SystemExit("Missing isolated preview and registration check")
+          for suite, count in [('JdbcStencilRevisionAuthorityTest', 8), ('StencilRevisionBackendConfigurationTest', 1)]:
+              reports = glob.glob(f'backend/build/test-results/test/*{suite}.xml')
+              if len(reports) != 1:
+                  raise SystemExit(f'Missing editor regression suite: {suite}')
+              cases = ET.parse(reports[0]).findall('.//testcase')
+              if len(cases) != count or any(case.find('skipped') is not None or case.find('failure') is not None or case.find('error') is not None for case in cases):
+                  raise SystemExit(f'Incomplete editor regression suite: {suite}')
           PY
       - name: Test the isolated server image with synthetic data only
         run: |
